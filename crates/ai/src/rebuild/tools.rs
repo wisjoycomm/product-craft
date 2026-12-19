@@ -59,6 +59,17 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_stack_set,
         },
         ToolSpec {
+            id: "project_study",
+            title: "Study your own project",
+            summary: "Study a person's own project (one with no original to recreate): map its parts and docs, have its builder write the docs (overview, architecture, one spec per feature) from the code, and a reviewer check them against the code, up to `rounds` rounds (default 2) or until no blocking point is left. The AIs only read; the docs are written under `docs/` and each review under `docs/reviews/`. Approved specs are left as they are; the others then wait for the person's approval (`project_feature_approve`). Needs a coding agent that can be held to reading, such as Claude Code.",
+            beginner: "Writes your project's docs from its code, with a second AI checking them.",
+            toolset: Toolset::Projects,
+            effects: Effects::LAUNCHES_PROCESS.union(Effects::ACCESSES_NETWORK).union(Effects::WRITES_FILESYSTEM),
+            requires: Requires::Nothing,
+            input_schema: schema_of::<StudyParams>,
+            run: project_study,
+        },
+        ToolSpec {
             id: "rebuild_activity_show",
             title: "Show a build's activity",
             summary: "What a project's builds did, line by line, newest last: each stage, every command and file the builder touched and how it ended, what it said, and what programs printed outside the conversation. Secrets are hidden. Works while a build runs and after. `limit` lines (200 by default, at most 2000), `offset` lines back from the newest.",
@@ -425,6 +436,43 @@ fn project_stack_set(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, To
         })?;
     }
     Ok(ToolOutput::Value(json!({"project": ws.root, "stack": ws.manifest.stack})))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StudyParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// Most write-and-review rounds, 1 to 5 (default 2).
+    #[serde(default)]
+    pub rounds: Option<u32>,
+    /// The AI backend that reviews, by name; the project's builder when left out.
+    #[serde(default)]
+    pub reviewer: Option<String>,
+}
+
+/// Study a person's own project: its docs written and reviewed, waiting for the person.
+fn project_study(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: StudyParams = parse_params(params)?;
+    let engine = engine(ctx).ok_or_else(|| {
+        ToolError::new(ErrorCode::FeatureMissing, "Studying a project isn't available in this engine.").with_remediation("Use the app or `product-craft-cli`.")
+    })?;
+    let mut ws = open(&p.project)?;
+    if ws.manifest.target != TargetRef::None {
+        return Err(ToolError::invalid("This project recreates an original; its study is part of the build.")
+            .with_remediation("Use project_study on a project of your own (one made with no target)."));
+    }
+    let cfg = crate::AiConfig::from_settings(&ctx.session.settings);
+    let writer = super::builder_backend(&cfg, super::project_builder(&cfg, &ws))?;
+    let reviewer = match p.reviewer.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => super::builder_backend(&cfg, Some(n))?,
+        None => writer.clone(),
+    };
+    let logs = Some(crate::failure_log::dir_in(&ctx.session.config_dir()));
+    let cancel = ctx.cancel.clone();
+    let hub = AiHub::new(engine);
+    let out = super::docs_study::study(&hub, (&writer, &reviewer), logs, &mut ws, p.rounds.unwrap_or(2), &cancel, &|s| ctx.report(None, s))?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "study": out})))
 }
 
 fn rebuild_questions_list(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {

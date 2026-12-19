@@ -234,7 +234,7 @@ fn forget_lost_session(root: &Path, lost: &str) -> Result<bool, ToolError> {
 
 /// The answer's text and cost, once its turn is done. `cost_is_estimate` says whether the cost is
 /// the agent's own estimate rather than a key's charge.
-fn collect(conv: &mut dyn Conversation, cancel: &CancelToken, wait: Duration) -> Result<(String, Option<f64>, bool), ToolError> {
+pub(super) fn collect(conv: &mut dyn Conversation, cancel: &CancelToken, wait: Duration) -> Result<(String, Option<f64>, bool), ToolError> {
     let start = Instant::now();
     let mut text = String::new();
     let mut idle_since: Option<Instant> = None;
