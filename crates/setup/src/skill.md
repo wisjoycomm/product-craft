@@ -1,16 +1,22 @@
 ---
 name: product-craft
-description: Investigate how shipped software works (programs, apps, packages, firmware, web bundles) with evidence-backed answers through the Product Craft MCP tools, keeping a durable brief, plan, hypotheses, findings and handoff in the project.
+description: Make your own product with Product Craft. Study shipped software as a reference (programs, apps, games, packages, firmware, web bundles) with evidence-backed answers, then write specs, design in FigCraft, build and test. Keeps a durable brief, plan, findings and handoff in the project.
 metadata:
-  version: "2"
+  version: "3"
 ---
 
 # Product Craft: evidence-first investigation
 
-Use Product Craft when an answer depends on something that was *built and shipped*: an executable, a
-library, an app bundle, an APK, an Electron app, a WebAssembly module, firmware, a crash dump or a
-network capture. If you have the source code and the question is about the source, read the source
-instead; that is faster and more direct.
+Use Product Craft in two cases:
+
+- An answer depends on something that was *built and shipped*: an executable, a library, an app
+  bundle, an APK, an Electron app, a game, a WebAssembly module, firmware, a crash dump or a network
+  capture.
+- You are making the user's own product from references: writing specs, designing, building and
+  testing it. Read [references/product.md](references/product.md) first.
+
+When the question is about source code you already have (the user's own project included), read the
+source. That is faster and more direct than investigating the built program.
 
 ## Connect only when you need it
 
