@@ -7,7 +7,7 @@ version = "0.7.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.97"
-repository = "https://github.com/storytold/craft-anything"
+repository = "https://github.com/wisjoycomm/product-craft"
 
 [workspace.dependencies]
 craft-evm = { git = "https://github.com/storytold/craft-libs", rev = "763a806e44bc8f215d7fdd1e079a8f637abfb678" }

@@ -23,7 +23,7 @@ set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 HERE="$ROOT/packaging/linux"
-APP_ID=ai.storyteller.product-craft
+APP_ID=com.wisjoycomm.product-craft
 
 SKIP_BUILD=0
 FORMATS="appimage deb rpm tar"
@@ -100,7 +100,7 @@ if [[ "$HAS_CLI" = 1 ]]; then
 fi
 install -Dm644 "$HERE/$APP_ID.desktop" "$STAGE/usr/share/applications/$APP_ID.desktop"
 if [[ "$IS_NIGHTLY" = 1 ]]; then
-  sed -e 's|^StartupWMClass=.*|StartupWMClass=ai.storyteller.product-craft.nightly-v1|' \
+  sed -e 's|^StartupWMClass=.*|StartupWMClass=com.wisjoycomm.product-craft.nightly-v1|' \
       "$STAGE/usr/share/applications/$APP_ID.desktop" >"$STAGE/usr/share/applications/$APP_ID.desktop.tmp"
   mv "$STAGE/usr/share/applications/$APP_ID.desktop.tmp" "$STAGE/usr/share/applications/$APP_ID.desktop"
 fi

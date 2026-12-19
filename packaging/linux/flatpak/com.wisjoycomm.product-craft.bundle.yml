@@ -9,9 +9,9 @@
 # Wayland, xkbcommon and Vulkan at runtime; the freedesktop runtime has all of them, and the
 # GPU driver comes from its org.freedesktop.Platform.GL extension.
 #
-# ai.storyteller.product-craft.yml (same directory) is the from-source manifest for Flathub. Keep
+# com.wisjoycomm.product-craft.yml (same directory) is the from-source manifest for Flathub. Keep
 # runtime-version and finish-args identical in both (packaging-lint checks this).
-id: ai.storyteller.product-craft
+id: com.wisjoycomm.product-craft
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
@@ -46,9 +46,9 @@ modules:
       - install -Dm755 bin/product-craft /app/bin/product-craft
       # The headless CLI, in tarballs built with apps/product-craft-cli.
       - if [ -x bin/product-craft-cli ]; then install -Dm755 bin/product-craft-cli /app/bin/product-craft-cli; fi
-      - install -Dm644 share/applications/ai.storyteller.product-craft.desktop /app/share/applications/ai.storyteller.product-craft.desktop
+      - install -Dm644 share/applications/com.wisjoycomm.product-craft.desktop /app/share/applications/com.wisjoycomm.product-craft.desktop
       # Already has the release's version and date substituted by package.sh.
-      - install -Dm644 share/metainfo/ai.storyteller.product-craft.metainfo.xml /app/share/metainfo/ai.storyteller.product-craft.metainfo.xml
+      - install -Dm644 share/metainfo/com.wisjoycomm.product-craft.metainfo.xml /app/share/metainfo/com.wisjoycomm.product-craft.metainfo.xml
       - mkdir -p /app/share/icons /app/share/doc && cp -R share/icons/hicolor /app/share/icons/ && cp -R share/doc/product-craft /app/share/doc/
     sources:
       - type: dir

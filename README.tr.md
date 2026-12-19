@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png" width="128" height="128" alt="Product Craft simgesi: mavi bir karo üzerinde kazınmış bir kuzgun">
+  <img src="assets/app-icon/hicolor/256x256/apps/com.wisjoycomm.product-craft.png" width="128" height="128" alt="Product Craft simgesi: mavi bir karo üzerinde kazınmış bir kuzgun">
 </p>
 
 <h1 align="center">Product Craft</h1>
@@ -206,7 +206,7 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 Sonra:
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd product-craft
+git clone https://github.com/wisjoycomm/product-craft && cd product-craft
 cargo run --release -p product-craft                # masaüstü uygulaması
 cargo install --path apps/product-craft-cli         # CLI, `product-craft-cli` olarak
 product-craft-cli doctor                            # kurulumu, kodlama ajanlarını ve motorları kontrol eder
@@ -246,7 +246,7 @@ onu yalnızca listeden çıkarır.
 > - **Kısmen var:** API anahtarları ve diğer kodlama ajanlarıyla yapım (yapıldı, henüz canlı çalıştırılmadı),
 >   uygulamalar ve oyunlar için davranış kontrolleri, yalnızca yedek hedeflere karşı test edilmiş birkaç motor aracı.
 > - **Yayınlandı:** Windows, macOS, Linux ve FreeBSD için kurulum dosyalı genel sürümler
->   [Releases sayfasında](https://github.com/storytold/craft-anything/releases) yayınlandı; hâlâ alfa aşamasındalar.
+>   [Releases sayfasında](https://github.com/wisjoycomm/product-craft/releases) yayınlandı; hâlâ alfa aşamasındalar.
 >
 > Ayrıntılar ve her parçanın nasıl kontrol edildiği [docs/STATUS.md](docs/STATUS.md),
 > araç araç kontrol listesi [docs/tool-status.md](docs/tool-status.md) ve
@@ -270,7 +270,7 @@ bağımlılıklarına güvendiğin bir proje için yap. npm paketlerini kurulum 
 
 ## İndirmeler
 
-GitHub'da [son sürüm](https://github.com/storytold/craft-anything/releases/latest) aşağıdaki tüm derlemeleri içerir; [tüm sürümler](https://github.com/storytold/craft-anything/releases) sayfasında eski sürümler ve notları var. Dosya adlarındaki `<ver>` sürüm numarasıdır; `SHA256SUMS.txt` her dosyanın sağlama toplamını listeler.
+GitHub'da [son sürüm](https://github.com/wisjoycomm/product-craft/releases/latest) aşağıdaki tüm derlemeleri içerir; [tüm sürümler](https://github.com/wisjoycomm/product-craft/releases) sayfasında eski sürümler ve notları var. Dosya adlarındaki `<ver>` sürüm numarasıdır; `SHA256SUMS.txt` her dosyanın sağlama toplamını listeler.
 
 ### Windows
 
@@ -298,7 +298,7 @@ yapılan indirme bu şekilde kontrol edilmez, bu yüzden bunun yerine şunu kull
 
 ```sh
 ver=0.2.0   # bunu istediğin sürümle değiştir
-curl -fLO "https://github.com/storytold/craft-anything/releases/download/v$ver/craft-anything-cli-$ver-macos-universal.zip"
+curl -fLO "https://github.com/wisjoycomm/product-craft/releases/download/v$ver/product-craft-cli-$ver-macos-universal.zip"
 ditto -x -k "product-craft-cli-$ver-macos-universal.zip" .
 mkdir -p ~/.local/bin
 mv "product-craft-cli-$ver-macos-universal/product-craft-cli" ~/.local/bin/
@@ -380,7 +380,7 @@ AppImage CLI'ı da içerir: `<AppImage> --cli <komut>` çalıştır (örneğin b
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">Craft uygulamaları</a> ·
-  <a href="https://github.com/storytold/craft-anything">Product Craft</a>
+  <a href="https://github.com/wisjoycomm/product-craft">Product Craft</a>
 </p>
 
 ---
@@ -404,7 +404,7 @@ AppImage CLI'ı da içerir: `<AppImage> --cli <komut>` çalıştır (örneğin b
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | Hesap tabloları ve veri | [GitHub](https://github.com/storytold/gridcraft) | [Web sitesi](https://getartcraft.com/apps/gridcraft) |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | 3D doku boyama | [GitHub](https://github.com/storytold/texturecraft) | [Web sitesi](https://getartcraft.com/apps/texturecraft) |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | Düğüm tabanlı prosedürel malzemeler | [GitHub](https://github.com/storytold/materialcraft) | [Web sitesi](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Product Craft** | Herhangi bir yazılımın nasıl çalıştığını gör, sonra kendininkini yap | [GitHub](https://github.com/storytold/craft-anything) | [Web sitesi](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/wisjoycomm/product-craft/main/assets/app-icon/hicolor/64x64/apps/com.wisjoycomm.product-craft.png" alt="" width="32" height="32"> | **Product Craft** | Herhangi bir yazılımın nasıl çalıştığını gör, sonra kendininkini yap | [GitHub](https://github.com/wisjoycomm/product-craft) | [Web sitesi](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | Tangency Labs'ten parametrik 3D CAD (topluluk uygulaması) | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 
 

@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png" width="128" height="128" alt="Product Craft 아이콘: 파란 타일 위에 새겨진 까마귀">
+  <img src="assets/app-icon/hicolor/256x256/apps/com.wisjoycomm.product-craft.png" width="128" height="128" alt="Product Craft 아이콘: 파란 타일 위에 새겨진 까마귀">
 </p>
 
 <h1 align="center">Product Craft</h1>
@@ -173,7 +173,7 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 그다음:
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd product-craft
+git clone https://github.com/wisjoycomm/product-craft && cd product-craft
 cargo run --release -p product-craft                # the desktop app
 cargo install --path apps/product-craft-cli         # the CLI, as `product-craft-cli`
 product-craft-cli doctor                            # checks the install, coding agents and engines
@@ -207,7 +207,7 @@ product-craft-cli rebuild - "Add a contact form" --project-folder "<your folder>
 
 ## <a id="downloads"></a>다운로드
 
-GitHub의 [최신 릴리스](https://github.com/storytold/craft-anything/releases/latest)에 아래 모든 빌드가 있고, [전체 릴리스](https://github.com/storytold/craft-anything/releases)에는 이전 버전과 릴리스 노트가 있습니다. 파일 이름의 `<ver>`는 버전 번호이며, `SHA256SUMS.txt`에 모든 파일의 체크섬이 있습니다.
+GitHub의 [최신 릴리스](https://github.com/wisjoycomm/product-craft/releases/latest)에 아래 모든 빌드가 있고, [전체 릴리스](https://github.com/wisjoycomm/product-craft/releases)에는 이전 버전과 릴리스 노트가 있습니다. 파일 이름의 `<ver>`는 버전 번호이며, `SHA256SUMS.txt`에 모든 파일의 체크섬이 있습니다.
 
 ### <a id="windows"></a>Windows
 
@@ -232,7 +232,7 @@ GitHub의 [최신 릴리스](https://github.com/storytold/craft-anything/release
 
 ```sh
 ver=0.2.0   # change this to the version you want
-curl -fLO "https://github.com/storytold/craft-anything/releases/download/v$ver/craft-anything-cli-$ver-macos-universal.zip"
+curl -fLO "https://github.com/wisjoycomm/product-craft/releases/download/v$ver/product-craft-cli-$ver-macos-universal.zip"
 ditto -x -k "product-craft-cli-$ver-macos-universal.zip" .
 mkdir -p ~/.local/bin
 mv "product-craft-cli-$ver-macos-universal/product-craft-cli" ~/.local/bin/
@@ -307,7 +307,7 @@ RISC-V(riscv64): `product-craft-<ver>-linux-riscv64.tar.gz`, tarball만 제공�
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">The Crafting Apps</a> ·
-  <a href="https://github.com/storytold/craft-anything">Product Craft</a>
+  <a href="https://github.com/wisjoycomm/product-craft">Product Craft</a>
 </p>
 
 ---
@@ -331,7 +331,7 @@ RISC-V(riscv64): `product-craft-<ver>-linux-riscv64.tar.gz`, tarball만 제공�
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32">                       | **GridCraft**      | 스프레드시트와 데이터                                    | [GitHub](https://github.com/storytold/gridcraft)      | [웹사이트](https://getartcraft.com/apps/gridcraft)      |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32">                 | **TextureCraft**   | 3D 텍스처 페인팅                                         | [GitHub](https://github.com/storytold/texturecraft)   | [웹사이트](https://getartcraft.com/apps/texturecraft)   |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32">               | **MaterialCraft**  | 노드 기반 절차적 재질                                       | [GitHub](https://github.com/storytold/materialcraft)  | [웹사이트](https://getartcraft.com/apps/materialcraft)  |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32">             | **Product Craft** | 원하는 소프트웨어를 분석하고, 나만의 작품을 만들어 보세요 | [GitHub](https://github.com/storytold/craft-anything) | [웹사이트](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/wisjoycomm/product-craft/main/assets/app-icon/hicolor/64x64/apps/com.wisjoycomm.product-craft.png" alt="" width="32" height="32">             | **Product Craft** | 원하는 소프트웨어를 분석하고, 나만의 작품을 만들어 보세요 | [GitHub](https://github.com/wisjoycomm/product-craft) | [웹사이트](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft**     | Tangency Labs의 파라메트릭 3D CAD(커뮤니티 앱)           | [GitHub](https://github.com/tangency-labs/solidcraft) |                                                         |
 
 ## <a id="license-and-credits"></a>라이선스와 크레딧

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png" width="128" height="128" alt="Product Craft 图标：蓝色底块上雕刻的乌鸦">
+  <img src="assets/app-icon/hicolor/256x256/apps/com.wisjoycomm.product-craft.png" width="128" height="128" alt="Product Craft 图标：蓝色底块上雕刻的乌鸦">
 </p>
 
 <h1 align="center">Product Craft</h1>
@@ -178,7 +178,7 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 然后：
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd product-craft
+git clone https://github.com/wisjoycomm/product-craft && cd product-craft
 cargo run --release -p product-craft                # the desktop app
 cargo install --path apps/product-craft-cli         # the CLI, as `product-craft-cli`
 product-craft-cli doctor                            # checks the install, coding agents and engines
@@ -220,7 +220,7 @@ product-craft-cli rebuild - "Add a contact form" --project-folder "<your folder>
 
 ## 下载
 
-在 GitHub 上，[最新发布](https://github.com/storytold/craft-anything/releases/latest) 列出了下面所有构建，[全部发布](https://github.com/storytold/craft-anything/releases) 有更早的版本和它们的说明。文件名里的 `<ver>` 是版本号，`SHA256SUMS.txt` 列出每个文件的校验和。
+在 GitHub 上，[最新发布](https://github.com/wisjoycomm/product-craft/releases/latest) 列出了下面所有构建，[全部发布](https://github.com/wisjoycomm/product-craft/releases) 有更早的版本和它们的说明。文件名里的 `<ver>` 是版本号，`SHA256SUMS.txt` 列出每个文件的校验和。
 
 ### Windows
 
@@ -302,7 +302,7 @@ RISC-V（riscv64）：`product-craft-<ver>-linux-riscv64.tar.gz`，只有 tarbal
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">The Crafting Apps</a> ·
-  <a href="https://github.com/storytold/craft-anything">Product Craft</a>
+  <a href="https://github.com/wisjoycomm/product-craft">Product Craft</a>
 </p>
 
 ---
@@ -326,7 +326,7 @@ RISC-V（riscv64）：`product-craft-<ver>-linux-riscv64.tar.gz`，只有 tarbal
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | 电子表格与数据 | [GitHub](https://github.com/storytold/gridcraft) | [网站](https://getartcraft.com/apps/gridcraft) |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | 3D 贴图绘制 | [GitHub](https://github.com/storytold/texturecraft) | [网站](https://getartcraft.com/apps/texturecraft) |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | 基于节点的程序化材质 | [GitHub](https://github.com/storytold/materialcraft) | [网站](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Product Craft** | 看清任意软件是怎么做的，然后造一个自己的 | [GitHub](https://github.com/storytold/craft-anything) | [网站](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/wisjoycomm/product-craft/main/assets/app-icon/hicolor/64x64/apps/com.wisjoycomm.product-craft.png" alt="" width="32" height="32"> | **Product Craft** | 看清任意软件是怎么做的，然后造一个自己的 | [GitHub](https://github.com/wisjoycomm/product-craft) | [网站](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | Tangency Labs 的参数化 3D CAD（社区应用） | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 
 

@@ -12,12 +12,12 @@
 # installed per-user from Flathub. Unless --no-test, the bundle is then installed per-user and
 # `product-craft-cli --version` (or `product-craft --version` without the CLI) is run inside the sandbox
 # as a smoke test.
-# Manifest: packaging/linux/flatpak/ai.storyteller.product-craft.bundle.yml.
+# Manifest: packaging/linux/flatpak/com.wisjoycomm.product-craft.bundle.yml.
 set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 HERE="$ROOT/packaging/linux"
-APP_ID=ai.storyteller.product-craft
+APP_ID=com.wisjoycomm.product-craft
 FLATPAK_ID="$APP_ID"
 FLATPAK_BRANCH=stable
 if [[ "${PRODUCT_CRAFT_BUILD_CHANNEL:-}" == nightly-v1 || "$VERSION" == *-nightly* ]]; then
@@ -78,7 +78,7 @@ WRAPPER
   chmod 755 "$WORK/stage/bin/product-craft"
   sed -e "s|^Icon=$APP_ID$|Icon=$FLATPAK_ID|" \
       -e "s|^Name=Product Craft$|Name=Product Craft Nightly|" \
-      -e 's|^StartupWMClass=.*|StartupWMClass=ai.storyteller.product-craft.nightly-v1|' \
+      -e 's|^StartupWMClass=.*|StartupWMClass=com.wisjoycomm.product-craft.nightly-v1|' \
       -e '/^MimeType=/d' \
       "$WORK/stage/share/applications/$APP_ID.desktop" >"$WORK/stage/share/applications/$FLATPAK_ID.desktop"
   rm -f "$WORK/stage/share/applications/$APP_ID.desktop"

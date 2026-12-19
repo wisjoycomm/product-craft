@@ -20,8 +20,8 @@ icons pad the tile onto Apple's 824/1024 icon grid; every other render uses the 
 - `product-craft-1024.png`: 1024 px render of the tile.
 - `product-craft.icns`: macOS bundle icon.
 - `product-craft.ico`: Windows icon (16, 20, 24, 32, 40, 48, 64, 128, 256).
-- `hicolor/<size>/apps/ai.storyteller.product-craft.png` (16–512) and
-  `hicolor/scalable/apps/ai.storyteller.product-craft.svg`: Linux icon theme.
+- `hicolor/<size>/apps/com.wisjoycomm.product-craft.png` (16–512) and
+  `hicolor/scalable/apps/com.wisjoycomm.product-craft.svg`: Linux icon theme.
 - `trace.py`: traces the raven artwork (a 2000 px raster) into the SVG with vtracer.
 - `packaging/icons.sh`: makes every other file above from the SVG. The app draws the SVG itself
   at the exact pixel size (title bar, welcome screen); the window icon is the 256 px PNG.

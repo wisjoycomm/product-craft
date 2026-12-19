@@ -1464,7 +1464,7 @@ Owner: maintainers · Status: in progress
       requirements summary now name Xcode, matching the guided step.
 - [x] Find Visual Studio's C++ tools on Windows when Visual Studio is installed outside Program
       Files (through the Visual Studio Installer's `ProgramData` instance state or developer
-      environment variables, #669, [PR #726](https://github.com/storytold/craft-anything/pull/726))
+      environment variables, #669, [PR #726](https://github.com/wisjoycomm/product-craft/pull/726))
       — claimed: riyaz, branch `bugfix/r1.6-windows-vs-cpp-tools`
 - [x] Find Unreal Engine and the Epic Games Launcher when a newer launcher installed them (#2980):
       read its per-install records and the rebuilt launcher's list, not only `LauncherInstalled.dat`
@@ -3157,7 +3157,7 @@ Owner: open · Status: in progress
       — claimed: Afloat16, branch feature/r3.9-unreal-float-textures-20261109
       Source `75b507c0b96f`; [format checks](https://github.com/Afloat16/claude-mem/actions/runs/42634877637/job/129220281335) and [compatibility gates](https://github.com/Afloat16/claude-mem/actions/runs/42642583301/job/129247271153) passed.
 - [x] Unreal: sounds out, as the WAV or Ogg file a cooked SoundWave stores (so a Deep-mode rebuild needs no outside converter for them)
-      — [#2238](https://github.com/storytold/craft-anything/pull/2238)
+      — [#2238](https://github.com/wisjoycomm/product-craft/pull/2238)
 - [ ] Unreal: meshes out (static meshes in a common format, so a Deep-mode rebuild needs no outside converter for them)
 - [ ] Unreal: sounds stored any other way (Bink Audio, streamed in parts, raw PCM without a WAV header) out
 
@@ -3195,7 +3195,7 @@ Owner: open · Status: in progress
       headers, negative probes and stand-in cancellation on the current main
       — claimed: Afloat16, branch test/loopback-fixture-stability-20261103
       Revision `cd468aca`, synchronized with main `41d2175e`, passed
-      [full Linux CI](https://github.com/storytold/craft-anything/actions/runs/41765850311).
+      [full Linux CI](https://github.com/wisjoycomm/product-craft/actions/runs/41765850311).
       The fragmented-header regression withholds the final byte until the next read and keeps
       the existing request and response assertions. The request-encoding, negative-probe,
       cancellation and builder-discovery smoke checks passed in the same run.
@@ -3286,7 +3286,7 @@ Owner: open · Status: in progress
       At the sample cap, a usable answer can replace an unavailable 304 for the same path, query and request key;
       other requests keep their missing-body evidence. Refused bodies cannot replace that evidence.
       Compare complete samples before charging retained bytes, using #717's retained-budget accounting.
-      Historical revision `f79dc0bd` passed [full Linux CI](https://github.com/storytold/craft-anything/actions/runs/41793241151):
+      Historical revision `f79dc0bd` passed [full Linux CI](https://github.com/wisjoycomm/product-craft/actions/runs/41793241151):
       all five original metadata regressions and nine header and capacity regressions passed.
       All 24 combined replay regressions pass locally on the refresh onto `cf414ff4`.
       See this PR's checks for the refreshed revision's complete gate.
@@ -3320,7 +3320,7 @@ Owner: open · Status: in progress
 - [x] Enforce stand-in per-body and total byte budgets on the text that is actually retained after redaction;
       deduplicate consecutive samples before charging the capture budget.
       — claimed: Afloat16, branch bugfix/r3.11-standin-redacted-budget-20261103b
-      Revision `d601bc4e` passed [full Linux CI](https://github.com/storytold/craft-anything/actions/runs/41788735130):
+      Revision `d601bc4e` passed [full Linux CI](https://github.com/wisjoycomm/product-craft/actions/runs/41788735130):
       all four retained-budget regressions and six deduplication regressions passed.
 - [x] Preserve every observation when comparing evidence bundles, including repeated operation/subject records and identical-record multiplicity.
       — claimed: Afloat16, branch bugfix/r3.11-bundle-record-multiplicity-20261110
@@ -3467,7 +3467,7 @@ Owner: open · Status: in progress
       preserving nested, escaped and negated rule behavior (#2364).
       — claimed: Afloat16, branch bugfix/r3.12-globstar-path-scan
 - [ ] Move an owned keyed archive's object table into the archive and NIB readers without duplicating every parsed payload.
-      — claimed: Afloat16, branch bugfix/r3.12-keyed-archive-object-copy, issue [#2366](https://github.com/storytold/craft-anything/issues/2366)
+      — claimed: Afloat16, branch bugfix/r3.12-keyed-archive-object-copy, issue [#2366](https://github.com/wisjoycomm/product-craft/issues/2366)
 - [x] Keep source-to-bundle comparisons uncertain when source-map inventories are truncated, preserving positive matches and reporting partial tool evidence.
       — claimed: Afloat16, branch bugfix/r3.12-source-map-comparison-uncertainty-20261111
 - [x] Bound expanded source-map inventories by retained path bytes and entries before allocation, preserving bounded prefixes and reporting truncation.
@@ -4437,7 +4437,7 @@ Owner: open · Status: in progress
       their pool with a shared recovery probe limit, and distinguish missing ext indirect
       metadata from sparse holes.
       — claimed: Afloat16, branch bugfix/r3.12-parser-review-followups-main-20261104
-      Shared-budget revision `29c48e03` passed [full Linux CI](https://github.com/storytold/craft-anything/actions/runs/41762780268).
+      Shared-budget revision `29c48e03` passed [full Linux CI](https://github.com/wisjoycomm/product-craft/actions/runs/41762780268).
       The merge with main `41d2175e` awaits a new CI run.
 
 - [x] Recognize HTTP extension method tokens in packet captures, including WebDAV requests.
@@ -4588,7 +4588,7 @@ Owner: open · Status: in progress
 - [x] Calculate GGUF quantized tensor byte ranges from their block layout and diagnose invalid row widths.
       — claimed: Afloat16, branch bugfix/r3.12-gguf-quantized-extents-20261110
 - [x] Recognize GGUF TQ1_0, TQ2_0, MXFP4, NVFP4, Q1_0, Q2_0 and F8_E4M3 weights, their file-type hints and exact payload extents.
-      — claimed: Afloat16, branch feature/r3.12-gguf-current-weight-types ([#2360](https://github.com/storytold/craft-anything/issues/2360))
+      — claimed: Afloat16, branch feature/r3.12-gguf-current-weight-types ([#2360](https://github.com/wisjoycomm/product-craft/issues/2360))
 
 - [x] Require complete sBPF symbol records and their declared string-table links before reporting symbol identities.
       — claimed: Afloat16, branch bugfix/r3.12-sbpf-symbol-framing-20261110

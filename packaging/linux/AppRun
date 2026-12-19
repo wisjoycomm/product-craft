@@ -2,7 +2,7 @@
 # Product Craft AppImage entry point (packaging/linux/AppRun; installed by package.sh).
 #
 # On Wayland the compositor resolves a window's dock icon by taking the window's
-# app_id (ai.storyteller.product-craft) and looking up an installed .desktop file.
+# app_id (com.wisjoycomm.product-craft) and looking up an installed .desktop file.
 # An AppImage installs nothing, so every AppImage run would otherwise show the
 # generic "Wayland" icon. Best-effort desktop integration: on first run
 # (and whenever the AppImage's path changes) install the .desktop entry and the
@@ -12,7 +12,7 @@
 set -u
 
 APPDIR="$(dirname "$(readlink -f "$0")")"
-DESK_ID=ai.storyteller.product-craft
+DESK_ID=com.wisjoycomm.product-craft
 
 integrate() {
   case "${PRODUCT_CRAFT_NO_DESKTOP_INTEGRATION:-}" in

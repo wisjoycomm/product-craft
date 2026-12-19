@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png" width="128" height="128" alt="Ícone do Product Craft: um corvo gravado em uma placa azul">
+  <img src="assets/app-icon/hicolor/256x256/apps/com.wisjoycomm.product-craft.png" width="128" height="128" alt="Ícone do Product Craft: um corvo gravado em uma placa azul">
 </p>
 
 <h1 align="center">Product Craft</h1>
@@ -213,7 +213,7 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 Depois:
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd product-craft
+git clone https://github.com/wisjoycomm/product-craft && cd product-craft
 cargo run --release -p product-craft                # inicia o aplicativo desktop
 cargo install --path apps/product-craft-cli         # instala a CLI como product-craft-cli
 product-craft-cli doctor                            # verifica a instalação, os agentes e as engines
@@ -263,7 +263,7 @@ permite listar projetos de outras pastas. Remover uma entrada apenas a retira da
 >   (implementada, mas ainda sem validação em uso real), verificações de comportamento de aplicativos
 >   e jogos e algumas ferramentas da engine testadas apenas com componentes simulados.
 > - **Versões publicadas:** há releases com instaladores para Windows, macOS, Linux e FreeBSD na
->   [página de releases](https://github.com/storytold/craft-anything/releases). Elas continuam sendo versões alpha.
+>   [página de releases](https://github.com/wisjoycomm/product-craft/releases). Elas continuam sendo versões alpha.
 >
 > [docs/STATUS.md](docs/STATUS.md) detalha o funcionamento e as verificações realizadas.
 > [docs/tool-status.md](docs/tool-status.md) traz a situação de cada ferramenta, e
@@ -287,8 +287,8 @@ instalação, use `npm install --ignore-scripts`.
 
 ## Downloads
 
-A [versão mais recente](https://github.com/storytold/craft-anything/releases/latest) no GitHub reúne
-todas as builds abaixo. A [lista de releases](https://github.com/storytold/craft-anything/releases)
+A [versão mais recente](https://github.com/wisjoycomm/product-craft/releases/latest) no GitHub reúne
+todas as builds abaixo. A [lista de releases](https://github.com/wisjoycomm/product-craft/releases)
 contém as versões anteriores e suas notas. Nos nomes dos arquivos, `<ver>` representa a versão.
 O arquivo `SHA256SUMS.txt` lista o hash SHA-256 de cada arquivo.
 
@@ -320,7 +320,7 @@ Nesse caso, use:
 
 ```sh
 ver=0.2.0   # substitua pela versão desejada
-curl -fLO "https://github.com/storytold/craft-anything/releases/download/v$ver/craft-anything-cli-$ver-macos-universal.zip"
+curl -fLO "https://github.com/wisjoycomm/product-craft/releases/download/v$ver/product-craft-cli-$ver-macos-universal.zip"
 ditto -x -k "product-craft-cli-$ver-macos-universal.zip" .
 mkdir -p ~/.local/bin
 mv "product-craft-cli-$ver-macos-universal/product-craft-cli" ~/.local/bin/
@@ -403,7 +403,7 @@ A AppImage também inclui a CLI. Execute `<AppImage> --cli <comando>` — por ex
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">Crafting Apps</a> ·
-  <a href="https://github.com/storytold/craft-anything">Product Craft</a>
+  <a href="https://github.com/wisjoycomm/product-craft">Product Craft</a>
 </p>
 
 ---
@@ -429,7 +429,7 @@ A AppImage também inclui a CLI. Execute `<AppImage> --cli <comando>` — por ex
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | Planilhas e dados | [GitHub](https://github.com/storytold/gridcraft) | [Site](https://getartcraft.com/apps/gridcraft) |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | Pintura de texturas 3D | [GitHub](https://github.com/storytold/texturecraft) | [Site](https://getartcraft.com/apps/texturecraft) |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | Materiais procedurais por nós | [GitHub](https://github.com/storytold/materialcraft) | [Site](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Product Craft** | Entenda como um software funciona e crie sua própria versão | [GitHub](https://github.com/storytold/craft-anything) | [Site](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/wisjoycomm/product-craft/main/assets/app-icon/hicolor/64x64/apps/com.wisjoycomm.product-craft.png" alt="" width="32" height="32"> | **Product Craft** | Entenda como um software funciona e crie sua própria versão | [GitHub](https://github.com/wisjoycomm/product-craft) | [Site](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | CAD 3D paramétrico da Tangency Labs (aplicativo da comunidade) | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 
 <a id="license-and-credits"></a>

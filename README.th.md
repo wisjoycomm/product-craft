@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png" width="128" height="128" alt="ไอคอน Product Craft: นกการาวแกะสลักบนแผ่นกระเบื้องสีน้ำเงิน">
+  <img src="assets/app-icon/hicolor/256x256/apps/com.wisjoycomm.product-craft.png" width="128" height="128" alt="ไอคอน Product Craft: นกการาวแกะสลักบนแผ่นกระเบื้องสีน้ำเงิน">
 </p>
 
 <h1 align="center">Product Craft</h1>
@@ -198,7 +198,7 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 จากนั้น:
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd product-craft
+git clone https://github.com/wisjoycomm/product-craft && cd product-craft
 cargo run --release -p product-craft                # เรียกใช้งานแอปเดสก์ท็อป
 cargo install --path apps/product-craft-cli         # ติดตั้ง CLI ในชื่อ `product-craft-cli`
 product-craft-cli doctor                            # ตรวจสอบความพร้อมของการติดตั้ง coding agent และเอนจิน
@@ -234,7 +234,7 @@ Settings → General ยังแสดงรายการโปรเจก�
 > - **ทำได้บางส่วนแล้ว:** การสร้างด้วย API key และ coding agent ตัวอื่นๆ (มีโค้ดรองรับแล้ว แต่ยังไม่ได้ทดสอบรันจริง),
 >   การตรวจสอบพฤติกรรมสำหรับแอปและเกม, เครื่องมือเอนจินบางตัวที่ยังทดสอบกับเป้าหมายจำลองเท่านั้น
 > - **เผยแพร่แล้ว:** มีการเผยแพร่ตัวติดตั้งอย่างเป็นทางการสำหรับ Windows, macOS, Linux และ FreeBSD
->   บน [หน้า Releases](https://github.com/storytold/craft-anything/releases) โดยยังคงสถานะเป็นอัลฟ่า
+>   บน [หน้า Releases](https://github.com/wisjoycomm/product-craft/releases) โดยยังคงสถานะเป็นอัลฟ่า
 >
 > ดูรายละเอียดและวิธีตรวจสอบแต่ละส่วนได้ที่ [docs/STATUS.md](docs/STATUS.md),
 > รายการตรวจสอบเครื่องมือรายตัวที่ [docs/tool-status.md](docs/tool-status.md) และ
@@ -246,7 +246,7 @@ Settings → General ยังแสดงรายการโปรเจก�
 
 ## ดาวน์โหลด
 
-บน GitHub ในหน้า [เวอร์ชันล่าสุด (Latest release)](https://github.com/storytold/craft-anything/releases/latest) จะมีไฟล์บิลด์ทั้งหมดที่ระบุด้านล่าง และ [เวอร์ชันทั้งหมด (All releases)](https://github.com/storytold/craft-anything/releases) จะแสดงเวอร์ชันก่อนหน้าพร้อมบันทึกการเปลี่ยนแปลง สัญลักษณ์ `<ver>` ในชื่อไฟล์แทนหมายเลขเวอร์ชัน และไฟล์ `SHA256SUMS.txt` จะระบุค่าผลรวมตรวจสอบ (checksum) ของทุกไฟล์
+บน GitHub ในหน้า [เวอร์ชันล่าสุด (Latest release)](https://github.com/wisjoycomm/product-craft/releases/latest) จะมีไฟล์บิลด์ทั้งหมดที่ระบุด้านล่าง และ [เวอร์ชันทั้งหมด (All releases)](https://github.com/wisjoycomm/product-craft/releases) จะแสดงเวอร์ชันก่อนหน้าพร้อมบันทึกการเปลี่ยนแปลง สัญลักษณ์ `<ver>` ในชื่อไฟล์แทนหมายเลขเวอร์ชัน และไฟล์ `SHA256SUMS.txt` จะระบุค่าผลรวมตรวจสอบ (checksum) ของทุกไฟล์
 
 ### Windows
 
@@ -271,7 +271,7 @@ Settings → General ยังแสดงรายการโปรเจก�
 
 ```sh
 ver=0.2.0   # เปลี่ยนเป็นเวอร์ชันที่คุณต้องการ
-curl -fLO "https://github.com/storytold/craft-anything/releases/download/v$ver/craft-anything-cli-$ver-macos-universal.zip"
+curl -fLO "https://github.com/wisjoycomm/product-craft/releases/download/v$ver/product-craft-cli-$ver-macos-universal.zip"
 ditto -x -k "product-craft-cli-$ver-macos-universal.zip" .
 mkdir -p ~/.local/bin
 mv "product-craft-cli-$ver-macos-universal/product-craft-cli" ~/.local/bin/
@@ -352,7 +352,7 @@ RISC-V (riscv64): `product-craft-<ver>-linux-riscv64.tar.gz` รูปแบบ�
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">The Crafting Apps</a> ·
-  <a href="https://github.com/storytold/craft-anything">Product Craft</a>
+  <a href="https://github.com/wisjoycomm/product-craft">Product Craft</a>
 </p>
 
 ---
@@ -376,7 +376,7 @@ RISC-V (riscv64): `product-craft-<ver>-linux-riscv64.tar.gz` รูปแบบ�
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | สเปรดชีตและการจัดการข้อมูล | [GitHub](https://github.com/storytold/gridcraft) | [เว็บไซต์](https://getartcraft.com/apps/gridcraft) |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | การเพ้นท์พื้นผิววัตถุ 3D (3D texture painting) | [GitHub](https://github.com/storytold/texturecraft) | [เว็บไซต์](https://getartcraft.com/apps/texturecraft) |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | แมทีเรียลแบบโพรซีเดอรัลด้วยระบบโหนด (Node-based procedural materials) | [GitHub](https://github.com/storytold/materialcraft) | [เว็บไซต์](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Product Craft** | ดูการทำงานของซอฟต์แวร์ใดๆ แล้วสร้างเวอร์ชันของคุณเอง | [GitHub](https://github.com/storytold/craft-anything) | [เว็บไซต์](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/wisjoycomm/product-craft/main/assets/app-icon/hicolor/64x64/apps/com.wisjoycomm.product-craft.png" alt="" width="32" height="32"> | **Product Craft** | ดูการทำงานของซอฟต์แวร์ใดๆ แล้วสร้างเวอร์ชันของคุณเอง | [GitHub](https://github.com/wisjoycomm/product-craft) | [เว็บไซต์](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | Parametric 3D CAD โดย Tangency Labs (แอปชุมชน) | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 
 

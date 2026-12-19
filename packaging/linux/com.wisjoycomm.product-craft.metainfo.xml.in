@@ -2,7 +2,7 @@
 <!-- AppStream metadata (software centres, Flathub). Template: package.sh and the Flatpak
      manifest substitute @VERSION@ and @DATE@ from Cargo.toml and the build date. -->
 <component type="desktop-application">
-  <id>ai.storyteller.product-craft</id>
+  <id>com.wisjoycomm.product-craft</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT OR Apache-2.0</project_license>
   <name>Product Craft</name>
@@ -24,12 +24,12 @@
       <li>Every action is a tool, scriptable from a CLI and an MCP server</li>
     </ul>
   </description>
-  <launchable type="desktop-id">ai.storyteller.product-craft.desktop</launchable>
-  <icon type="stock">ai.storyteller.product-craft</icon>
+  <launchable type="desktop-id">com.wisjoycomm.product-craft.desktop</launchable>
+  <icon type="stock">com.wisjoycomm.product-craft</icon>
   <!-- Only url types known to appstream 0.15 (Ubuntu 22.04, where CI validates): no vcs-browser. -->
   <url type="homepage">https://getartcraft.com/apps/craft-anything</url>
-  <url type="bugtracker">https://github.com/storytold/craft-anything/issues</url>
-  <url type="help">https://github.com/storytold/craft-anything</url>
+  <url type="bugtracker">https://github.com/wisjoycomm/product-craft/issues</url>
+  <url type="help">https://github.com/wisjoycomm/product-craft</url>
   <url type="contact">https://discord.gg/artcraft</url>
   <categories>
     <category>Development</category>

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png" width="128" height="128" alt="Biểu tượng Product Craft: một con quạ khắc trên ô gạch xanh">
+  <img src="assets/app-icon/hicolor/256x256/apps/com.wisjoycomm.product-craft.png" width="128" height="128" alt="Biểu tượng Product Craft: một con quạ khắc trên ô gạch xanh">
 </p>
 
 <h1 align="center">Product Craft</h1>
@@ -202,7 +202,7 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 Sau đó:
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd product-craft
+git clone https://github.com/wisjoycomm/product-craft && cd product-craft
 cargo run --release -p product-craft                # the desktop app
 cargo install --path apps/product-craft-cli         # the CLI, as `product-craft-cli`
 product-craft-cli doctor                            # checks the install, coding agents and engines
@@ -242,7 +242,7 @@ chỉ xóa nó khỏi danh sách.
 > - **Mới một phần:** dựng bằng khóa API và các coding agent khác (đã dựng, chưa chạy trực tiếp),
 >   kiểm tra hành vi cho ứng dụng và trò chơi, vài công cụ engine mới chỉ kiểm tra với bản thay thế.
 > - **Đã phát hành:** bản phát hành công khai với trình cài đặt cho Windows, macOS, Linux và FreeBSD được
->   đăng trên [trang Releases](https://github.com/storytold/craft-anything/releases); chúng vẫn là alpha.
+>   đăng trên [trang Releases](https://github.com/wisjoycomm/product-craft/releases); chúng vẫn là alpha.
 >
 > [docs/STATUS.md](docs/STATUS.md) có chi tiết và cách từng phần được kiểm tra,
 > [docs/tool-status.md](docs/tool-status.md) có danh sách kiểm tra từng công cụ, và
@@ -263,7 +263,7 @@ chạy `npm install --ignore-scripts`.
 
 ## <a id="tai-xuong"></a>Tải xuống
 
-Trên GitHub, [bản phát hành mới nhất](https://github.com/storytold/craft-anything/releases/latest) có mọi bản dựng liệt kê bên dưới, và [tất cả bản phát hành](https://github.com/storytold/craft-anything/releases) có các phiên bản cũ hơn cùng ghi chú của chúng. `<ver>` trong tên tệp là số phiên bản, và `SHA256SUMS.txt` liệt kê checksum cho từng tệp.
+Trên GitHub, [bản phát hành mới nhất](https://github.com/wisjoycomm/product-craft/releases/latest) có mọi bản dựng liệt kê bên dưới, và [tất cả bản phát hành](https://github.com/wisjoycomm/product-craft/releases) có các phiên bản cũ hơn cùng ghi chú của chúng. `<ver>` trong tên tệp là số phiên bản, và `SHA256SUMS.txt` liệt kê checksum cho từng tệp.
 
 ### Windows
 
@@ -291,7 +291,7 @@ vì vậy hãy dùng cách sau:
 
 ```sh
 ver=0.2.0   # change this to the version you want
-curl -fLO "https://github.com/storytold/craft-anything/releases/download/v$ver/craft-anything-cli-$ver-macos-universal.zip"
+curl -fLO "https://github.com/wisjoycomm/product-craft/releases/download/v$ver/product-craft-cli-$ver-macos-universal.zip"
 ditto -x -k "product-craft-cli-$ver-macos-universal.zip" .
 mkdir -p ~/.local/bin
 mv "product-craft-cli-$ver-macos-universal/product-craft-cli" ~/.local/bin/
@@ -374,7 +374,7 @@ AppImage cũng mang theo CLI: chạy `<AppImage> --cli <lệnh>` (ví dụ
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">Các ứng dụng Crafting</a> ·
-  <a href="https://github.com/storytold/craft-anything">Product Craft</a>
+  <a href="https://github.com/wisjoycomm/product-craft">Product Craft</a>
 </p>
 
 ---
@@ -398,7 +398,7 @@ AppImage cũng mang theo CLI: chạy `<AppImage> --cli <lệnh>` (ví dụ
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | Bảng tính và dữ liệu | [GitHub](https://github.com/storytold/gridcraft) | [Trang web](https://getartcraft.com/apps/gridcraft) |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | Vẽ texture 3D | [GitHub](https://github.com/storytold/texturecraft) | [Trang web](https://getartcraft.com/apps/texturecraft) |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | Vật liệu thủ tục dựa trên node | [GitHub](https://github.com/storytold/materialcraft) | [Trang web](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Product Craft** | Xem bất kỳ phần mềm nào hoạt động ra sao, rồi tự dựng của riêng bạn | [GitHub](https://github.com/storytold/craft-anything) | [Trang web](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/wisjoycomm/product-craft/main/assets/app-icon/hicolor/64x64/apps/com.wisjoycomm.product-craft.png" alt="" width="32" height="32"> | **Product Craft** | Xem bất kỳ phần mềm nào hoạt động ra sao, rồi tự dựng của riêng bạn | [GitHub](https://github.com/wisjoycomm/product-craft) | [Trang web](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | CAD 3D tham số của Tangency Labs (ứng dụng cộng đồng) | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 
 

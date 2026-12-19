@@ -13,8 +13,8 @@ pub fn profile_spec() -> AppProfileSpec {
         app_id: APP_ID,
         display_name: "Product Craft",
         stable_dir_names: &["product-craft"],
-        stable_package_id: "ai.storyteller.product-craft",
-        nightly_package_id: "ai.storyteller.product-craft.nightly",
+        stable_package_id: "com.wisjoycomm.product-craft",
+        nightly_package_id: "com.wisjoycomm.product-craft.nightly",
         profile_root_env: None,
         forbidden_env_vars: &["PRODUCT_CRAFT_CONFIG_DIR"],
         portable_markers: &["portable.txt"],
@@ -44,7 +44,7 @@ fn extra_forbidden_roots() -> Vec<PathBuf> {
         if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
             let path = PathBuf::from(home);
             if path.is_absolute() {
-                roots.push(path.join(".var/app/ai.storyteller.product-craft"));
+                roots.push(path.join(".var/app/com.wisjoycomm.product-craft"));
             }
         }
         roots
@@ -57,8 +57,8 @@ fn extra_forbidden_roots() -> Vec<PathBuf> {
             let path = PathBuf::from(home);
             if path.is_absolute() {
                 let library = path.join("Library");
-                roots.push(library.join("Preferences/ai.storyteller.product-craft.plist"));
-                roots.push(library.join("Saved Application State/ai.storyteller.product-craft.savedState"));
+                roots.push(library.join("Preferences/com.wisjoycomm.product-craft.plist"));
+                roots.push(library.join("Saved Application State/com.wisjoycomm.product-craft.savedState"));
                 roots.push(path.join("Applications/Product Craft.app"));
             }
         }

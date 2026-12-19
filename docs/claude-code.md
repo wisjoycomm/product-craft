@@ -69,11 +69,11 @@ The Flatpak build can read the home folder but not write to it, so Claude Code c
 conversations in `~/.claude`: the first turn ran, and `--resume` then said "No conversation found
 with session ID" (#506). When the app runs in a Flatpak and `CLAUDE_CONFIG_DIR` isn't set, it starts
 Claude Code with `CLAUDE_CONFIG_DIR` pointing at `product-craft/claude` in the app's own data
-folder (`~/.var/app/ai.storyteller.product-craft/data/`), which is writable. Two consequences:
+folder (`~/.var/app/com.wisjoycomm.product-craft/data/`), which is writable. Two consequences:
 
 - Claude Code there is signed in separately from the one on the host. The sign-in message gives the
   command that does it through the sandbox:
-  `flatpak run --command=sh ai.storyteller.product-craft -c 'CLAUDE_CONFIG_DIR="$XDG_DATA_HOME/product-craft/claude" "$HOME/.local/bin/claude" auth login'`
+  `flatpak run --command=sh com.wisjoycomm.product-craft -c 'CLAUDE_CONFIG_DIR="$XDG_DATA_HOME/product-craft/claude" "$HOME/.local/bin/claude" auth login'`
   (Product Craft never reads Claude Code's credentials, so they aren't copied over.)
 - Setting `CLAUDE_CONFIG_DIR` yourself, for example with `flatpak override --user --env=…`, wins.
   Builds on another computer over SSH are not changed.

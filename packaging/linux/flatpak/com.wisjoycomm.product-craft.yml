@@ -4,13 +4,13 @@
 #
 #   curl -fsSLO https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
 #   python3 flatpak-cargo-generator.py Cargo.lock -o packaging/linux/flatpak/cargo-sources.json
-#   flatpak-builder --user --install --force-clean build-flatpak packaging/linux/flatpak/ai.storyteller.product-craft.yml
-#   flatpak run ai.storyteller.product-craft
+#   flatpak-builder --user --install --force-clean build-flatpak packaging/linux/flatpak/com.wisjoycomm.product-craft.yml
+#   flatpak run com.wisjoycomm.product-craft
 #
 # For Flathub, replace the `dir` source with a `git` source pinned to a release tag and commit.
-# The single-file .flatpak attached to each release comes from ai.storyteller.product-craft.bundle.yml,
+# The single-file .flatpak attached to each release comes from com.wisjoycomm.product-craft.bundle.yml,
 # which repackages the prebuilt release binaries. Keep runtime-version and finish-args identical.
-id: ai.storyteller.product-craft
+id: com.wisjoycomm.product-craft
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
@@ -53,14 +53,14 @@ modules:
       - cargo --offline build --release --locked -p product-craft -p product-craft-cli
       - install -Dm755 target/release/product-craft /app/bin/product-craft
       - install -Dm755 target/release/product-craft-cli /app/bin/product-craft-cli
-      - install -Dm644 packaging/linux/ai.storyteller.product-craft.desktop /app/share/applications/ai.storyteller.product-craft.desktop
+      - install -Dm644 packaging/linux/com.wisjoycomm.product-craft.desktop /app/share/applications/com.wisjoycomm.product-craft.desktop
       - mkdir -p /app/share/icons && cp -R assets/app-icon/hicolor /app/share/icons/
       - install -Dm644 -t /app/share/doc/product-craft LICENSE-MIT LICENSE-APACHE
       - >-
         version=$(awk '/^\[/{p=($0=="[workspace.package]");next} p&&$1=="version"{gsub(/[" ]/,"",$3);print $3;exit}' Cargo.toml);
         install -d /app/share/metainfo;
         sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -u +%Y-%m-%d)/"
-        packaging/linux/ai.storyteller.product-craft.metainfo.xml.in > /app/share/metainfo/ai.storyteller.product-craft.metainfo.xml
+        packaging/linux/com.wisjoycomm.product-craft.metainfo.xml.in > /app/share/metainfo/com.wisjoycomm.product-craft.metainfo.xml
     sources:
       - type: dir
         path: ../../..

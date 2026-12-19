@@ -137,7 +137,7 @@ printf 'APPL????' >"$APP/Contents/PkgInfo"
 # The nested code is the main executable and the CLI; frameworks/helpers would be signed here too.
 # The CLI keeps the identifier its zip has.
 if [[ "$HAS_CLI" = 1 ]]; then
-  sign --options runtime --identifier ai.storyteller.product-craft-cli "$APP/Contents/MacOS/product-craft-cli"
+  sign --options runtime --identifier com.wisjoycomm.product-craft-cli "$APP/Contents/MacOS/product-craft-cli"
 fi
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/product-craft"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
@@ -234,7 +234,7 @@ if [[ "$HAS_CLI" = 1 ]]; then
   copy_docs "$CLI_DIR"
   # Same Developer ID and hardened runtime as the app, with an explicit reverse-DNS identifier
   # (codesign would otherwise use the bare file name).
-  sign --options runtime --identifier ai.storyteller.product-craft-cli "$CLI_DIR/product-craft-cli"
+  sign --options runtime --identifier com.wisjoycomm.product-craft-cli "$CLI_DIR/product-craft-cli"
   codesign --verify --strict --verbose=2 "$CLI_DIR/product-craft-cli"
   rm -f "$CLI_ZIP"
   ditto -c -k --keepParent "$CLI_DIR" "$CLI_ZIP"

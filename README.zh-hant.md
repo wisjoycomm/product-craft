@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png" width="128" height="128" alt="Product Craft 圖示：藍色方塊上一隻版畫風格的渡鴉">
+  <img src="assets/app-icon/hicolor/256x256/apps/com.wisjoycomm.product-craft.png" width="128" height="128" alt="Product Craft 圖示：藍色方塊上一隻版畫風格的渡鴉">
 </p>
 
 <h1 align="center">Product Craft</h1>
@@ -199,7 +199,7 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 接著：
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd product-craft
+git clone https://github.com/wisjoycomm/product-craft && cd product-craft
 cargo run --release -p product-craft                # the desktop app
 cargo install --path apps/product-craft-cli         # the CLI, as `product-craft-cli`
 product-craft-cli doctor                            # checks the install, coding agents and engines
@@ -238,7 +238,7 @@ product-craft-cli rebuild - "Add a contact form" --project-folder "<your folder>
 > - **部分完成：** 使用 API 金鑰與其他程式設計代理進行建置（已實作，尚未實際執行過）、
 >   應用程式與遊戲的行為檢查，以及少數只用替代品測試過的引擎工具。
 > - **已發布：** 附有 Windows、macOS、Linux 與 FreeBSD 安裝程式的公開版本，
->   已發布在 [Releases 頁面](https://github.com/storytold/craft-anything/releases)；
+>   已發布在 [Releases 頁面](https://github.com/wisjoycomm/product-craft/releases)；
 >   這些版本仍屬 alpha。
 >
 > [docs/STATUS.md](docs/STATUS.md) 有詳細說明以及每個部分的檢查方式，
@@ -260,7 +260,7 @@ npm 預設會執行每個套件的安裝腳本，Rust 的建置腳本與 Python 
 
 ## <a id="downloads"></a>下載
 
-在 GitHub 上，[最新版本](https://github.com/storytold/craft-anything/releases/latest)包含下列所有建置，[所有版本](https://github.com/storytold/craft-anything/releases)則有更早的版本與其版本說明。檔名中的 `<ver>` 是版本號，`SHA256SUMS.txt` 列出每個檔案的校驗碼。
+在 GitHub 上，[最新版本](https://github.com/wisjoycomm/product-craft/releases/latest)包含下列所有建置，[所有版本](https://github.com/wisjoycomm/product-craft/releases)則有更早的版本與其版本說明。檔名中的 `<ver>` 是版本號，`SHA256SUMS.txt` 列出每個檔案的校驗碼。
 
 ### <a id="windows"></a>Windows
 
@@ -288,7 +288,7 @@ npm 預設會執行每個套件的安裝腳本，Rust 的建置腳本與 Python 
 
 ```sh
 ver=0.2.0   # change this to the version you want
-curl -fLO "https://github.com/storytold/craft-anything/releases/download/v$ver/craft-anything-cli-$ver-macos-universal.zip"
+curl -fLO "https://github.com/wisjoycomm/product-craft/releases/download/v$ver/product-craft-cli-$ver-macos-universal.zip"
 ditto -x -k "product-craft-cli-$ver-macos-universal.zip" .
 mkdir -p ~/.local/bin
 mv "product-craft-cli-$ver-macos-universal/product-craft-cli" ~/.local/bin/
@@ -371,7 +371,7 @@ AppImage 也內含 CLI：執行 `<AppImage> --cli <command>`（例如 MCP 用戶
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">Crafting Apps</a> ·
-  <a href="https://github.com/storytold/craft-anything">Product Craft</a>
+  <a href="https://github.com/wisjoycomm/product-craft">Product Craft</a>
 </p>
 
 ---
@@ -395,7 +395,7 @@ AppImage 也內含 CLI：執行 `<AppImage> --cli <command>`（例如 MCP 用戶
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | 試算表與資料 | [GitHub](https://github.com/storytold/gridcraft) | [網站](https://getartcraft.com/apps/gridcraft) |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | 3D 材質繪製 | [GitHub](https://github.com/storytold/texturecraft) | [網站](https://getartcraft.com/apps/texturecraft) |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | 基於節點的程式化材質 | [GitHub](https://github.com/storytold/materialcraft) | [網站](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Product Craft** | 看懂任何軟體如何運作，再打造你自己的版本 | [GitHub](https://github.com/storytold/craft-anything) | [網站](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/wisjoycomm/product-craft/main/assets/app-icon/hicolor/64x64/apps/com.wisjoycomm.product-craft.png" alt="" width="32" height="32"> | **Product Craft** | 看懂任何軟體如何運作，再打造你自己的版本 | [GitHub](https://github.com/wisjoycomm/product-craft) | [網站](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | Tangency Labs 出品的參數式 3D CAD（社群應用程式） | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 
 

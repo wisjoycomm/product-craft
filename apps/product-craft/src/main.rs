@@ -183,7 +183,7 @@ fn main() -> eframe::Result {
     log::info!("engine and AI ready; opening the window");
 
     let window_title = if is_nightly { "Product Craft Nightly" } else { "Product Craft" };
-    let app_id = if is_nightly { "ai.storyteller.product-craft.nightly-v1" } else { "ai.storyteller.product-craft" };
+    let app_id = if is_nightly { "com.wisjoycomm.product-craft.nightly-v1" } else { "com.wisjoycomm.product-craft" };
     let viewport = eframe::egui::ViewportBuilder::default()
         .with_title(window_title)
         .with_app_id(app_id)
