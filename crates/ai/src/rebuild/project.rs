@@ -43,7 +43,10 @@ pub(super) fn first_stack(kinds: &KindRegistry, ws: &Workspace, deep: bool) -> O
     let m = &ws.manifest;
     let own = m.app_in_root && kinds.named(&m.request, &m.target).is_none();
     let found = own.then(|| stacks::found_in(&ws.app_dir())).flatten();
-    found.map(|s| s.name.as_str()).or_else(|| kinds.choose(&m.request, &m.target, deep).map(|(_, stack)| stack))
+    // A repository whose projects sit in folders below its root keeps to what's there, rather
+    // than taking the request's default stack (which once added a Rust app beside a web one).
+    let parts = || (own && !stacks::parts_in(&ws.app_dir()).is_empty()).then_some(stacks::BUILDERS_CHOICE);
+    found.map(|s| s.name.as_str()).or_else(parts).or_else(|| kinds.choose(&m.request, &m.target, deep).map(|(_, stack)| stack))
 }
 
 /// Whether `folder` already holds a project (its `craft.json` is there).

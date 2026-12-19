@@ -48,6 +48,17 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_builder_set,
         },
         ToolSpec {
+            id: "project_stack_set",
+            title: "Set what a project is built with",
+            summary: "Set the stack a project is built with, by name or engine (`rebuild --build-with` names), when the one it started with is wrong: a person's repository with its projects in folders below the root is `Builder's choice`. With no stack, says the current one. Takes effect from the next build.",
+            beginner: "Changes what the project is built with.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<StackParams>,
+            run: project_stack_set,
+        },
+        ToolSpec {
             id: "rebuild_activity_show",
             title: "Show a build's activity",
             summary: "What a project's builds did, line by line, newest last: each stage, every command and file the builder touched and how it ended, what it said, and what programs printed outside the conversation. Secrets are hidden. Works while a build runs and after. `limit` lines (200 by default, at most 2000), `offset` lines back from the newest.",
@@ -206,6 +217,16 @@ pub struct BuilderParams {
     /// just reads what applies.
     #[serde(default)]
     pub builder: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StackParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// A stack's name or engine; None just reads the current one.
+    #[serde(default)]
+    pub stack: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -386,6 +407,24 @@ fn project_builder_set(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, T
         "builder": ws.manifest.builder,
         "builds": builds,
     })))
+}
+
+/// The stack a project is built with. An unknown name is refused before anything changes; a new
+/// stack drops the toolchain a move was confirmed with, so the next check finds its own.
+fn project_stack_set(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: StackParams = parse_params(params)?;
+    let mut ws = open(&p.project)?;
+    if let Some(name) = p.stack.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        let stack = stacks::resolve(name).ok_or_else(|| {
+            let known = stacks::catalogue().iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
+            ToolError::invalid(format!("Unknown stack {name:?}.")).with_remediation(format!("Use one of: {known}."))
+        })?;
+        ws.set_person(|m| {
+            m.stack = stack.name.clone();
+            m.toolchain = None;
+        })?;
+    }
+    Ok(ToolOutput::Value(json!({"project": ws.root, "stack": ws.manifest.stack})))
 }
 
 fn rebuild_questions_list(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
@@ -911,6 +950,19 @@ mod tests {
         let back = call(json!({"project": ws.root, "builder": "default"})).unwrap();
         assert_eq!((back["builder"].as_str(), back["builds"].as_str()), (None, Some("Claude")));
         assert_eq!(Workspace::open(&ws.root).unwrap().manifest.builder, None);
+    }
+
+    #[test]
+    fn a_wrong_stack_can_be_corrected_and_an_unknown_one_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let e = Engine::shared(product_craft_engine::testing::session(), specs());
+        let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
+        let call = |p: Value| e.call("project_stack_set", p, CallOptions::new(Caller::Cli)).map(|o| o.to_json()["result"].clone());
+        assert!(call(json!({"project": ws.root, "stack": "No such stack"})).unwrap_err().message.contains("Unknown stack"));
+        let before = Workspace::open(&ws.root).unwrap().manifest.stack;
+        assert_eq!(call(json!({"project": ws.root})).unwrap()["stack"].as_str(), Some(before.as_str()), "nothing saved");
+        assert_eq!(call(json!({"project": ws.root, "stack": stacks::BUILDERS_CHOICE})).unwrap()["stack"], stacks::BUILDERS_CHOICE);
+        assert_eq!(Workspace::open(&ws.root).unwrap().manifest.stack, stacks::BUILDERS_CHOICE);
     }
 
     /// Clean room is the default mode, and this tool reads and writes only the project's own

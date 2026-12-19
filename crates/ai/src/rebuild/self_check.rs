@@ -81,6 +81,7 @@ pub fn summary(checks: &[CheckResult], good_enough: f64) -> String {
     let skipped_tests = ran.len() < checks.len();
     let good = ran.iter().filter(|c| c.good(good_enough)).count();
     let mut text = match ran.as_slice() {
+        [] if checks.iter().any(|c| c.check == CheckResult::BUILD) => "nothing was built or tested".into(),
         [] if skipped_tests => "no tests ran".into(),
         [build] if skipped_tests && build.check == CheckResult::BUILD => {
             // A static site can be ready without running a build command either.

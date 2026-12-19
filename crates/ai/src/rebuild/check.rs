@@ -85,8 +85,11 @@ fn run_tool(
 const UNITY_NO_LICENCE: &str = "No valid Unity Editor license";
 const UNITY_LICENCE_FIX: &str = "Unity needs its free licence first: open Unity Hub, sign in and accept the Personal licence, then try again.";
 
-/// A person's own project: its engine's build, else its toolchain's, else a static site. One we
-/// know no way to build isn't a failure, and the note says nothing ran.
+/// What a build check says when it found nothing it knows how to build.
+pub(super) const NOTHING_BUILT: &str = "Nothing was built: Product Craft doesn't know how to build this kind of project.";
+
+/// A person's own project: its engine's build, else its toolchain's, else a static site. None when
+/// we know no way to build it here.
 pub(super) fn own_build_check(
     app: &Path,
     place: &str,
@@ -95,15 +98,15 @@ pub(super) fn own_build_check(
     editor: Option<&Path>,
     stop: &CheckStop,
     env: &[(&str, &OsStr)],
-) -> Result<(bool, String), ToolError> {
+) -> Result<Option<(bool, String)>, ToolError> {
     let engine = engine_for(stack, app);
     if let (Some(game::Builder::Unity), Some(ed)) = (engine, editor) {
-        return own_unity_check(app, ed, stop, env);
+        return own_unity_check(app, ed, stop, env).map(Some);
     }
     match stacks::toolchain_for(stack, toolchain, app).filter(|_| engine.is_none()) {
-        Some(tool) => own_build(app, tool, stop, env),
-        None if engine.is_some() || static_site(app) => build_check(app, place, stack, toolchain, editor, stop, env),
-        None => Ok((true, "Nothing was built: Product Craft doesn't know how to build this kind of project.".into())),
+        Some(tool) => own_build(app, tool, stop, env).map(Some),
+        None if engine.is_some() || static_site(app) => build_check(app, place, stack, toolchain, editor, stop, env).map(Some),
+        None => Ok(None),
     }
 }
 
@@ -123,7 +126,7 @@ fn own_unity_check(app: &Path, editor: &Path, stop: &CheckStop, env: &[(&str, &O
     }
 }
 
-fn own_build(app: &Path, tool: &stacks::Toolchain, stop: &CheckStop, env: &[(&str, &OsStr)]) -> Result<(bool, String), ToolError> {
+pub(super) fn own_build(app: &Path, tool: &stacks::Toolchain, stop: &CheckStop, env: &[(&str, &OsStr)]) -> Result<(bool, String), ToolError> {
     match run_tool(app, tool, &tool.build, 2 * 60, stop, env) {
         Ok((true, _)) => Ok((true, format!("`{}` passed.", tool.build.join(" ")))),
         Ok((false, out)) => Ok((false, format!("Build failed (`{}`): {}", tool.build.join(" "), error_lines(&out)))),
@@ -376,7 +379,7 @@ func TestAnswer(t *testing.T) {
         let tool = stacks::toolchain_in(app).expect("go.mod identifies the Go toolchain");
         assert_eq!(tool.name, "Go");
 
-        let build = || own_build_check(app, "the project folder", stacks::BUILDERS_CHOICE, None, None, &stop, &env).unwrap();
+        let build = || own_build_check(app, "the project folder", stacks::BUILDERS_CHOICE, None, None, &stop, &env).unwrap().expect("go.mod is buildable");
         let test = || own_tests_check(app, Some(tool), &stop, &env).unwrap();
         assert_eq!(build(), (true, "`go build ./...` passed.".into()));
         assert_eq!(test(), (OwnTestsOutcome::Passed, "`go test ./...` passed.".into()));
@@ -547,11 +550,10 @@ func TestAnswer(t *testing.T) {
         let stop = CheckStop::default();
         let notes = tempfile::tempdir().unwrap();
         std::fs::write(notes.path().join("notes.md"), "ideas").unwrap();
-        let (passed, note) = own_build_check(notes.path(), "the project folder", stacks::BUILDERS_CHOICE, None, None, &stop, &[]).unwrap();
-        assert!(passed && note.starts_with("Nothing was built"), "{note}");
+        assert!(own_build_check(notes.path(), "the project folder", stacks::BUILDERS_CHOICE, None, None, &stop, &[]).unwrap().is_none());
         let site = tempfile::tempdir().unwrap();
         std::fs::write(site.path().join("index.html"), "<p>hi</p>").unwrap();
-        let (passed, note) = own_build_check(site.path(), "the project folder", "Plain HTML and CSS", None, None, &stop, &[]).unwrap();
+        let (passed, note) = own_build_check(site.path(), "the project folder", "Plain HTML and CSS", None, None, &stop, &[]).unwrap().unwrap();
         assert!(passed && note.contains("static site"), "{note}");
     }
 
