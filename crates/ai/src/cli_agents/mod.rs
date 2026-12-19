@@ -3355,7 +3355,7 @@ mod tests {
     #[test]
     fn a_claude_code_session_is_found_by_its_id_alone() {
         let config = tempfile::tempdir().unwrap();
-        let folder = config.path().join("projects").join("-Users-someone-Documents-Craft-Anything-notes");
+        let folder = config.path().join("projects").join("-Users-someone-Documents-Product-Craft-notes");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("0e4a6b1c-1111-4222-8333-944455556666.jsonl"), "{}\n").unwrap();
         std::fs::write(config.path().join("projects").join("stray.jsonl"), "{}\n").unwrap();
@@ -3377,7 +3377,7 @@ mod tests {
         let saved = format!("{{\"type\":\"user\",\"sessionId\":\"{id}\",\"message\":{{\"content\":\"Make a notes app.\"}}}}\n");
         let cwd = Path::new("/home/someone/Product Craft/notes.app");
         assert!(adapters::claude_restore(config.path(), id, saved.as_bytes(), cwd).unwrap());
-        let put = config.path().join("projects").join("-home-someone-Craft-Anything-notes-app").join(format!("{id}.jsonl"));
+        let put = config.path().join("projects").join("-home-someone-Product-Craft-notes-app").join(format!("{id}.jsonl"));
         assert_eq!(std::fs::read_to_string(&put).unwrap(), saved);
         assert_eq!(adapters::claude_session_file(config.path(), id), Some(put.clone()), "Claude Code finds it by its id");
         // There already: left as it is (it may have moved on since the copy was kept).

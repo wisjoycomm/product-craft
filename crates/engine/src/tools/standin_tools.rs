@@ -33,7 +33,7 @@ const MAX_MISSING: usize = 1_000;
 const MAX_LOGGED_PATH: usize = 512;
 const MAX_LOGGED_QUERY_NAMES: usize = 32;
 /// Tells a client which kind of answer it got: a recorded 404 and "nothing recorded" look alike otherwise.
-const ANSWER_HEADER: &str = "X-Craft-Anything-Stand-In";
+const ANSWER_HEADER: &str = "X-Product-Craft-Stand-In";
 
 /// Steps that bring an older file to the current version.
 const STANDIN_STEPS: &[Step<Value>] = &[v1_places_unknown];

@@ -1,6 +1,6 @@
 # Product Craft: how we make our own product
 
-Product Craft started from Craft Anything. Its tools that study other people's software stay, but now
+Product Craft started from Product Craft. Its tools that study other people's software stay, but now
 that software is a **reference**, not the thing we rebuild. We design our own product, write our own
 docs and test it ourselves.
 
