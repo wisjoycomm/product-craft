@@ -6,10 +6,10 @@ use super::*;
 pub struct AppKind;
 
 /// What a console program's brief asks for, instead of a picture.
-pub const RUNS_BRIEF: &str = "The original is a console program, so it's compared by its runs: capture/runs/ holds, for each input it was run with, what it printed and how it exited. Make the rebuild a console program that prints the same text for each input (its own name may differ) and exits the same way. Craft Anything runs yours with the same inputs after each build and checks each one; rebuild_check shows you the result while you work.";
+pub const RUNS_BRIEF: &str = "The original is a console program, so it's compared by its runs: capture/runs/ holds, for each input it was run with, what it printed and how it exited. Make the rebuild a console program that prints the same text for each input (its own name may differ) and exits the same way. Product Craft runs yours with the same inputs after each build and checks each one; rebuild_check shows you the result while you work.";
 
 /// What a console program with no original's runs is told, instead of a picture.
-pub const CONSOLE_BRIEF: &str = "This is a console program: it opens no window, so give it none and no option to save a picture of one. Craft Anything checks it by building it after each round; run it yourself with real input to test it.";
+pub const CONSOLE_BRIEF: &str = "This is a console program: it opens no window, so give it none and no option to save a picture of one. Product Craft checks it by building it after each round; run it yourself with real input to test it.";
 
 impl AppKind {
     pub const ID: &'static str = "app";

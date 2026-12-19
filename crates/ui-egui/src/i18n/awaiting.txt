@@ -17,10 +17,10 @@ Builder's tools
 Auto: building tools only below a 64k window, every tool from there.
 Auto: every tool, as this AI is a paid service.
 Change a builder's tools
-That folder's name has characters Craft Anything can't read. Pick another folder.
+That folder's name has characters Product Craft can't read. Pick another folder.
 Does the site show more once you're signed in?
 Sign in to this site
-A browser window opens: sign in there yourself, then close it. Craft Anything never sees your password. The sign-in is kept on this computer and used when this site is studied.
+A browser window opens: sign in there yourself, then close it. Product Craft never sees your password. The sign-in is kept on this computer and used when this site is studied.
 Sign in in the browser window that opened, then close it.
 Stop waiting
 Finish signing in to the site first.
@@ -73,7 +73,7 @@ Install incomplete
 Unsupported version
 Get Ghidra {version}
 Ghidra's install is incomplete.
-An older Ghidra is installed and still works. Craft Anything can bring Ghidra {version} and the Java runtime it needs (about {mb} MB) in beside it, in its own folder. Nothing else on your computer changes.
+An older Ghidra is installed and still works. Product Craft can bring Ghidra {version} and the Java runtime it needs (about {mb} MB) in beside it, in its own folder. Nothing else on your computer changes.
 Your reply to ‘{question}’ is saved, but its delivery isn't confirmed: {reply}
 Retry these words while the question is still waiting. If it has ended, keep them for your next message.
 Delivery status couldn't be confirmed: {reason}
@@ -120,7 +120,7 @@ Many sign in with your own subscription, so no key is needed.
 An API key, billed per use, or a model server such as llama.cpp.
 Nothing can build yet: install a coding agent such as Claude Code, Codex or Gemini CLI and sign in to it once (many sign in with your own subscription, so no API key is needed), or add an API key below.
 Install a coding agent such as Claude Code, Codex or Gemini CLI and sign in to it once, then press Look again. Many sign in with your own subscription, so no API key is needed. Or add any engine that speaks the OpenAI API, such as llama.cpp, or a hosted service with its key.
-Building needs a coding agent on this computer (Claude Code, Codex or Gemini CLI: install one and sign in to it once in its own window). Many sign in with your own subscription, so no API key is needed. Or add an AI with an API key. Craft Anything never sees your account.
+Building needs a coding agent on this computer (Claude Code, Codex or Gemini CLI: install one and sign in to it once in its own window). Many sign in with your own subscription, so no API key is needed. Or add an AI with an API key. Product Craft never sees your account.
 Nothing found yet. We look for coding agents (Claude Code, Codex, Gemini CLI: many need no API key once you sign in), API keys and local model servers (llama.cpp, LM Studio). One on another port or computer can be added on the Custom endpoint tab.
 Subscription sign-in
 Your own server
@@ -167,7 +167,7 @@ Show AI requests
 {backend} · {n} req/min
 AI without a name
 AI requests
-Requests from this window to API backends. Other apps and other Craft Anything processes aren't included.
+Requests from this window to API backends. Other apps and other Product Craft processes aren't included.
 request spacing: at most {n} per minute
 No request is finished yet.
 Model reply
@@ -191,22 +191,22 @@ held {n} s
 429, retry in {n} s
 retry in {n} s
 no reply {n} s
-{backend}: HTTP 429. Craft Anything will send the request again.
-{backend}: Craft Anything will send the request again.
+{backend}: HTTP 429. Product Craft will send the request again.
+{backend}: Product Craft will send the request again.
 {backend}: new HTTP 429 refusal of the request sent at {time}
 Resize the list
 Resize the side panel
 Resize the console
 Waiting for your answer: {what}
 Automatic (recommended)
-Takes effect the next time Craft Anything starts. Change this only if the window flickers, stays blank or keeps the processor busy while idle.
-{renderer} couldn't open the window, so it draws as Automatic would until you choose another one and start Craft Anything again.
-Your choice of {renderer} was set aside at this start: Craft Anything couldn't save a note beside its settings, which it needs in case the window doesn't open.
-The window couldn't open with {renderer}, the renderer chosen in Settings, so Craft Anything draws it as Automatic would until you choose another one in Settings › General and start Craft Anything again.
-Your choice of {renderer} in Settings was set aside at this start: Craft Anything couldn't save a note beside its settings, which it needs in case the window doesn't open. The window draws as Automatic would until that note can be saved.
+Takes effect the next time Product Craft starts. Change this only if the window flickers, stays blank or keeps the processor busy while idle.
+{renderer} couldn't open the window, so it draws as Automatic would until you choose another one and start Product Craft again.
+Your choice of {renderer} was set aside at this start: Product Craft couldn't save a note beside its settings, which it needs in case the window doesn't open.
+The window couldn't open with {renderer}, the renderer chosen in Settings, so Product Craft draws it as Automatic would until you choose another one in Settings › General and start Product Craft again.
+Your choice of {renderer} in Settings was set aside at this start: Product Craft couldn't save a note beside its settings, which it needs in case the window doesn't open. The window draws as Automatic would until that note can be saved.
 Set a project's build spending limit
 Build limits
-Craft Anything doesn't run {builder}'s commands or set their time limit, so this limit doesn't reach them. A command that runs long is named in the build's feed.
+Product Craft doesn't run {builder}'s commands or set their time limit, so this limit doesn't reach them. A command that runs long is named in the build's feed.
 From Settings ({time})
 No limit
 Set a project's command time limit
@@ -217,20 +217,20 @@ What API keys were billed isn't known: the usage record can't be read.
 {time}, from Settings
 Billed to API keys so far: {amount}
 If {builder} uses an API key, the spending it reports counts against this limit. It is checked between the builder's turns, so one turn may go over the limit; Claude Code also stops itself at what is left. Builds on a plan don't count.
-{builder} runs on another computer over SSH, where Craft Anything doesn't check whether it uses an API key, so this limit doesn't hold its builds.
+{builder} runs on another computer over SSH, where Product Craft doesn't check whether it uses an API key, so this limit doesn't hold its builds.
 Saving the last change…
 {builder} isn't billed to an API key, so its builds don't count against this limit.
 {builder} runs on a server of your own, so its builds aren't billed and don't count against this limit.
 A build {builder} is already running keeps the limit it started with; a change here applies from the next build.
 Show the card
-Craft Anything counts only builds it bills to an API key itself, so {builder}'s builds aren't counted against a spending limit.
+Product Craft counts only builds it bills to an API key itself, so {builder}'s builds aren't counted against a spending limit.
 {builder}'s builds count only when it uses an API key. Its spending is then checked between its turns, so one turn may go over the limit.
 This answer's cost isn't in the project's usage:
-Craft Anything {new} is available (you have {now}).
+Product Craft {new} is available (you have {now}).
 Get it
 Later
 Check quietly
-When the app opens, check quietly for a newer Craft Anything and say so on Home. The check uses the ArtCraft release catalog or GitHub. These servers can see your public IP address and other connection metadata. No answer is fine.
-Craft Anything doesn't set the time limit of {builder}'s own commands, so this limit reaches only the ones it runs through Craft Anything. A command that runs long is named in the build's feed.
+When the app opens, check quietly for a newer Product Craft and say so on Home. The check uses the ArtCraft release catalog or GitHub. These servers can see your public IP address and other connection metadata. No answer is fine.
+Product Craft doesn't set the time limit of {builder}'s own commands, so this limit reaches only the ones it runs through Product Craft. A command that runs long is named in the build's feed.
 LM Studio is installed, but its local server isn't running. Start the server in LM Studio, load a model, then press Detect.
 Model servers on this computer, such as llama.cpp, LM Studio or Ollama, are found only while they run. One on another port or computer can be added on the Custom endpoint tab.
