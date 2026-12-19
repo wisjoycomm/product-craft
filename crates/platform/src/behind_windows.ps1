@@ -14,7 +14,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-public static class CraftAnythingBehind {
+public static class ProductCraftBehind {
     delegate bool EnumProc(IntPtr hwnd, IntPtr param);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr param);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
@@ -164,7 +164,7 @@ public static class CraftAnythingBehind {
     }
 }
 '@
-[CraftAnythingBehind]::WarmUp($owner)
+[ProductCraftBehind]::WarmUp($owner)
 [Console]::Out.WriteLine('ready')
 [Console]::Out.Flush()
-[CraftAnythingBehind]::Serve($owner)
+[ProductCraftBehind]::Serve($owner)

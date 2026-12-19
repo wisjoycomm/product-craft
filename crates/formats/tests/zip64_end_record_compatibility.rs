@@ -1,5 +1,5 @@
-use craft_anything_formats::zip::{self, ZipArchive, ZipError};
-use craft_anything_testkit::electron::zip_stored;
+use product_craft_formats::zip::{self, ZipArchive, ZipError};
+use product_craft_testkit::electron::zip_stored;
 
 fn warning_contains(archive: &ZipArchive, text: &str) -> bool {
     serde_json::to_value(archive).unwrap()["warnings"]

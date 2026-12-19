@@ -3,9 +3,9 @@
 //! builder, mode and limits, and never starts a run by itself.
 
 use super::{RunOptions, Workspace, notes};
-use craft_anything_engine::versioned;
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::fs::{read_file_capped, write_atomic};
+use product_craft_engine::versioned;
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::fs::{read_file_capped, write_atomic};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -87,8 +87,8 @@ fn load(ws: &Workspace) -> Result<Option<QueuedRequest>, ToolError> {
     let mut doc: Value = serde_json::from_slice(&bytes).map_err(unreadable)?;
     let found = doc.get("version").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).ok_or_else(|| unreadable("invalid version"))?;
     if found > VERSION {
-        return Err(ToolError::unsupported("The queued request was saved by a newer Craft Anything and is left unchanged.")
-            .with_remediation("Update Craft Anything before continuing this request."));
+        return Err(ToolError::unsupported("The queued request was saved by a newer Product Craft and is left unchanged.")
+            .with_remediation("Update Product Craft before continuing this request."));
     }
     versioned::upgrade(&mut doc, found, 1, STEPS).map_err(unreadable)?;
     let saved: QueuedRequest = serde_json::from_value(doc).map_err(unreadable)?;
@@ -157,7 +157,7 @@ pub(super) fn finished(ws: &Workspace, saved: Option<&QueuedRequest>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_anything_engine::workspace::TargetRef;
+    use product_craft_engine::workspace::TargetRef;
 
     fn project() -> (tempfile::TempDir, Workspace) {
         let dir = tempfile::tempdir().unwrap();
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn older_requests_without_a_time_do_not_clear_a_later_stop() {
-        use craft_anything_engine::tools::deep;
+        use product_craft_engine::tools::deep;
         for bytes in [
             r#"{"version":1,"message":"Old request","shown":null,"shown_pictures":[]}"#,
             r#"{"version":2,"message":"Old request","shown":null,"shown_pictures":[],"carried_notes":[]}"#,

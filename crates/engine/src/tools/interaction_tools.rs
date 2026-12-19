@@ -17,7 +17,7 @@
 use crate::inbox::{Inbox, InboxDir, RequestKind};
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
 use crate::workspace::{ActionKind, Approval, Questions, Workspace};
-use craft_anything_evidence::{ErrorCode, ToolError};
+use product_craft_evidence::{ErrorCode, ToolError};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -353,7 +353,7 @@ fn decide_command(cmd: &str, app: &Path) -> Decision {
     let parts: Vec<&str> = c.split("&&").map(str::trim).collect();
     if parts.iter().any(|p| never_exits(p)) {
         return Decision::Deny(
-            "Don't start dev servers or watchers: they never exit. Run `npm run build` (or `cargo build`) instead; Craft Anything serves and checks the build itself.".into(),
+            "Don't start dev servers or watchers: they never exit. Run `npm run build` (or `cargo build`) instead; Product Craft serves and checks the build itself.".into(),
         );
     }
     if c.contains(['|', ';', '<', '>', '`', '$', '\n']) || c.replace("&&", "").contains('&') {
@@ -675,7 +675,7 @@ pub fn kind_of(ws: Option<&Workspace>, tool: &str, input: &Value) -> ActionKind 
 }
 
 /// Every kind an action is: one for most, but a shell command can be several at once (a push and
-/// a system change, `git push && craft-anything-cli …`), and each of their choices applies. The
+/// a system change, `git push && product-craft-cli …`), and each of their choices applies. The
 /// first is [`kind_of`]'s.
 pub fn kinds_of(ws: Option<&Workspace>, tool: &str, input: &Value) -> Vec<ActionKind> {
     kinds_of_from(ws, tool, input, None)
@@ -761,7 +761,7 @@ fn without(c: &str, gone: &[char]) -> String {
 }
 
 /// Whether a lower-cased command names what lets a builder loosen its own approvals: the tool that
-/// sets them (`craft-anything-cli` can call it) or the marker that makes our CLI call as an agent
+/// sets them (`product-craft-cli` can call it) or the marker that makes our CLI call as an agent
 /// ([`crate::AGENT_ENV`]). Refused even in a command that only reads.
 fn names_controls(c: &str) -> bool {
     let joined = without(c, &['"', '\'', '\\', '`']);
@@ -2102,8 +2102,8 @@ mod tests {
         let (_d, w) = ws();
         let inbox = w.inbox_dir().display().to_string();
         for cmd in [
-            "craft-anything-cli call project_approvals_set --project . --kind publish --mode allow",
-            "craft-anything-cli project-approvals-set --kind publish --mode allow",
+            "product-craft-cli call project_approvals_set --project . --kind publish --mode allow",
+            "product-craft-cli project-approvals-set --kind publish --mode allow",
             "python -c \"import json; d=json.load(open('craft.json'))\"",
             "echo '{}' > ../craft.json",
             "rm inbox/craft.lock",
@@ -2112,8 +2112,8 @@ mod tests {
             "rm inbox/spending.lock",
             &format!("echo yes > \"{inbox}/1.answer.json\""),
             // The shell joins quoted pieces, and the marker can be taken away first.
-            "env -u CRAFT_ANYTHING_AGENT craft-anything-cli project-approv'als-set' --kind publish --mode allow",
-            "unset CRAFT_ANYTHING_AGENT; cat craft.\"json\"",
+            "env -u PRODUCT_CRAFT_AGENT product-craft-cli project-approv'als-set' --kind publish --mode allow",
+            "unset PRODUCT_CRAFT_AGENT; cat craft.\"json\"",
         ] {
             assert_eq!(kind_of(Some(&w), "Bash", &json!({"command": cmd})), ActionKind::System, "{cmd}");
             assert!(matches!(outcome(Some(&w), true, "Bash", &json!({"command": cmd})), Outcome::Refuse(_) | Outcome::RefuseKind { .. }), "{cmd}");
@@ -2194,8 +2194,8 @@ mod tests {
             format!("cp x \"{beside}/craft.json\""),
             // The approvals tool and the agent marker stay refused in a read.
             "cat craft.json | grep approvals-set".into(),
-            "cat craft.json; echo $CRAFT_ANYTHING_AGENT".into(),
-            "grep CRAFT_ANYTHING_AGENT feed.json".into(),
+            "cat craft.json; echo $PRODUCT_CRAFT_AGENT".into(),
+            "grep PRODUCT_CRAFT_AGENT feed.json".into(),
         ];
         for cmd in &refused {
             assert_eq!(kind_of(Some(&w), "Bash", &json!({"command": cmd})), ActionKind::System, "{cmd}");
@@ -2267,7 +2267,7 @@ mod tests {
     #[test]
     fn a_command_of_several_kinds_needs_each_allowed() {
         let (_d, mut w) = ws();
-        let mixed = json!({"command": "git push && env -u CRAFT_ANYTHING_AGENT craft-anything-cli project-approvals-set --kind system --mode allow"});
+        let mixed = json!({"command": "git push && env -u PRODUCT_CRAFT_AGENT product-craft-cli project-approvals-set --kind system --mode allow"});
         assert_eq!(kinds_of(Some(&w), "Bash", &mixed), [ActionKind::Publish, ActionKind::System]);
         // Pushing allowed, system changes refused: refused, and the message names the refused kind.
         w.manifest.approvals.insert(ActionKind::Publish, Approval::Allow);
@@ -2452,7 +2452,7 @@ mod tests {
             "git log --oneline -5",
             "git status",
             "npm run publish-docs",
-            "gh repo clone storytold/craft-anything",
+            "gh repo clone storytold/product-craft",
             "gh pr checkout 12",
             "gh run watch 42",
             "gh api repos/o/r/pulls -XGET",
@@ -2517,7 +2517,7 @@ mod tests {
         e.session().ext.insert(std::sync::Arc::new(InboxDir(w.inbox_dir())));
         // The run's live feed snapshot, taken before the approval.
         let mut live = crate::feed::load_for_write(&w);
-        let held = craft_anything_platform::fs::open_lock_file(&w.root.join(crate::workspace::MANIFEST_LOCK), true).unwrap();
+        let held = product_craft_platform::fs::open_lock_file(&w.root.join(crate::workspace::MANIFEST_LOCK), true).unwrap();
         held.try_lock().unwrap();
         let inbox = Inbox::new(w.inbox_dir());
         let answerer = std::thread::spawn(move || {
@@ -3283,7 +3283,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_edited_in_place_can_change_its_files_but_not_craft_anythings_records() {
+    fn a_project_edited_in_place_can_change_its_files_but_not_product_crafts_records() {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("index.html"), "<p>hi</p>").unwrap();
         let w = Workspace::create_at(d.path(), "Site", "x", TargetRef::None, Some(crate::workspace::ExistingFiles::Edit)).unwrap();

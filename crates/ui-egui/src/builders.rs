@@ -1,13 +1,13 @@
 //! Who builds: the AIs that can build, the one that builds by default, the choice on Make
 //! ("Built by"), and the dialog when nothing can build yet. One rule decides "can it build?"
-//! ([`craft_anything_ai::default_builder`]), so the Make screen's warning and Start agree.
+//! ([`product_craft_ai::default_builder`]), so the Make screen's warning and Start agree.
 
 use crate::i18n::{tr, trf};
 use crate::state::Modal;
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, icons, widgets};
-use craft_anything_ai::{BackendConfig, BackendKind};
 use egui::{RichText, Ui, Vec2};
+use product_craft_ai::{BackendConfig, BackendKind};
 
 /// Localise only the UI notice; headless callers keep the AI layer's English response.
 pub(crate) fn replaced_builder_notice(saved: &str, used: &str) -> String {
@@ -17,10 +17,10 @@ pub(crate) fn replaced_builder_notice(saved: &str, used: &str) -> String {
 /// A live agent catalogue and a draft selection, tied to the settings that were queried.
 pub struct AgentModelPicker {
     pub request: u64,
-    pub context: craft_anything_ai::ModelContext,
-    pub result: Option<Result<Vec<craft_anything_ai::AgentModel>, String>>,
+    pub context: product_craft_ai::ModelContext,
+    pub result: Option<Result<Vec<product_craft_ai::AgentModel>, String>>,
     pub model: Option<String>,
-    pub thinking: Option<craft_anything_ai::Effort>,
+    pub thinking: Option<product_craft_ai::Effort>,
 }
 
 /// The UI keeps the draft; discovery, validation and persistence live in the AI layer.
@@ -38,7 +38,7 @@ pub fn agent_model_picker(ui: &mut Ui, picker: &mut AgentModelPicker) -> bool {
             return false;
         }
     };
-    let agent = craft_anything_ai::cli_agents::display_for(&picker.context.backend.config.model);
+    let agent = product_craft_ai::cli_agents::display_for(&picker.context.backend.config.model);
     if models.is_empty() {
         ui.label(trf("No chat models are visible in {agent}. Check its setup, then reload.", &[("agent", &agent)]));
     }
@@ -117,7 +117,7 @@ impl CraftApp {
             .filter(|d| d.suggestion.kind == BackendKind::AgentCli && !d.needs_key)
             .filter(|d| d.suggestion.ssh_host.as_deref().is_none_or(|h| h.trim().is_empty()))
             .map(|d| &d.suggestion)
-            .filter(|s| !craft_anything_ai::is_on(&self.backends, &s.name))
+            .filter(|s| !product_craft_ai::is_on(&self.backends, &s.name))
     }
 
     /// Every AI that can build: the ones set up and on, then agent apps found here.
@@ -135,7 +135,7 @@ impl CraftApp {
 
     /// The settings of [`Self::default_builder`], for what depends on its kind (how it is billed).
     pub(crate) fn default_builder_config(&self) -> Option<&BackendConfig> {
-        craft_anything_ai::default_builder(&self.backends, self.builder.as_deref()).or_else(|| self.found_agents().next())
+        product_craft_ai::default_builder(&self.backends, self.builder.as_deref()).or_else(|| self.found_agents().next())
     }
 
     /// Something can build.
@@ -217,7 +217,7 @@ impl CraftApp {
             .backend
             .options
             .cli_thinking
-            .or_else(|| context.backend.options.cli_reasoning_effort.and_then(|value| craft_anything_ai::Effort::parse(value.as_str())));
+            .or_else(|| context.backend.options.cli_reasoning_effort.and_then(|value| product_craft_ai::Effort::parse(value.as_str())));
         self.load_agent_model_catalog(context, model, thinking);
     }
 
@@ -229,7 +229,7 @@ impl CraftApp {
         }
     }
 
-    fn load_agent_model_catalog(&mut self, context: craft_anything_ai::ModelContext, model: Option<String>, thinking: Option<craft_anything_ai::Effort>) {
+    fn load_agent_model_catalog(&mut self, context: product_craft_ai::ModelContext, model: Option<String>, thinking: Option<product_craft_ai::Effort>) {
         self.model_request = self.model_request.wrapping_add(1);
         let request = self.model_request;
         self.agent_model_picker = Some(AgentModelPicker { request, model: model.clone(), thinking, context: context.clone(), result: None });
@@ -243,7 +243,7 @@ impl CraftApp {
     }
 
     /// Submit the matching picker's selection for background validation and persistence against its captured context.
-    pub fn set_agent_model(&mut self, name: &str, model: Option<String>, thinking: Option<craft_anything_ai::Effort>) {
+    pub fn set_agent_model(&mut self, name: &str, model: Option<String>, thinking: Option<product_craft_ai::Effort>) {
         let Some(picker) = self.agent_model_picker.take().filter(|p| p.context.backend.config.name == name) else { return };
         let hub = self.hub.clone();
         self.jobs.spawn(tr("Change an AI's model"), false, move |_| {
@@ -288,7 +288,7 @@ impl CraftApp {
         });
     }
 
-    pub fn set_model_options(&mut self, params: craft_anything_ai::model_options::SetModelOptions) {
+    pub fn set_model_options(&mut self, params: product_craft_ai::model_options::SetModelOptions) {
         if let Some(state) = self.model_tuning.get_mut(&params.backend) {
             state.saving = true;
         }
@@ -302,7 +302,7 @@ impl CraftApp {
     }
 
     /// How hard an AI thinks from now on (`None`: its usual level).
-    pub fn set_effort(&mut self, name: &str, effort: Option<craft_anything_ai::Effort>) {
+    pub fn set_effort(&mut self, name: &str, effort: Option<product_craft_ai::Effort>) {
         let (hub, name) = (self.hub.clone(), name.to_string());
         self.jobs.spawn(tr("Change how hard an AI thinks"), false, move |_| {
             hub.set_effort(&name, effort).map_err(|e| e.message)?;
@@ -320,7 +320,7 @@ impl CraftApp {
     }
 
     /// The tools future builders on an API backend are offered. Returns the job, so Settings can wait for it.
-    pub fn set_tool_list(&mut self, name: &str, list: craft_anything_ai::ToolList) -> u64 {
+    pub fn set_tool_list(&mut self, name: &str, list: product_craft_ai::ToolList) -> u64 {
         let (hub, name) = (self.hub.clone(), name.to_string());
         self.jobs.spawn(tr("Change a builder's tools"), false, move |_| {
             hub.set_tool_list(&name, list).map_err(|e| e.message)?;
@@ -333,7 +333,7 @@ impl CraftApp {
     /// was typed until it's added, so a mistake can be fixed.
     pub fn add_server(&mut self) {
         let Some((config, key)) = crate::settings_ui::form_config(&self.server_form) else { return };
-        let own = craft_anything_ai::providers::services().get(self.server_form.service).is_some_and(|s| s.needs_address);
+        let own = product_craft_ai::providers::services().get(self.server_form.service).is_some_and(|s| s.needs_address);
         let hub = self.hub.clone();
         let choices = self.backend_choices;
         let name = config.name.clone();
@@ -456,7 +456,7 @@ pub fn need_builder_modal(app: &mut CraftApp, ui: &mut Ui, start: bool, close: &
             ui.add(
                 egui::Label::new(
                     RichText::new(tr(
-                        "Building needs a coding agent on this computer (Claude Code, Codex or Gemini CLI: install one and sign in to it once in its own window). Many sign in with your own subscription, so no API key is needed. Or add an AI with an API key. Craft Anything never sees your account.",
+                        "Building needs a coding agent on this computer (Claude Code, Codex or Gemini CLI: install one and sign in to it once in its own window). Many sign in with your own subscription, so no API key is needed. Or add an AI with an API key. Product Craft never sees your account.",
                     ))
                     .color(t.text_dim),
                 )
@@ -482,7 +482,7 @@ pub fn need_builder_modal(app: &mut CraftApp, ui: &mut Ui, start: bool, close: &
         let hints = if found.iter().all(|b| b.ssh_host.as_deref().is_some_and(|h| !h.trim().is_empty())) { &app.detect_hints[..] } else { &[] };
         // Only the hints about coding agents: Settings › AI explains a model server that wasn't found.
         for hint in hints {
-            if let craft_anything_ai::detect::DetectHint::ClaudeDesktopWithoutCli { .. } = hint {
+            if let product_craft_ai::detect::DetectHint::ClaudeDesktopWithoutCli { .. } = hint {
                 ui.add(
                     egui::Label::new(
                         RichText::new(tr("The Claude desktop app is installed, but building needs Claude Code, its separate command-line tool. Install Claude Code, sign in to it once in a terminal, then look again.")).color(t.text_dim),
@@ -539,8 +539,8 @@ pub fn need_builder_modal(app: &mut CraftApp, ui: &mut Ui, start: bool, close: &
 mod tests {
     use super::*;
     use crate::demo;
-    use craft_anything_ai::Detected;
-    use craft_anything_engine::Mode;
+    use product_craft_ai::Detected;
+    use product_craft_engine::Mode;
 
     #[test]
     fn an_ssh_host_is_added_in_settings_not_from_the_builder_picker() {

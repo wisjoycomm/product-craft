@@ -5,9 +5,9 @@ use crate::i18n::tr;
 use crate::state::FirstRunStep;
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, icons, widgets};
-use craft_anything_ai::{BackendKind, Detected};
-use craft_anything_engine::Mode;
 use egui::{Align2, RichText, Ui, Vec2};
+use product_craft_ai::{BackendKind, Detected};
+use product_craft_engine::Mode;
 
 pub fn show(app: &mut CraftApp, ui: &mut Ui) {
     let step = app.state.first_run;
@@ -105,7 +105,7 @@ fn welcome(app: &mut CraftApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     ui.add(crate::app_icon(132.0));
     ui.add_space(theme::space::XL);
-    ui.label(theme::heading(tr("Craft Anything"), theme::TITLE));
+    ui.label(theme::heading(tr("Product Craft"), theme::TITLE));
     ui.add_space(theme::space::SM);
     ui.label(RichText::new(tr("Find out how any software works, then craft your own.")).size(theme::LEAD).color(t.text_dim));
     ui.add_space(theme::space::XXL);
@@ -266,15 +266,15 @@ fn limits(app: &mut CraftApp, ui: &mut Ui) {
                 "The longest one of the builder's commands may run. A command that asks for no limit stops after 20 minutes, or at this limit if it is lower; it may ask for up to this.",
                 |ui| {
                     let minutes = format!(" {}", tr("min"));
-                    changed |= crate::settings_ui::number(ui, &mut b.command_limit_minutes, craft_anything_engine::settings::COMMAND_LIMIT_MINUTES, "", &minutes);
+                    changed |= crate::settings_ui::number(ui, &mut b.command_limit_minutes, product_craft_engine::settings::COMMAND_LIMIT_MINUTES, "", &minutes);
                 },
             );
             if let Some(note) = builder.as_ref().and_then(crate::project::command_limit_note) {
                 limit_note(ui, note);
             }
-            let billing = builder.as_ref().map(craft_anything_ai::billing_of);
+            let billing = builder.as_ref().map(product_craft_ai::billing_of);
             match builder.as_ref() {
-                Some(c) if matches!(billing, Some(craft_anything_ai::Billing::ApiKey | craft_anything_ai::Billing::AgentSignIn)) => {
+                Some(c) if matches!(billing, Some(product_craft_ai::Billing::ApiKey | product_craft_ai::Billing::AgentSignIn)) => {
                     crate::settings_ui::row(
                         ui,
                         "Spending limit for new projects",
@@ -282,7 +282,7 @@ fn limits(app: &mut CraftApp, ui: &mut Ui) {
                         |ui| {
                             let mut on = b.spending_limit_usd.is_some();
                             if widgets::toggle(ui, &mut on, "Stop at a limit").changed() {
-                                b.spending_limit_usd = on.then_some(craft_anything_engine::workspace::BUILD_BUDGET_USD);
+                                b.spending_limit_usd = on.then_some(product_craft_engine::workspace::BUILD_BUDGET_USD);
                                 changed = true;
                             }
                             match &mut b.spending_limit_usd {
@@ -294,7 +294,7 @@ fn limits(app: &mut CraftApp, ui: &mut Ui) {
                         },
                     );
                     // A coding agent counts only when it uses a key, and is checked between its turns (R5.3).
-                    if billing == Some(craft_anything_ai::Billing::AgentSignIn) {
+                    if billing == Some(product_craft_ai::Billing::AgentSignIn) {
                         limit_note(
                             ui,
                             crate::i18n::trf(
@@ -307,7 +307,7 @@ fn limits(app: &mut CraftApp, ui: &mut Ui) {
                 Some(c) => limit_note(
                     ui,
                     crate::i18n::trf(
-                        "Craft Anything counts only builds it bills to an API key itself, so {builder}'s builds aren't counted against a spending limit.",
+                        "Product Craft counts only builds it bills to an API key itself, so {builder}'s builds aren't counted against a spending limit.",
                         &[("builder", &c.name)],
                     ),
                 ),
@@ -456,8 +456,8 @@ fn purpose(app: &mut CraftApp, ui: &mut Ui, width: f32) {
     });
 }
 
-fn purpose_icon(p: craft_anything_engine::project::Purpose) -> &'static str {
-    use craft_anything_engine::project::Purpose::*;
+fn purpose_icon(p: product_craft_engine::project::Purpose) -> &'static str {
+    use product_craft_engine::project::Purpose::*;
     match p {
         OwnOrAuthorized => "user",
         Education => "graduation-cap",
@@ -498,9 +498,9 @@ fn done(app: &mut CraftApp, ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_anything_ai::BackendConfig;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
+    use product_craft_ai::BackendConfig;
 
     fn synthetic_reason() -> String {
         // Synthetic Windows path assembled from test literals, not from a real user or installation.
@@ -618,7 +618,7 @@ mod tests {
         let effective_scale = 1.5 * 1.5;
         let size = egui::vec2(760.0, 520.0) / effective_scale;
         let mut h = guide(FirstRunStep::Brain, size, effective_scale);
-        let service = craft_anything_ai::providers::services().iter().enumerate().find(|(i, s)| *i != 0 && !s.needs_address).unwrap().0;
+        let service = product_craft_ai::providers::services().iter().enumerate().find(|(i, s)| *i != 0 && !s.needs_address).unwrap().0;
         let app = h.state_mut();
         app.state.detect_tab = Some(crate::detect_tabs::DetectTab::Providers);
         app.server_form.service = service;

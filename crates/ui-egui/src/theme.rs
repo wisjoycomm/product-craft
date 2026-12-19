@@ -6,10 +6,10 @@
 //! Widgets read [`Tokens::get`] instead of hard-coding colours, so a theme switch applies everywhere.
 //! Confidence has its own fixed palette so "how sure are we" reads the same in both themes.
 
-use craft_anything_engine::evidence::Confidence;
 use craft_ui::fonts::{EmbeddedFace, Family, FontRef, I18nScripts, SEMIBOLD, Stack, UiFonts};
 use egui::epaint::text::VariationCoords;
 use egui::{Color32, CornerRadius, FontData, FontFamily, FontId, FontTweak, Stroke, TextStyle, Visuals};
+use product_craft_engine::evidence::Confidence;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -225,7 +225,7 @@ const RADIUS: f32 = 6.0;
 const RADIUS_LG: f32 = 8.0;
 
 fn tokens_id() -> egui::Id {
-    egui::Id::unique("craft-anything-theme")
+    egui::Id::unique("product-craft-theme")
 }
 
 // ---- fonts -------------------------------------------------------------------------------------

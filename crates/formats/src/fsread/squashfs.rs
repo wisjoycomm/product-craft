@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn xz_container_blocks_do_not_concatenate_streams() {
-        use craft_anything_testkit::firmware as fx;
+        use product_craft_testkit::firmware as fx;
         let concatenated = [fx::XZ_FIXTURE, fx::XZ_FIXTURE].concat();
         assert_eq!(decompress(4, fx::XZ_FIXTURE, fx::XZ_PLAIN.len() as u64).as_deref(), Some(fx::XZ_PLAIN));
         assert!(decompress(4, fx::XZ_FIXTURE, fx::XZ_PLAIN.len() as u64 - 1).is_none());
@@ -456,9 +456,9 @@ mod tests {
 
     #[test]
     fn reads_a_small_image() {
-        let img = read(&craft_anything_testkit::firmware::squashfs_image(), &Limits::default());
+        let img = read(&product_craft_testkit::firmware::squashfs_image(), &Limits::default());
         assert!(img.complete, "{:?}", img.warnings);
-        assert_eq!(img.entries.iter().find(|e| e.path == "readme").unwrap().data.as_deref(), Some(craft_anything_testkit::firmware::SQUASHFS_README));
+        assert_eq!(img.entries.iter().find(|e| e.path == "readme").unwrap().data.as_deref(), Some(product_craft_testkit::firmware::SQUASHFS_README));
         assert!(img.entries.iter().any(|e| e.path == "etc" && e.kind == FsKind::Dir));
         assert_eq!(img.entries.iter().find(|e| e.path == "etc/motd").unwrap().data.as_deref(), Some(b"welcome\n".as_slice()));
     }
@@ -467,7 +467,7 @@ mod tests {
     /// says so) is still read whole and complete, with one note that they aren't read.
     #[test]
     fn an_image_with_xattrs_is_complete_with_one_note() {
-        let mut data = craft_anything_testkit::firmware::squashfs_image();
+        let mut data = product_craft_testkit::firmware::squashfs_image();
         let plain = read(&data, &Limits::default());
         assert!(!plain.warnings.iter().any(|w| w == XATTRS_NOT_READ), "{:?}", plain.warnings);
         // Point the xattr table at the end of the filesystem, past every other table.
@@ -529,15 +529,15 @@ mod tests {
 
     #[test]
     fn hostile_never_panics() {
-        let base = craft_anything_testkit::firmware::squashfs_image();
-        for m in craft_anything_testkit::mutations(&base) {
+        let base = product_craft_testkit::firmware::squashfs_image();
+        for m in product_craft_testkit::mutations(&base) {
             let _ = read(&m, &Limits::default());
         }
         for len in (0..base.len()).step_by(5) {
             let _ = read(&base[..len], &Limits::default());
         }
         for seed in 0..16 {
-            let _ = read(&craft_anything_testkit::noise(seed, 2048), &Limits::default());
+            let _ = read(&product_craft_testkit::noise(seed, 2048), &Limits::default());
         }
     }
 }

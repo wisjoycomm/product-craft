@@ -2,10 +2,10 @@
 //! still opens with none, and says why. This is its own test binary because it installs the
 //! process's logger, which the engine's unit tests leave to one test in `website_tools`.
 
-use craft_anything_engine::Session;
-use craft_anything_engine::project::{Project, Purpose};
-use craft_anything_engine::target::Target;
-use craft_anything_platform::sync::Mutex;
+use product_craft_engine::Session;
+use product_craft_engine::project::{Project, Purpose};
+use product_craft_engine::target::Target;
+use product_craft_platform::sync::Mutex;
 use std::sync::PoisonError;
 
 struct Capture(Mutex<Vec<String>>);
@@ -33,7 +33,7 @@ fn adding_a_target_warns_about_unreadable_annotations_but_not_missing_ones() {
     log::set_logger(&CAPTURE).expect("this test binary installs the only logger");
     log::set_max_level(log::LevelFilter::Warn);
 
-    let dir = craft_anything_engine::testing::temp_dir();
+    let dir = product_craft_engine::testing::temp_dir();
     let project = Project::create(&dir.join("p.cany"), "P", Purpose::Education).unwrap();
     let mut session = Session::isolated(&dir.join("cfg"));
     session.open_project(project.clone()).unwrap();

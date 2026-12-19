@@ -16,19 +16,19 @@ craft-android-res = { git = "https://github.com/storytold/craft-libs", rev = "76
 craft-har = { git = "https://github.com/storytold/craft-libs", rev = "763a806e44bc8f215d7fdd1e079a8f637abfb678" }
 craft-pcap = { git = "https://github.com/storytold/craft-libs", rev = "763a806e44bc8f215d7fdd1e079a8f637abfb678" }
 # internal
-craft-anything-evidence = { path = "crates/evidence" }
-craft-anything-formats = { path = "crates/formats" }
-craft-anything-disasm = { path = "crates/disasm" }
-craft-anything-js = { path = "crates/js" }
-craft-anything-analysis = { path = "crates/analysis" }
-craft-anything-platform = { path = "crates/platform" }
-craft-anything-engines = { path = "crates/engines" }
-craft-anything-engine = { path = "crates/engine" }
-craft-anything-ai = { path = "crates/ai" }
-craft-anything-mcp = { path = "crates/mcp" }
-craft-anything-setup = { path = "crates/setup" }
-craft-anything-ui-egui = { path = "crates/ui-egui" }
-craft-anything-testkit = { path = "crates/testkit" }
+product-craft-evidence = { path = "crates/evidence" }
+product-craft-formats = { path = "crates/formats" }
+product-craft-disasm = { path = "crates/disasm" }
+product-craft-js = { path = "crates/js" }
+product-craft-analysis = { path = "crates/analysis" }
+product-craft-platform = { path = "crates/platform" }
+product-craft-engines = { path = "crates/engines" }
+product-craft-engine = { path = "crates/engine" }
+product-craft-ai = { path = "crates/ai" }
+product-craft-mcp = { path = "crates/mcp" }
+product-craft-setup = { path = "crates/setup" }
+product-craft-ui-egui = { path = "crates/ui-egui" }
+product-craft-testkit = { path = "crates/testkit" }
 
 # external
 # Shared unwrapped standard Base64 encoding; decoding keeps format-specific validation.
@@ -116,19 +116,19 @@ opt-level = 0
 debug = "line-tables-only"
 
 # Keep JS parser crate at opt-level = 1 to preserve its bounded PARSE_STACK thread budget.
-[profile.dev.package.craft-anything-js]
+[profile.dev.package.product-craft-js]
 opt-level = 1
 
 # Keep the evidence crate at opt-level = 1: at opt-level = 0 the larger stack frames make
 # canonical::tests::deep_nesting_is_bounded overflow the stack on the Ubuntu gate.
-[profile.dev.package.craft-anything-evidence]
+[profile.dev.package.product-craft-evidence]
 opt-level = 1
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 
-# The browser build (apps/craft-anything-web, `trunk build --release`): small and fast to load.
+# The browser build (apps/product-craft-web, `trunk build --release`): small and fast to load.
 [profile.web-release]
 inherits = "release"
 opt-level = "s"
@@ -138,8 +138,8 @@ debug = false
 strip = true
 panic = "abort"
 
-# wgpu-hal with a Metal shader-language probe (Craft Anything #742; upstream wgpu #10687).
-# Remove this once the upstream wgpu release picks a Metal version the compiler accepts. See vendor/wgpu-hal/CRAFT_ANYTHING.md.
+# wgpu-hal with a Metal shader-language probe (Product Craft #742; upstream wgpu #10687).
+# Remove this once the upstream wgpu release picks a Metal version the compiler accepts. See vendor/wgpu-hal/PRODUCT_CRAFT.md.
 [patch.crates-io]
 wgpu-hal = { path = "vendor/wgpu-hal" }
 # storytold/winit (matching storytold/egui and craft-libs).

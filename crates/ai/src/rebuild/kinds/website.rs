@@ -2,7 +2,7 @@
 //! screenshots with the original's.
 
 use super::*;
-use craft_anything_engine::workspace::{Claim, PageLikeness};
+use product_craft_engine::workspace::{Claim, PageLikeness};
 use serde::{Deserialize, Serialize};
 
 pub struct WebsiteKind;
@@ -22,8 +22,8 @@ pub const ROUTES_FILE: &str = "routes.json";
 pub const STATES_DIR: &str = "states";
 /// These small inventories list the studied pages and controls, not the captured page bodies.
 const MAX_INVENTORY_BYTES: u64 = 1 << 20;
-/// What a new site's builder is told to leave for running it outside Craft Anything.
-pub const HOW_TO_RUN: &str = "Craft Anything serves your built folder itself, so the site needs no dev or start script here. For anyone running it without Craft Anything, write app/README.md saying how: the commands that build it (such as `npm install` and `npm run build`, or none for plain files) and the folder to serve with any static web server (for example `npx serve dist`), since opening index.html straight from the disk may not work.";
+/// What a new site's builder is told to leave for running it outside Product Craft.
+pub const HOW_TO_RUN: &str = "Product Craft serves your built folder itself, so the site needs no dev or start script here. For anyone running it without Product Craft, write app/README.md saying how: the commands that build it (such as `npm install` and `npm run build`, or none for plain files) and the folder to serve with any static web server (for example `npx serve dist`), since opening index.html straight from the disk may not work.";
 
 /// The folder for the states opened at a phone `width`: `states-390`.
 pub fn phone_states_dir(width: u32) -> String {
@@ -80,12 +80,12 @@ fn inventory_absent(path: &Path) -> Result<bool, ToolError> {
 }
 
 fn inventory_error(path: &Path, mut error: ToolError) -> ToolError {
-    error.message = format!("Craft Anything can't read the website study at {}: {}", path.display(), error.message);
+    error.message = format!("Product Craft can't read the website study at {}: {}", path.display(), error.message);
     error.with_remediation("Keep the recorded files. Restore the named record from a backup, or study the website again before comparing the build.")
 }
 
 fn read_inventory<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, ToolError> {
-    let bytes = craft_anything_platform::fs::read_file_capped(path, MAX_INVENTORY_BYTES).map_err(|e| inventory_error(path, e))?;
+    let bytes = product_craft_platform::fs::read_file_capped(path, MAX_INVENTORY_BYTES).map_err(|e| inventory_error(path, e))?;
     serde_json::from_slice(&bytes).map_err(|e| inventory_error(path, ToolError::invalid(e.to_string())))
 }
 
@@ -263,7 +263,7 @@ impl TargetKind for WebsiteKind {
                 states.join(", ")
             ));
         }
-        // Craft Anything serves the built folder itself, so outside it there was nothing to run (#1590).
+        // Product Craft serves the built folder itself, so outside it there was nothing to run (#1590).
         if !cx.ws.manifest.own_project() {
             out.push(HOW_TO_RUN.into());
         }
@@ -1009,8 +1009,8 @@ mod tests {
 
     #[test]
     fn a_routes_language_is_checked_without_reference_screenshots() {
-        use craft_anything_engine::tools::web_common::{Image, encode_png};
-        use craft_anything_engine::workspace::WebsiteLanguage;
+        use product_craft_engine::tools::web_common::{Image, encode_png};
+        use product_craft_engine::workspace::WebsiteLanguage;
         let d = tempfile::tempdir().unwrap();
         let mut ws = Workspace::create(d.path(), "Site", "Rebuild this website in French", TargetRef::None).unwrap();
         ws.set_person(|m| m.website_language = Some(WebsiteLanguage::Requested { tag: "fr".into() })).unwrap();

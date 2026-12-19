@@ -4,8 +4,8 @@
 //! Which models and what they cost come from the asset table (`assets.toml`).
 
 use super::{AssetProvider, AssetRequest, Generated, Shape, SizeBy};
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::retry;
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::retry;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::time::Duration;
@@ -186,7 +186,7 @@ impl Fal {
 fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
-        .user_agent("CraftAnything")
+        .user_agent("ProductCraft")
         .tls_config(crate::tls_config())
         .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_recv_response(Some(timeout))
@@ -282,7 +282,7 @@ fn base64_decode(s: &str) -> Result<Vec<u8>, ToolError> {
 mod tests {
     use super::*;
     use crate::assets::Catalogue;
-    use craft_anything_platform::sync::Mutex;
+    use product_craft_platform::sync::Mutex;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::sync::Arc;

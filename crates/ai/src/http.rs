@@ -2,14 +2,14 @@
 
 use crate::model::{Delta, Stop, TurnResult};
 use crate::requests::{Call, Count, Reported};
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::retry;
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::retry;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
 use std::time::{Duration, Instant};
 
 /// Generic, non-identifying User-Agent.
-pub const USER_AGENT: &str = "CraftAnything-dev";
+pub const USER_AGENT: &str = "ProductCraft-dev";
 
 /// An agent for model calls: generous body time (streams can run for many minutes), bounded
 /// connect and first-byte waits.
@@ -17,7 +17,7 @@ pub fn agent(connect: Duration, first_byte: Duration, body: Duration) -> ureq::A
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .user_agent(USER_AGENT)
-        .tls_config(craft_anything_engines::tls_config())
+        .tls_config(product_craft_engines::tls_config())
         .timeout_connect(Some(connect))
         .timeout_recv_response(Some(first_byte))
         .timeout_recv_body(Some(body))
@@ -1072,7 +1072,7 @@ mod tests {
         use std::io::Write;
         use std::sync::Arc;
 
-        if let Ok(url) = std::env::var("CRAFT_ANYTHING_TEST_TLS_URL") {
+        if let Ok(url) = std::env::var("PRODUCT_CRAFT_TEST_TLS_URL") {
             let agent = quick_agent(Duration::from_secs(5));
             let ok = get_json(&agent, "Local Gateway", &url, &[], Instant::now() + Duration::from_secs(5), None).unwrap();
             assert_eq!(ok["data"][0]["id"], "local-model");
@@ -1138,7 +1138,7 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let mut cmd = std::process::Command::new(exe);
         cmd.args(["--exact", "http::tests::platform_trust_store_accepts_ca_from_ssl_cert_file_on_linux", "--nocapture"])
-            .env("CRAFT_ANYTHING_TEST_TLS_URL", &url)
+            .env("PRODUCT_CRAFT_TEST_TLS_URL", &url)
             .env("SSL_CERT_FILE", pem_file.path());
         for var in ["ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
             cmd.env_remove(var);

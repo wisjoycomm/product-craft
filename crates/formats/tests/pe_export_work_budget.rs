@@ -1,5 +1,5 @@
-use craft_anything_formats::pe;
-use craft_anything_testkit::pe64;
+use product_craft_formats::pe;
+use product_craft_testkit::pe64;
 
 const LIMIT: usize = 200_000;
 const FUNCTIONS: usize = 0x800;

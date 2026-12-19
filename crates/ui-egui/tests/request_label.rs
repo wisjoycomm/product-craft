@@ -1,12 +1,12 @@
 //! The request figures in the app without a screen, with an AI call against a stand-in server.
 //! The request table is the whole process's, so this binary holds one test.
 
-use craft_anything_ai::{BackendConfig, BackendEntry, BackendKind, BackendOptions, Conversation};
-use craft_anything_engine::Mode;
-use craft_anything_testkit::http::read_request;
-use craft_anything_ui_egui::{CraftApp, demo};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use product_craft_ai::{BackendConfig, BackendEntry, BackendKind, BackendOptions, Conversation};
+use product_craft_engine::Mode;
+use product_craft_testkit::http::read_request;
+use product_craft_ui_egui::{CraftApp, demo};
 use std::io::Write as _;
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -135,7 +135,7 @@ fn the_title_bar_shows_the_request_figures_after_the_first_request() {
     h.key_press(egui::Key::Enter);
     until(&mut h, "the list shows the spacing setting", |h| h.query_by_label_contains("request spacing: at most 600 per minute").is_some());
     h.get_by_label("AI requests");
-    h.get_by_label_contains("Other apps and other Craft Anything processes aren't included");
+    h.get_by_label_contains("Other apps and other Product Craft processes aren't included");
     h.key_press(egui::Key::Tab);
     h.run_steps(2);
     assert!(h.query_all_by_label_contains("Success (HTTP 200)").next().is_some(), "a row shows the status of a success too");

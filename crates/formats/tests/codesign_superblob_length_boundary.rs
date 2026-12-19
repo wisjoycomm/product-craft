@@ -1,5 +1,5 @@
-use craft_anything_formats::codesign;
-use craft_anything_testkit::apple;
+use product_craft_formats::codesign;
+use product_craft_testkit::apple;
 
 #[test]
 fn a_blob_outside_the_declared_signature_cannot_supply_cms_data() {

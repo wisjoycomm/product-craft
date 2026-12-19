@@ -1,6 +1,6 @@
 [package]
-name = "craft-anything-disasm"
-description = "Craft Anything's own native engine: decoding, functions, control flow, references, pseudo-C"
+name = "product-craft-disasm"
+description = "Product Craft's own native engine: decoding, functions, control flow, references, pseudo-C"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ publish = false
 workspace = true
 
 [dependencies]
-craft-anything-formats = { workspace = true }
+product-craft-formats = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -20,4 +20,4 @@ yaxpeax-arch = { workspace = true }
 wasmparser = { workspace = true }
 
 [dev-dependencies]
-craft-anything-testkit = { workspace = true }
+product-craft-testkit = { workspace = true }

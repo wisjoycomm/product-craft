@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.craft-anything.png" width="128" height="128" alt="Ícone do Craft Anything: um corvo gravado em uma placa azul">
+  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png" width="128" height="128" alt="Ícone do Product Craft: um corvo gravado em uma placa azul">
 </p>
 
-<h1 align="center">Craft Anything</h1>
+<h1 align="center">Product Craft</h1>
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-hant.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.it.md">Italiano</a> · <a href="README.vi.md">Tiếng Việt</a> · <b>Português</b> · <a href="README.th.md">ไทย</a> · <a href="README.tr.md">Türkçe</a>
@@ -21,7 +21,7 @@
 
 <p align="center">
   <b>Entenda como qualquer site, aplicativo ou jogo funciona e use IA para criar sua própria versão. Uma engine de código aberto em Rust puro, com abordagem clean room.</b><br>
-  Indique o que você quer recriar e descreva o resultado desejado. O Craft Anything analisa o original com ferramentas reais de inspeção,<br>
+  Indique o que você quer recriar e descreva o resultado desejado. O Product Craft analisa o original com ferramentas reais de inspeção,<br>
   usa um agente de programação para criar um novo projeto, compara o resultado com o original e faz os refinamentos necessários.
 </p>
 
@@ -37,7 +37,7 @@
 </p>
 
 <p align="center">
-  <a href="#downloads"><b>Baixar o Craft Anything</b></a> ·
+  <a href="#downloads"><b>Baixar o Product Craft</b></a> ·
   <a href="https://getartcraft.com/">ArtCraft</a> ·
   <a href="https://getartcraft.com/apps">Todos os aplicativos</a>
 </p>
@@ -45,7 +45,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/project-website.png" alt="Um projeto de site no Craft Anything: a verificação mostra o que ainda difere do original e a semelhança de cada página; o agente informa que sua versão está pronta, um cartão pede autorização antes de executar um comando e o plano mostra duas de quatro etapas concluídas" width="100%">
+  <img src="docs/images/project-website.png" alt="Um projeto de site no Product Craft: a verificação mostra o que ainda difere do original e a semelhança de cada página; o agente informa que sua versão está pronta, um cartão pede autorização antes de executar um comando e o plano mostra duas de quatro etapas concluídas" width="100%">
   <br>
   <sub>Um projeto de site: cada verificação mostra a semelhança com o original, você autoriza as ações que exigem sua decisão e o plano mostra o que falta.</sub>
 </p>
@@ -97,7 +97,7 @@
 
 ## Como funciona
 
-Indique o que deseja analisar no Craft Anything, descreva o resultado que você quer e clique em **Iniciar**.
+Indique o que deseja analisar no Product Craft, descreva o resultado que você quer e clique em **Iniciar**.
 O trabalho segue quatro etapas. Quando uma decisão depende de você, o aplicativo faz a pergunta em linguagem simples:
 
 1. **Estudar:** analisar o original — as páginas em diferentes larguras, o código, os arquivos e o comportamento durante a execução.
@@ -131,12 +131,12 @@ Os dois modos usam a mesma engine.
 
 ## Clean room ou Deep
 
-- **Clean room** (padrão; **Sala limpa** na interface): não lê o código, os arquivos nem o código-fonte das páginas do original. O Craft Anything trabalha com o que é visível: imagens que você adiciona, o site como aparece a um visitante (capturas de tela, texto visível, medidas do layout, cores, fontes, espaçamentos e menus abertos) e, com sua autorização, uma captura da janela do aplicativo. As ferramentas que acessariam o conteúdo interno são bloqueadas e explicam como ativar o modo Deep.
+- **Clean room** (padrão; **Sala limpa** na interface): não lê o código, os arquivos nem o código-fonte das páginas do original. O Product Craft trabalha com o que é visível: imagens que você adiciona, o site como aparece a um visitante (capturas de tela, texto visível, medidas do layout, cores, fontes, espaçamentos e menus abertos) e, com sua autorização, uma captura da janela do aplicativo. As ferramentas que acessariam o conteúdo interno são bloqueadas e explicam como ativar o modo Deep.
 - **Deep** (**Profundo** na interface): usa todas as ferramentas, para seu uso particular. O código e os arquivos de um programa são lidos pelas engines integradas e pelo Ghidra, quando instalado. O JavaScript do site é analisado e sua página inicial é observada durante a execução. O agente pode usar todo esse material para criar o projeto.
 
-Clean room define o que o Craft Anything oferece e bloqueia. **Não é uma sandbox do sistema operacional:**
+Clean room define o que o Product Craft oferece e bloqueia. **Não é uma sandbox do sistema operacional:**
 esse modo não isola o computador. O agente de programação continua atuando com o seu usuário do sistema,
-e o que ele pode ler, gravar ou executar depende das permissões que possui. As ferramentas do agente que o Craft Anything
+e o que ele pode ler, gravar ou executar depende das permissões que possui. As ferramentas do agente que o Product Craft
 consegue bloquear variam conforme a integração. Para entender o tratamento das ferramentas do Claude Code
 em conversas e perguntas, consulte [`docs/claude-code.md`](docs/claude-code.md).
 
@@ -154,8 +154,8 @@ Você pode alternar entre os modos na barra de título ou nas Configurações, u
 ## IA
 
 Para criar projetos, é necessário ter um agente de programação instalado no computador.
-A integração principal é com o **Claude Code**: o Craft Anything executa o seu próprio programa `claude`,
-sem modificá-lo, e usa a sessão iniciada nele. O Craft Anything não acessa nem gerencia sua conta.
+A integração principal é com o **Claude Code**: o Product Craft executa o seu próprio programa `claude`,
+sem modificá-lo, e usa a sessão iniciada nele. O Product Craft não acessa nem gerencia sua conta.
 O uso continua sujeito ao seu próprio contrato com a Anthropic. Os detalhes e a justificativa estão em
 [docs/claude-code.md](docs/claude-code.md).
 
@@ -176,19 +176,19 @@ Cada ferramenta também está disponível como subcomando da CLI e ferramenta MC
 pode analisar um alvo ou executar uma recriação completa sem abrir o aplicativo:
 
 ```sh
-craft-anything-cli commands                                   # lista as ferramentas por conjunto
-craft-anything-cli mcp                                        # disponibiliza as ferramentas para clientes MCP
-craft-anything-cli rebuild https://example.com "Recrie este site"
+product-craft-cli commands                                   # lista as ferramentas por conjunto
+product-craft-cli mcp                                        # disponibiliza as ferramentas para clientes MCP
+product-craft-cli rebuild https://example.com "Recrie este site"
 ```
 
 Os resultados são registros de evidências que informam o grau de certeza, a cobertura e as limitações.
 Resultados grandes são apresentados primeiro como resumo; os detalhes podem ser consultados em páginas
-com `core_evidence_browse`. O comando `craft-anything-cli setup` conecta o Craft Anything aos aplicativos
+com `core_evidence_browse`. O comando `product-craft-cli setup` conecta o Product Craft aos aplicativos
 dos agentes de programação.
 
 <a id="under-the-hood"></a>
 
-## Por dentro do Craft Anything
+## Por dentro do Product Craft
 
 Uma engine de engenharia reversa em Rust puro, com 320 ferramentas: 301 na engine e as demais nas camadas
 de IA e configuração. Ela analisa programas nativos, .NET, Java, Android, Apple, Electron/JavaScript,
@@ -213,10 +213,10 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 Depois:
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd craft-anything
-cargo run --release -p craft-anything                # inicia o aplicativo desktop
-cargo install --path apps/craft-anything-cli         # instala a CLI como craft-anything-cli
-craft-anything-cli doctor                            # verifica a instalação, os agentes e as engines
+git clone https://github.com/storytold/craft-anything && cd product-craft
+cargo run --release -p product-craft                # inicia o aplicativo desktop
+cargo install --path apps/product-craft-cli         # instala a CLI como product-craft-cli
+product-craft-cli doctor                            # verifica a instalação, os agentes e as engines
 ```
 
 Para criar projetos, o agente de programação precisa estar autenticado no computador (consulte
@@ -224,13 +224,13 @@ Para criar projetos, o agente de programação precisa estar autenticado no comp
 com as perguntas respondidas no terminal:
 
 ```sh
-craft-anything-cli rebuild https://example.com "Recrie este site"
-craft-anything-cli rebuild - "Um jogo da cobrinha em Rust" --rounds 1
-craft-anything-cli rebuild https://example.com "Deixe o cabeçalho azul" --continue-in "<pasta do projeto>"
-craft-anything-cli rebuild - "Adicione um formulário de contato" --project-folder "<sua pasta>" --existing edit
+product-craft-cli rebuild https://example.com "Recrie este site"
+product-craft-cli rebuild - "Um jogo da cobrinha em Rust" --rounds 1
+product-craft-cli rebuild https://example.com "Deixe o cabeçalho azul" --continue-in "<pasta do projeto>"
+product-craft-cli rebuild - "Adicione um formulário de contato" --project-folder "<sua pasta>" --existing edit
 ```
 
-Por padrão, os novos projetos ficam em `Documents/Craft Anything`. Você pode mudar esse local em
+Por padrão, os novos projetos ficam em `Documents/Product Craft`. Você pode mudar esse local em
 **Configurações → Geral**. Cada pasta de projeto contém:
 
 - `craft.json`: solicitação, alvo, estado e histórico do projeto;
@@ -251,7 +251,7 @@ permite listar projetos de outras pastas. Remover uma entrada apenas a retira da
 ## Estado do projeto
 
 > [!IMPORTANT]
-> O Craft Anything está em uma **fase alpha inicial**. Veja o que já funciona, o que ainda está incompleto
+> O Product Craft está em uma **fase alpha inicial**. Veja o que já funciona, o que ainda está incompleto
 > e os próximos passos:
 >
 > - **Já funciona:** o aplicativo desktop nos modos Simples e Avançado, a CLI e o servidor MCP; o fluxo
@@ -270,7 +270,7 @@ permite listar projetos de outras pastas. Remover uma entrada apenas a retira da
 > [docs/ROADMAP.md](docs/ROADMAP.md) apresenta o plano de desenvolvimento, item por item.
 > Abra uma issue ou conte o que deu errado no [Discord](https://discord.gg/artcraft).
 
-**Uso responsável.** Use o Craft Anything em softwares que sejam seus ou que você tenha autorização
+**Uso responsável.** Use o Product Craft em softwares que sejam seus ou que você tenha autorização
 para examinar. Ele não contorna DRM, logins nem anti-cheat. A recriação reproduz layout, estilo e
 comportamento com base em evidências. O agente é orientado a não copiar logotipos, fotos ou textos,
 exceto quando você confirma que é o titular ou tem permissão para usá-los.
@@ -279,7 +279,7 @@ exceto quando você confirma que é o titular ou tem permissão para usá-los.
 os comandos rodam no seu computador, e os pacotes podem executar código durante a instalação.
 Por padrão, o npm executa os scripts de instalação de cada pacote; os scripts de compilação do Rust e os
 pacotes distribuídos como código-fonte em Python também executam sua própria configuração.
-O Craft Anything pede autorização para um tipo de comando que ainda não tenha sido usado naquele
+O Product Craft pede autorização para um tipo de comando que ainda não tenha sido usado naquele
 projeto (`npm`, `cargo`…). Autorizar permanentemente o `npm` permite que todos os comandos
 npm seguintes sejam executados sem uma nova pergunta. Faça essa escolha apenas em projetos cujas
 dependências você considera confiáveis. Para instalar pacotes npm sem executar os scripts de
@@ -296,9 +296,9 @@ O arquivo `SHA256SUMS.txt` lista o hash SHA-256 de cada arquivo.
 
 | Arquitetura | Instalador | Versão portátil |
 |---|---|---|
-| x64 (Intel/AMD de 64 bits) | `craft-anything-<ver>-windows-x64.msi` | `craft-anything-<ver>-windows-x64-portable.zip` |
-| arm64 (Snapdragon e outros PCs ARM) | `craft-anything-<ver>-windows-arm64.msi` | `craft-anything-<ver>-windows-arm64-portable.zip` |
-| x86 (32 bits) | `craft-anything-<ver>-windows-x86.msi` | `craft-anything-<ver>-windows-x86-portable.zip` |
+| x64 (Intel/AMD de 64 bits) | `product-craft-<ver>-windows-x64.msi` | `product-craft-<ver>-windows-x64-portable.zip` |
+| arm64 (Snapdragon e outros PCs ARM) | `product-craft-<ver>-windows-arm64.msi` | `product-craft-<ver>-windows-arm64-portable.zip` |
+| x86 (32 bits) | `product-craft-<ver>-windows-x86.msi` | `product-craft-<ver>-windows-x86-portable.zip` |
 
 Os instaladores e executáveis são assinados digitalmente. O ZIP portátil mantém as configurações
 na mesma pasta do aplicativo.
@@ -307,13 +307,13 @@ na mesma pasta do aplicativo.
 
 | Versão | Arquivo | Observações |
 |---|---|---|
-| Aplicativo universal (Apple silicon + Intel) | `craft-anything-<ver>-macos-universal.dmg` | Assinado digitalmente e notarizado pela Apple |
-| Ferramenta de linha de comando universal | `craft-anything-cli-<ver>-macos-universal.zip` | Assinada digitalmente e notarizada; veja abaixo o que fazer se o macOS a bloquear |
+| Aplicativo universal (Apple silicon + Intel) | `product-craft-<ver>-macos-universal.dmg` | Assinado digitalmente e notarizado pela Apple |
+| Ferramenta de linha de comando universal | `product-craft-cli-<ver>-macos-universal.zip` | Assinada digitalmente e notarizada; veja abaixo o que fazer se o macOS a bloquear |
 
 As versões posteriores à 0.2.0 já incluem a CLI no aplicativo. Para criar projetos, não é necessário
 baixar o ZIP separado. Ele só é necessário para usar a linha de comando sem instalar o aplicativo.
 
-Ao baixar o ZIP pelo navegador, o macOS pode exibir a mensagem "Apple could not verify craft-anything-cli".
+Ao baixar o ZIP pelo navegador, o macOS pode exibir a mensagem "Apple could not verify product-craft-cli".
 Um executável avulso não permite anexar o ticket de notarização; o macOS precisa
 consultá-lo pela internet. Um download feito pelo terminal não passa por essa mesma verificação.
 Nesse caso, use:
@@ -321,16 +321,16 @@ Nesse caso, use:
 ```sh
 ver=0.2.0   # substitua pela versão desejada
 curl -fLO "https://github.com/storytold/craft-anything/releases/download/v$ver/craft-anything-cli-$ver-macos-universal.zip"
-ditto -x -k "craft-anything-cli-$ver-macos-universal.zip" .
+ditto -x -k "product-craft-cli-$ver-macos-universal.zip" .
 mkdir -p ~/.local/bin
-mv "craft-anything-cli-$ver-macos-universal/craft-anything-cli" ~/.local/bin/
-~/.local/bin/craft-anything-cli --version
+mv "product-craft-cli-$ver-macos-universal/product-craft-cli" ~/.local/bin/
+~/.local/bin/product-craft-cli --version
 ```
 
-Para executar apenas `craft-anything-cli`, adicione `~/.local/bin` ao seu `PATH`.
+Para executar apenas `product-craft-cli`, adicione `~/.local/bin` ao seu `PATH`.
 
 Se você já baixou uma cópia bloqueada, clique em **Done** (Concluído), e não em **Move to Bin**
-(Mover para a Lixeira). Depois, execute `xattr -d com.apple.quarantine <caminho do craft-anything-cli>`
+(Mover para a Lixeira). Depois, execute `xattr -d com.apple.quarantine <caminho do product-craft-cli>`
 ou autorize a abertura em **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**.
 
 #### Conferir a assinatura e a notarização de um download no Mac
@@ -341,17 +341,17 @@ versão e ajustando os caminhos:
 
 ```sh
 # Imagem de disco: "accepted" e "source=Notarized Developer ID" indicam aprovação
-spctl --assess --type open --context context:primary-signature -v "craft-anything-<ver>-macos-universal.dmg"
+spctl --assess --type open --context context:primary-signature -v "product-craft-<ver>-macos-universal.dmg"
 # O ticket de notarização está anexado: a saída esperada é "The validate action worked!"
-xcrun stapler validate "craft-anything-<ver>-macos-universal.dmg"
+xcrun stapler validate "product-craft-<ver>-macos-universal.dmg"
 
 # Aplicativo, depois de abrir a imagem de disco: a assinatura deve ser válida
-codesign --verify --deep --strict --verbose=2 "/Volumes/<nome da imagem de disco>/Craft Anything.app"
-spctl --assess --type execute --verbose "/Volumes/<nome da imagem de disco>/Craft Anything.app"
+codesign --verify --deep --strict --verbose=2 "/Volumes/<nome da imagem de disco>/Product Craft.app"
+spctl --assess --type execute --verbose "/Volumes/<nome da imagem de disco>/Product Craft.app"
 
 # CLI: o executável avulso não inclui o ticket; o macOS o consulta pela internet
-codesign --verify --strict --verbose=2 ~/.local/bin/craft-anything-cli
-codesign -dv --verbose=4 ~/.local/bin/craft-anything-cli 2>&1 | grep Authority
+codesign --verify --strict --verbose=2 ~/.local/bin/product-craft-cli
+codesign -dv --verbose=4 ~/.local/bin/product-craft-cli 2>&1 | grep Authority
 ```
 
 As linhas `Authority` devem indicar um certificado "Developer ID Application". Se alguma
@@ -361,29 +361,29 @@ verificação falhar, não execute o arquivo: relate o problema com a saída do 
 
 | Formato | x86_64 | aarch64 (ARM64) | Observações |
 |---|---|---|---|
-| AppImage | `craft-anything-<ver>-linux-x86_64.AppImage` | `craft-anything-<ver>-linux-aarch64.AppImage` | Execução portátil; atualização automática com [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) e arquivos `.zsync` |
-| Flatpak | `craft-anything-<ver>-linux-x86_64.flatpak` | `craft-anything-<ver>-linux-aarch64.flatpak` | Em sandbox; `flatpak install --user <arquivo>` |
-| Debian/Ubuntu | `craft-anything-<ver>-linux-x86_64.deb` | `craft-anything-<ver>-linux-aarch64.deb` | |
-| Fedora/RHEL/openSUSE | `craft-anything-<ver>-linux-x86_64.rpm` | `craft-anything-<ver>-linux-aarch64.rpm` | |
-| Tarball | `craft-anything-<ver>-linux-x86_64.tar.gz` | `craft-anything-<ver>-linux-aarch64.tar.gz` | Extraia na pasta de sua escolha |
+| AppImage | `product-craft-<ver>-linux-x86_64.AppImage` | `product-craft-<ver>-linux-aarch64.AppImage` | Execução portátil; atualização automática com [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) e arquivos `.zsync` |
+| Flatpak | `product-craft-<ver>-linux-x86_64.flatpak` | `product-craft-<ver>-linux-aarch64.flatpak` | Em sandbox; `flatpak install --user <arquivo>` |
+| Debian/Ubuntu | `product-craft-<ver>-linux-x86_64.deb` | `product-craft-<ver>-linux-aarch64.deb` | |
+| Fedora/RHEL/openSUSE | `product-craft-<ver>-linux-x86_64.rpm` | `product-craft-<ver>-linux-aarch64.rpm` | |
+| Tarball | `product-craft-<ver>-linux-x86_64.tar.gz` | `product-craft-<ver>-linux-aarch64.tar.gz` | Extraia na pasta de sua escolha |
 
-Para RISC-V (`riscv64`), há apenas o tarball `craft-anything-<ver>-linux-riscv64.tar.gz`.
+Para RISC-V (`riscv64`), há apenas o tarball `product-craft-<ver>-linux-riscv64.tar.gz`.
 
 A AppImage também inclui a CLI. Execute `<AppImage> --cli <comando>` — por exemplo,
 `<AppImage> --cli mcp` para um cliente MCP — ou crie um link para a AppImage chamado
-`craft-anything-cli` e execute esse link.
+`product-craft-cli` e execute esse link.
 
 ### FreeBSD
 
 | Arquitetura | Arquivo |
 |---|---|
-| x86_64 | `craft-anything-<ver>-freebsd-x86_64.tar.gz` |
+| x86_64 | `product-craft-<ver>-freebsd-x86_64.tar.gz` |
 
 ### Web (WebAssembly)
 
 | Versão | Arquivo | Observações |
 |---|---|---|
-| Visualizador no navegador | `craft-anything-web-<ver>.zip` | Identifica o tipo de arquivo no navegador, sem enviá-lo para um servidor; hospede a pasta em qualquer servidor de arquivos estáticos ([packaging/web/README.md](packaging/web/README.md)) |
+| Visualizador no navegador | `product-craft-web-<ver>.zip` | Identifica o tipo de arquivo no navegador, sem enviá-lo para um servidor; hospede a pasta em qualquer servidor de arquivos estáticos ([packaging/web/README.md](packaging/web/README.md)) |
 
 <br>
 
@@ -403,7 +403,7 @@ A AppImage também inclui a CLI. Execute `<AppImage> --cli <comando>` — por ex
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">Crafting Apps</a> ·
-  <a href="https://github.com/storytold/craft-anything">Craft Anything</a>
+  <a href="https://github.com/storytold/craft-anything">Product Craft</a>
 </p>
 
 ---
@@ -429,16 +429,16 @@ A AppImage também inclui a CLI. Execute `<AppImage> --cli <comando>` — por ex
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | Planilhas e dados | [GitHub](https://github.com/storytold/gridcraft) | [Site](https://getartcraft.com/apps/gridcraft) |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | Pintura de texturas 3D | [GitHub](https://github.com/storytold/texturecraft) | [Site](https://getartcraft.com/apps/texturecraft) |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | Materiais procedurais por nós | [GitHub](https://github.com/storytold/materialcraft) | [Site](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Craft Anything** | Entenda como um software funciona e crie sua própria versão | [GitHub](https://github.com/storytold/craft-anything) | [Site](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Product Craft** | Entenda como um software funciona e crie sua própria versão | [GitHub](https://github.com/storytold/craft-anything) | [Site](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | CAD 3D paramétrico da Tangency Labs (aplicativo da comunidade) | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 
 <a id="license-and-credits"></a>
 
 ## Licença e créditos
 
-O Craft Anything é disponibilizado sob duas opções de licença: [MIT](LICENSE-MIT) ou
+O Product Craft é disponibilizado sob duas opções de licença: [MIT](LICENSE-MIT) ou
 [Apache-2.0](LICENSE-APACHE), à sua escolha.
-Copyright (c) 2026 ArtCraft Team e colaboradores do Craft Anything. Os avisos obrigatórios estão
+Copyright (c) 2026 ArtCraft Team e colaboradores do Product Craft. Os avisos obrigatórios estão
 em [NOTICE](NOTICE).
 
 Fontes, ícones, imagens e outros recursos incluídos mantêm suas respectivas licenças abertas.
@@ -449,7 +449,7 @@ e um pequeno programa de calculadora.
 
 O nome ArtCraft, o wordmark (logotipo tipográfico) e os logotipos em [`docs/brand/`](docs/brand/) são marcas comerciais da
 equipe ArtCraft e não são abrangidos por esta licença. Seu uso é permitido apenas sem modificações
-e como parte deste repositório e do Craft Anything, nos termos de
+e como parte deste repositório e do Product Craft, nos termos de
 [`docs/brand/LICENSE-brand.txt`](docs/brand/LICENSE-brand.txt). Forks e versões modificadas devem removê-los.
 
 <p align="center">

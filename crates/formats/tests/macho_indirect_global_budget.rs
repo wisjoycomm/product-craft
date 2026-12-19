@@ -1,6 +1,6 @@
-use craft_anything_formats::binary::{Arch, Binary};
-use craft_anything_formats::macho;
-use craft_anything_testkit::Buf;
+use product_craft_formats::binary::{Arch, Binary};
+use product_craft_formats::macho;
+use product_craft_testkit::Buf;
 
 const LIMIT: usize = 500_000;
 const INDIRECT: usize = 0x1020;

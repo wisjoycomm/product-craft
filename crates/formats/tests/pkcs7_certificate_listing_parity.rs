@@ -1,6 +1,6 @@
 //! Ordinary read-only listing fixtures. No signature verification is performed.
-use craft_anything_formats::der::*;
-use craft_anything_testkit::android::{certificate_der, der, der_oid, pkcs7_der};
+use product_craft_formats::der::*;
+use product_craft_testkit::android::{certificate_der, der, der_oid, pkcs7_der};
 
 // Exact pre-cutover listing from main 640fd942, preserving Afloat's positional certificate rules.
 fn legacy_certificates(data: &[u8]) -> Vec<&[u8]> {

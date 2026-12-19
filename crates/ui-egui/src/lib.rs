@@ -1,4 +1,4 @@
-//! The Craft Anything egui interface: Simple mode (make something from a prompt, or ask about a
+//! The Product Craft egui interface: Simple mode (make something from a prompt, or ask about a
 //! target) and Advanced mode (the full workbench). Both drive the same engine.
 //!
 //! Threading: the UI thread never waits. Engine tools, AI detection, file dialogs and file writes
@@ -49,10 +49,10 @@ pub mod usage;
 pub mod widgets;
 pub mod workbench;
 
-use craft_anything_ai::{AgentEvent, AiHub, BackendConfig, BackendEntry, BackendOptions, Conversation, Detected};
-use craft_anything_engine::evidence::{ErrorCode, Evidence, ToolError, Unknown};
-use craft_anything_engine::tools::site_sign_in::{self, SIGN_IN_TOOL, SIGN_OUT_TOOL};
-use craft_anything_engine::{CallOptions, Caller, Consent, Effects, Engine, Mode, Settings, TargetKind, ToolOutput, clean_room};
+use product_craft_ai::{AgentEvent, AiHub, BackendConfig, BackendEntry, BackendOptions, Conversation, Detected};
+use product_craft_engine::evidence::{ErrorCode, Evidence, ToolError, Unknown};
+use product_craft_engine::tools::site_sign_in::{self, SIGN_IN_TOOL, SIGN_OUT_TOOL};
+use product_craft_engine::{CallOptions, Caller, Consent, Effects, Engine, Mode, Settings, TargetKind, ToolOutput, clean_room};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use state::{CenterTab, ChatItem, ConsentAnswer, Fill, GameJob, RailKind, Screen, UiState};
@@ -156,7 +156,7 @@ pub struct BackendSnapshot {
     backends: Vec<BackendConfig>,
     builder: Option<String>,
     extractor: Option<String>,
-    options: std::collections::BTreeMap<String, craft_anything_ai::BackendOptions>,
+    options: std::collections::BTreeMap<String, product_craft_ai::BackendOptions>,
     replaced: std::collections::BTreeMap<String, String>,
     /// Backends that need an API key and have none stored or in the environment.
     missing_key: std::collections::BTreeSet<String>,
@@ -180,10 +180,10 @@ pub enum Done {
     },
     /// What a scan found and which of its parts gave no answer, and why an expected coding agent
     /// may be missing.
-    Detected(craft_anything_ai::detect::Detection, Vec<craft_anything_ai::detect::DetectHint>),
+    Detected(product_craft_ai::detect::Detection, Vec<product_craft_ai::detect::DetectHint>),
     /// A local agent's check: its status or error, and how it's billed and the account its own
     /// status names, when the check found out (#170).
-    AgentConnection(String, Result<String, String>, Option<(craft_anything_ai::Billing, Option<String>)>),
+    AgentConnection(String, Result<String, String>, Option<(product_craft_ai::Billing, Option<String>)>),
     /// The configured backends, selected roles, options, replaced programs, and the ones that need
     /// a key and have none (see [`backends`]).
     Backends(BackendSnapshot),
@@ -192,22 +192,22 @@ pub enum Done {
     ModelsListed {
         slot: model_pick::Slot,
         seq: u64,
-        result: Result<Vec<craft_anything_ai::openai::ListedModel>, ToolError>,
+        result: Result<Vec<product_craft_ai::openai::ListedModel>, ToolError>,
     },
     /// The endpoint in the form answered a tiny request (or didn't).
     EndpointTested {
         seq: u64,
-        result: Result<craft_anything_ai::TestReport, ToolError>,
+        result: Result<product_craft_ai::TestReport, ToolError>,
     },
     /// The ComfyUI server answered the check in Settings → Builds (or didn't).
     ComfyTested {
         seq: u64,
-        result: Result<craft_anything_engines::assets::comfyui::ComfyStatus, ToolError>,
+        result: Result<product_craft_engines::assets::comfyui::ComfyStatus, ToolError>,
     },
     /// A saved AI answered a tiny request (or didn't).
     BackendTested {
         name: String,
-        result: Result<craft_anything_ai::TestReport, ToolError>,
+        result: Result<product_craft_ai::TestReport, ToolError>,
     },
     /// The models an AI can be set to (Settings → AI's model picker).
     ModelChoices {
@@ -217,13 +217,13 @@ pub enum Done {
     AgentModelChoices {
         request: u64,
         // Boxed: a model context is far larger than the other variants (clippy::large_enum_variant on Windows).
-        context: Box<craft_anything_ai::ModelContext>,
-        result: Result<Vec<craft_anything_ai::AgentModel>, ToolError>,
+        context: Box<product_craft_ai::ModelContext>,
+        result: Result<Vec<product_craft_ai::AgentModel>, ToolError>,
     },
     ModelTuning {
         name: String,
         cli_model: Option<String>,
-        result: Result<craft_anything_ai::model_options::ModelTuning, ToolError>,
+        result: Result<product_craft_ai::model_options::ModelTuning, ToolError>,
     },
     ModelChanged {
         name: String,
@@ -254,15 +254,15 @@ pub enum Done {
         target: crate::project::PictureTarget,
     },
     /// The game engines on this computer were listed.
-    GameEngines(craft_anything_engines::game::Inventory),
+    GameEngines(product_craft_engines::game::Inventory),
     /// What engine made the game at `path`.
     GameFound {
         path: PathBuf,
-        found: Option<craft_anything_engines::game::Found>,
+        found: Option<product_craft_engines::game::Found>,
     },
     /// An engine download finished: ready, or its vendor installer was opened.
     EngineGot {
-        builder: craft_anything_engines::game::Builder,
+        builder: product_craft_engines::game::Builder,
         installer: bool,
     },
     /// Ghidra and its Java were downloaded and set up for Deep mode; the launcher the setup ended on.
@@ -311,13 +311,13 @@ pub enum Done {
     /// The projects folder was listed, with the active workspace it saw when the read began,
     /// and the read's place in the order they started (`read`).
     Projects {
-        projects: Vec<craft_anything_engine::workspace::Workspace>,
-        active: Option<Box<craft_anything_engine::workspace::Workspace>>,
+        projects: Vec<product_craft_engine::workspace::Workspace>,
+        active: Option<Box<product_craft_engine::workspace::Workspace>>,
         read: u64,
     },
     /// A new project's folder was made (see `CraftApp::start_make`).
     Created {
-        ws: Box<craft_anything_engine::workspace::Workspace>,
+        ws: Box<product_craft_engine::workspace::Workspace>,
         request: String,
         backend: String,
         /// Why the pictures couldn't be copied, if they couldn't.
@@ -431,8 +431,8 @@ pub struct TargetInfo {
 pub struct ModelTuningDraft {
     pub backend: String,
     pub cli_model: Option<String>,
-    pub choices: Option<craft_anything_ai::model_options::ModelTuning>,
-    pub context: Option<craft_anything_ai::config::CliContext>,
+    pub choices: Option<product_craft_ai::model_options::ModelTuning>,
+    pub context: Option<product_craft_ai::config::CliContext>,
     #[serde(default)]
     pub saving: bool,
     #[serde(default)]
@@ -441,17 +441,17 @@ pub struct ModelTuningDraft {
 
 impl ModelTuningDraft {
     /// Drop an override the selected model does not advertise before presenting its controls.
-    pub fn set_choices(&mut self, choices: craft_anything_ai::model_options::ModelTuning) {
+    pub fn set_choices(&mut self, choices: product_craft_ai::model_options::ModelTuning) {
         self.choices = Some(choices);
         self.restore_context(self.context);
     }
 
-    fn restore_context(&mut self, context: Option<craft_anything_ai::config::CliContext>) {
+    fn restore_context(&mut self, context: Option<product_craft_ai::config::CliContext>) {
         self.context = context.filter(|value| self.choices.as_ref().is_none_or(|choices| choices.context.iter().any(|choice| choice.value == *value)));
     }
 
-    pub fn params(&self) -> craft_anything_ai::model_options::SetModelOptions {
-        craft_anything_ai::model_options::SetModelOptions { backend: self.backend.clone(), expected_cli_model: self.cli_model.clone(), context: self.context }
+    pub fn params(&self) -> product_craft_ai::model_options::SetModelOptions {
+        product_craft_ai::model_options::SetModelOptions { backend: self.backend.clone(), expected_cli_model: self.cli_model.clone(), context: self.context }
     }
 }
 
@@ -466,7 +466,7 @@ pub struct SessionView {
     pub ledger_len: usize,
     pub unknowns: Vec<Unknown>,
     /// Recorded answers (`fnd_*`), distinct from the evidence ledger that supports them.
-    pub findings: Vec<craft_anything_engine::tools::investigation_tools::Finding>,
+    pub findings: Vec<product_craft_engine::tools::investigation_tools::Finding>,
     pub project: Option<String>,
     pub project_allows: Vec<String>,
 }
@@ -489,7 +489,7 @@ pub struct LogLine {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    pub purpose: craft_anything_engine::project::Purpose,
+    pub purpose: product_craft_engine::project::Purpose,
     pub backend: Option<String>,
     pub explain_new: Option<bool>,
     pub rail: Option<RailKind>,
@@ -512,7 +512,7 @@ pub struct Prefs {
     pub unsent: std::collections::BTreeMap<PathBuf, String>,
 }
 
-pub const PREFS_KEY: &str = "craft-anything-ui";
+pub const PREFS_KEY: &str = "product-craft-ui";
 const LEDGER_VIEW_CAP: usize = 300;
 
 /// Frames that must have been shown before [`CraftApp::after_first_frames`] runs its callback.
@@ -546,7 +546,7 @@ pub struct CraftApp {
     first_frames: Option<FirstFrames>,
     /// The renderer chosen in Settings that this start set aside, as a start with it never opened
     /// the window (Windows; see [`CraftApp::renderer_choice_set_aside`]).
-    pub(crate) renderer_set_aside: Option<(craft_anything_engine::settings::RendererChoice, RendererSetAside)>,
+    pub(crate) renderer_set_aside: Option<(product_craft_engine::settings::RendererChoice, RendererSetAside)>,
     /// Write settings to disk (off in tests and snapshots).
     pub persist: bool,
     /// Never open native dialogs (tests and snapshots).
@@ -560,12 +560,12 @@ pub struct CraftApp {
     pub jobs: jobs::Jobs<Done>,
     pub conversation: Option<Box<dyn Conversation>>,
     /// Each agent's raw stream (#547), in memory only: the console's AI and every build's.
-    pub raw: craft_anything_ai::raw::RawStreams,
+    pub raw: product_craft_ai::raw::RawStreams,
     /// Whether `conversation` was started with workspace detachment (Beginner Ask vs workbench).
     conversation_detaches: bool,
     pub backends: Vec<BackendConfig>,
     /// Each backend's options (an agent app's program and model), by name (Settings → AI).
-    pub backend_options: std::collections::BTreeMap<String, craft_anything_ai::BackendOptions>,
+    pub backend_options: std::collections::BTreeMap<String, product_craft_ai::BackendOptions>,
     /// Agent apps whose saved program is gone, and the program that runs in its place (#721).
     pub program_replaced: std::collections::BTreeMap<String, String>,
     /// The AI whose model is being chosen in Settings → AI, and the models it offers once they've
@@ -589,15 +589,15 @@ pub struct CraftApp {
     pub missing_key: std::collections::BTreeSet<String>,
     pub detected: Option<Vec<Detected>>,
     /// Why an expected coding agent may be missing, from the last scan.
-    pub detect_hints: Vec<craft_anything_ai::detect::DetectHint>,
+    pub detect_hints: Vec<product_craft_ai::detect::DetectHint>,
     /// The parts the last scan left out, so a short list isn't taken for all there is.
-    pub detect_left_out: Vec<craft_anything_ai::detect::LeftOut>,
+    pub detect_left_out: Vec<product_craft_ai::detect::LeftOut>,
     pub detecting: bool,
     /// Local agent checks: None while the worker runs, then a credential-free status or error.
     pub agent_connections: std::collections::BTreeMap<String, Option<Result<String, String>>>,
     /// What each agent's last check said about its billing and account (#170); gone when a
     /// check fails, so a signed-out agent doesn't keep naming an account.
-    pub agent_sign_ins: std::collections::BTreeMap<String, (craft_anything_ai::Billing, Option<String>)>,
+    pub agent_sign_ins: std::collections::BTreeMap<String, (product_craft_ai::Billing, Option<String>)>,
     /// Agents whose program or folder changed while their check ran: that check's account is
     /// the old setup's, so it isn't kept.
     pub(crate) stale_agent_checks: std::collections::BTreeSet<String>,
@@ -619,7 +619,7 @@ pub struct CraftApp {
     /// only to the keychain.
     pub server_form: ServerForm,
     /// Every project's rebuild in this window: working, waiting their turn, or finished.
-    pub runs: craft_anything_ai::rebuild::RunSet,
+    pub runs: product_craft_ai::rebuild::RunSet,
     /// What was typed for each note still waiting for a builder, by note id, to put back in the
     /// prompt box when the note is taken back.
     pub drafts: std::collections::HashMap<u64, project::Draft>,
@@ -636,14 +636,14 @@ pub struct CraftApp {
     /// Each project's building time and AI use, every build together (read from its usage.json).
     pub usage: std::collections::HashMap<PathBuf, usage::ProjectClock>,
     /// All AI use since the app opened: builds and chat.
-    pub session_usage: craft_anything_engine::workspace::ProjectUsage,
+    pub session_usage: product_craft_engine::workspace::ProjectUsage,
     /// What each project's latest run has used so far, shown beside Try again when it fails.
     last_run: std::collections::HashMap<PathBuf, usage::RunTally>,
     /// The latest saved build attempt a run reported, kept so a late TurnDone carries the
     /// attempt from when the run saved it, not when the UI received the event.
     usage_attempt: std::collections::HashMap<PathBuf, u64>,
     /// The project shown on the Project screen.
-    pub workspace: Option<craft_anything_engine::workspace::Workspace>,
+    pub workspace: Option<product_craft_engine::workspace::Workspace>,
     /// Conversation reads and answer writes never wait for the filesystem while drawing.
     conversation_jobs: project::ConversationJobs,
     /// The newest projects read started. Reads can finish out of order, so one that began
@@ -657,7 +657,7 @@ pub struct CraftApp {
     /// isn't shown on the refusal card. A start that begins clears it.
     start_refused: std::collections::HashSet<PathBuf>,
     /// Every project in the projects folder, newest first.
-    pub projects: Vec<craft_anything_engine::workspace::Workspace>,
+    pub projects: Vec<product_craft_engine::workspace::Workspace>,
     /// A preview server for a project opened without a run.
     pub preview: Option<String>,
     /// Questions asked about each project's build this session, and their answers (`just_ask`).
@@ -677,12 +677,12 @@ pub struct CraftApp {
     /// Pictures of the attachments in the prompt boxes (`CraftApp::previews`).
     pub previews: std::collections::HashMap<PathBuf, project::Thumb>,
     /// The kinds of thing this app can make; a fork registers its own here.
-    pub kinds: craft_anything_ai::rebuild::KindRegistry,
+    pub kinds: product_craft_ai::rebuild::KindRegistry,
     /// Game engines on this computer (`None` until the first look finishes).
-    pub game_engines: Option<craft_anything_engines::game::Inventory>,
+    pub game_engines: Option<product_craft_engines::game::Inventory>,
     /// Where Cargo builds, read from the session once, for finding the project's build by its
     /// files ([`project::Facts`]).
-    pub cargo_env: craft_anything_engine::outputs::CargoEnv,
+    pub cargo_env: product_craft_engine::outputs::CargoEnv,
     /// Which asset providers have a key set up, by provider id (`None` until checked; the keys
     /// themselves never come into the app).
     pub asset_keys: Option<std::collections::BTreeMap<String, bool>>,
@@ -725,7 +725,7 @@ pub struct CraftApp {
     pub creating: Option<u64>,
     /// Role choices (who builds, who extracts) not saved yet, the latest per role. They're saved
     /// one job at a time, in order, so a quick second choice can't be overtaken by the first.
-    roles_wanted: Vec<(craft_anything_ai::Role, Option<String>)>,
+    roles_wanted: Vec<(product_craft_ai::Role, Option<String>)>,
     /// The job saving role choices, while one runs.
     roles_job: Option<u64>,
     /// A Start that waits for role choices to be saved, so the build uses them.
@@ -838,7 +838,7 @@ impl CraftApp {
             comfy_form: model_pick::ComfyForm::default(),
             row_tests: Default::default(),
             server_form: ServerForm::default(),
-            runs: craft_anything_ai::rebuild::RunSet::new(craft_anything_engine::settings::BuildSettings::default().parallel),
+            runs: product_craft_ai::rebuild::RunSet::new(product_craft_engine::settings::BuildSettings::default().parallel),
             drafts: Default::default(),
             pending_paste: None,
             pending_attach_checks: Default::default(),
@@ -865,7 +865,7 @@ impl CraftApp {
             thumbs: Default::default(),
             feed_heights: Default::default(),
             previews: Default::default(),
-            kinds: craft_anything_ai::rebuild::KindRegistry::built_in(),
+            kinds: product_craft_ai::rebuild::KindRegistry::built_in(),
             game_engines: None,
             cargo_env,
             asset_keys: None,
@@ -939,17 +939,17 @@ impl CraftApp {
     /// Windows, at start: the renderer `chosen` in Settings isn't used this start, for `why`, and the
     /// window draws as Automatic would. Settings says so beside the choice; when it is news (the
     /// start before this one failed with it, or its mark couldn't be saved) it is also said here.
-    pub fn renderer_choice_set_aside(&mut self, chosen: craft_anything_engine::settings::RendererChoice, why: RendererSetAside) {
+    pub fn renderer_choice_set_aside(&mut self, chosen: product_craft_engine::settings::RendererChoice, why: RendererSetAside) {
         self.renderer_set_aside = Some((chosen, why));
         let renderer = tr(chosen.title());
         let said = match why {
             RendererSetAside::Failed => return,
             RendererSetAside::JustFailed => i18n::trf(
-                "The window couldn't open with {renderer}, the renderer chosen in Settings, so Craft Anything draws it as Automatic would until you choose another one in Settings › General and start Craft Anything again.",
+                "The window couldn't open with {renderer}, the renderer chosen in Settings, so Product Craft draws it as Automatic would until you choose another one in Settings › General and start Product Craft again.",
                 &[("renderer", &renderer)],
             ),
             RendererSetAside::NotRecorded => i18n::trf(
-                "Your choice of {renderer} in Settings was set aside at this start: Craft Anything couldn't save a note beside its settings, which it needs in case the window doesn't open. The window draws as Automatic would until that note can be saved.",
+                "Your choice of {renderer} in Settings was set aside at this start: Product Craft couldn't save a note beside its settings, which it needs in case the window doesn't open. The window draws as Automatic would until that note can be saved.",
                 &[("renderer", &renderer)],
             ),
         };
@@ -983,7 +983,7 @@ impl CraftApp {
         self.state.unsent = p.unsent.into_iter().map(|(root, text)| (root, (text, Vec::new()))).collect();
         // Back to the project that was open, with its conversation, if it's still there.
         // Restoring `last_project` must not silently re-add an unlisted folder to `project_folders` (#2340).
-        if let Some(ws) = p.last_project.and_then(|root| craft_anything_engine::workspace::Workspace::open(&root).ok()) {
+        if let Some(ws) = p.last_project.and_then(|root| product_craft_engine::workspace::Workspace::open(&root).ok()) {
             self.open_workspace_mode(ws, false);
         }
     }
@@ -1209,7 +1209,7 @@ impl CraftApp {
             ledger: if ledger_changed { s.ledger().take(LEDGER_VIEW_CAP).cloned().collect() } else { std::mem::take(&mut self.view.ledger) },
             ledger_len: s.ledger_len(),
             unknowns: s.unknowns().take(500).cloned().collect(),
-            findings: craft_anything_engine::tools::investigation_tools::cached(&s).findings,
+            findings: product_craft_engine::tools::investigation_tools::cached(&s).findings,
             project: s.project.as_ref().map(|p| p.meta.name.clone()),
             project_allows: s.project.as_ref().map(|p| p.meta.allowed_tools.clone()).unwrap_or_default(),
         };
@@ -1404,11 +1404,11 @@ impl CraftApp {
             (
                 "project_assets_budget"
                 | "project_assets_allow"
-                | craft_anything_engine::tools::project_tools::BUILD_BUDGET_TOOL
-                | craft_anything_engine::tools::project_tools::COMMAND_LIMIT_TOOL,
+                | product_craft_engine::tools::project_tools::BUILD_BUDGET_TOOL
+                | product_craft_engine::tools::project_tools::COMMAND_LIMIT_TOOL,
                 Ok(_),
             ) => self.assets_changed(),
-            (craft_anything_engine::tools::project_tools::USAGE_RESET_TOOL, r) => self.usage_reset(r),
+            (product_craft_engine::tools::project_tools::USAGE_RESET_TOOL, r) => self.usage_reset(r),
             ("rebuild_question_ask", r) => self.question_done(r),
             ("project_build_finish", Ok(v)) => {
                 if let Some(ws) = self.workspace.as_mut().filter(|w| v["project"].as_str().is_some_and(|p| w.root == std::path::Path::new(p))) {
@@ -1519,7 +1519,7 @@ impl CraftApp {
 
     /// Says when a lock got stuck (crates/platform/src/sync.rs), with a way out.
     fn stuck_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        use craft_anything_platform::sync::{self, ProblemKind};
+        use product_craft_platform::sync::{self, ProblemKind};
         let Some(problem) = sync::problems().into_iter().find(|p| p.kind != ProblemKind::SlowJob) else { return };
         let t = theme::Tokens::get(ctx);
         let text = match problem.kind {
@@ -1536,7 +1536,7 @@ impl CraftApp {
                     self.open_log(path);
                 }
                 if widgets::secondary(ui, None, "Restart").clicked() {
-                    match craft_anything_platform::process::start_another_copy() {
+                    match product_craft_platform::process::start_another_copy() {
                         Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                         Err(e) => self.toast(e.message, true),
                     }
@@ -1550,7 +1550,7 @@ impl CraftApp {
 
     /// Show a failure log in the system's viewer for text files.
     pub(crate) fn open_log(&mut self, path: &std::path::Path) {
-        if let Err(e) = craft_anything_platform::open_path(path) {
+        if let Err(e) = product_craft_platform::open_path(path) {
             self.toast(format!("{}: {}", e.message, path.display()), true);
         }
     }
@@ -1677,7 +1677,7 @@ impl CraftApp {
 
     /// Read one kind of saved findings (`core_evidence_groups_list`) into the Saved findings list.
     pub fn load_saved(&mut self) {
-        use craft_anything_engine::tools::evidence_groups::GROUPS_TOOL;
+        use product_craft_engine::tools::evidence_groups::GROUPS_TOOL;
         self.state.saved_seen = Some(self.view.ledger_len);
         if let Some(blocked) = self.blocked(GROUPS_TOOL) {
             self.state.lists.insert(RailKind::Saved, blocked);
@@ -1761,7 +1761,7 @@ impl CraftApp {
 
     /// Choose the backend that builds or extracts (`None`: its default). Choices are saved one
     /// job at a time and the latest wins, whatever order threads would have run in.
-    pub fn set_role(&mut self, role: craft_anything_ai::Role, name: Option<String>) {
+    pub fn set_role(&mut self, role: product_craft_ai::Role, name: Option<String>) {
         match self.roles_wanted.iter_mut().find(|(r, _)| *r == role) {
             Some(wanted) => wanted.1 = name,
             None => self.roles_wanted.push((role, name)),
@@ -2027,7 +2027,7 @@ impl CraftApp {
         if self.headless {
             return;
         }
-        let name = self.view.active_target().map(|t| format!("{} report.md", t.name)).unwrap_or_else(|| "Craft Anything report.md".into());
+        let name = self.view.active_target().map(|t| format!("{} report.md", t.name)).unwrap_or_else(|| "Product Craft report.md".into());
         let engine = self.engine.clone();
         #[cfg(not(target_arch = "wasm32"))]
         self.jobs.spawn("Export report", true, move |_| {
@@ -2077,7 +2077,7 @@ impl CraftApp {
         self.backend_options = options;
         self.program_replaced = replaced;
         self.model_tuning.retain(|name, state| {
-            let keep = self.backends.iter().any(|backend| backend.name == *name && craft_anything_ai::model_options::supported(backend))
+            let keep = self.backends.iter().any(|backend| backend.name == *name && product_craft_ai::model_options::supported(backend))
                 && self.backend_options.get(name).and_then(|options| options.cli_model.as_ref()) == state.cli_model.as_ref();
             if keep && !state.saving {
                 state.restore_context(self.backend_options.get(name).and_then(|options| options.cli_context));
@@ -2310,7 +2310,7 @@ impl CraftApp {
                 if self.apply_backends(snapshot, job, roles_saved)
                     && self.detected.is_none()
                     && !self.can_build()
-                    && !self.backends.iter().any(|b| b.kind == craft_anything_ai::BackendKind::AgentCli)
+                    && !self.backends.iter().any(|b| b.kind == product_craft_ai::BackendKind::AgentCli)
                 {
                     self.detect_backends();
                 }
@@ -2424,7 +2424,7 @@ impl CraftApp {
                     // was asked and only while the form still shows that server. Nothing is picked
                     // for the person: the list stays on Automatic until they choose.
                     if form_request {
-                        let models = craft_anything_ai::models_to_choose(&e);
+                        let models = product_craft_ai::models_to_choose(&e);
                         let same = self.server_form.name.trim() == name && self.server_form.address.trim() == address;
                         if same && !models.is_empty() && self.server_form.choice.models.is_empty() {
                             self.server_form.choice.models = models;
@@ -2442,7 +2442,7 @@ impl CraftApp {
                             self.settings_changed();
                         }
                         Pick::TargetFile | Pick::TargetFolder => {
-                            self.state.make.target = craft_anything_engine::workspace::TargetRef::Local { path: path.clone() };
+                            self.state.make.target = product_craft_engine::workspace::TargetRef::Local { path: path.clone() };
                             self.state.make.game = pick == Pick::TargetFolder;
                             self.state.make.editing_url = false;
                             self.state.make.builder = None;
@@ -2475,7 +2475,7 @@ impl CraftApp {
             Done::GameEngines(inv) => self.engines_found(inv),
             Done::GameFound { path, found } => {
                 // Only if that game is still the one picked.
-                if self.state.make.target == (craft_anything_engine::workspace::TargetRef::Local { path }) {
+                if self.state.make.target == (product_craft_engine::workspace::TargetRef::Local { path }) {
                     self.state.make.found = found;
                 }
             }
@@ -2616,8 +2616,8 @@ impl CraftApp {
         // Dropped pictures go to the prompt box on Make or a project (videos too, on a project);
         // anything else opens.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
-        let pictures = !dropped.is_empty() && dropped.iter().all(|p| craft_anything_engine::workspace::is_picture(p));
-        let attachments = !dropped.is_empty() && dropped.iter().all(|p| craft_anything_engine::workspace::is_attachment(p));
+        let pictures = !dropped.is_empty() && dropped.iter().all(|p| product_craft_engine::workspace::is_picture(p));
+        let attachments = !dropped.is_empty() && dropped.iter().all(|p| product_craft_engine::workspace::is_attachment(p));
         match self.state.screen {
             Screen::Project if attachments => self.attach(dropped),
             Screen::Home if pictures => self.add_pictures(dropped),
@@ -2810,7 +2810,7 @@ impl CraftApp {
         let inner = rect.shrink(40.0);
         painter.rect_stroke(inner, t.radius_lg, egui::Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
         // Pictures dropped on Make or a project are attached; anything else opens.
-        let pictures = ctx.input(|i| i.raw.hovered_files.iter().all(|f| f.path.as_deref().is_some_and(craft_anything_engine::workspace::is_picture)));
+        let pictures = ctx.input(|i| i.raw.hovered_files.iter().all(|f| f.path.as_deref().is_some_and(product_craft_engine::workspace::is_picture)));
         let attach = pictures && matches!(self.state.screen, Screen::Home | Screen::Project);
         let g = theme::heading_galley(&painter, tr(if attach { "Drop to attach" } else { "Drop to open it" }), theme::TITLE, t.text, f32::INFINITY);
         painter.galley(inner.center() - g.size() / 2.0, g, t.text);
@@ -2877,9 +2877,9 @@ pub fn bounded_zoom(zoom: f32) -> f32 {
 }
 
 /// The 256 px app icon.
-pub static APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.craft-anything.png");
+pub static APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png");
 /// The app icon's master SVG, drawn at the exact pixel size wherever the app shows its icon.
-pub static APP_ICON_SVG: &[u8] = include_bytes!("../../../assets/app-icon/craft-anything.svg");
+pub static APP_ICON_SVG: &[u8] = include_bytes!("../../../assets/app-icon/product-craft.svg");
 
 /// The app icon at `size` points.
 pub fn app_icon(size: f32) -> egui::Image<'static> {
@@ -2903,8 +2903,8 @@ pub(crate) fn read_backends(hub: &AiHub) -> BackendSnapshot {
     BackendSnapshot {
         read,
         backends,
-        builder: hub.chosen(craft_anything_ai::Role::Builder),
-        extractor: hub.chosen(craft_anything_ai::Role::Extractor),
+        builder: hub.chosen(product_craft_ai::Role::Builder),
+        extractor: hub.chosen(product_craft_ai::Role::Extractor),
         options: hub.options(),
         replaced: hub.replaced_programs(),
         missing_key,
@@ -2985,7 +2985,7 @@ impl eframe::App for CraftApp {
         for j in self.jobs.running() {
             j.cancel.cancel();
         }
-        craft_anything_engine::tools::deep::stop_analyses(std::time::Duration::from_secs(12));
+        product_craft_engine::tools::deep::stop_analyses(std::time::Duration::from_secs(12));
         // A change not written yet (or one being written as the window closed) is written now.
         if self.persist && (self.settings_dirty || self.save_due.is_some() || self.saving.is_some()) {
             let snapshot = self.engine.try_session().map(|mut session| {
@@ -3027,7 +3027,7 @@ pub fn short_path(p: &Path) -> String {
 
 /// Human byte size.
 pub fn human_bytes(n: usize) -> String {
-    craft_anything_engine::evidence::human_bytes(n as u64)
+    product_craft_engine::evidence::human_bytes(n as u64)
 }
 
 /// Icon for a target kind.
@@ -3066,9 +3066,9 @@ mod backend_snapshot_tests {
     fn configured_app() -> CraftApp {
         let app = demo::app(demo::engine(Mode::Experienced, true));
         for (name, kind, model) in [
-            ("First", craft_anything_ai::BackendKind::OpenaiCompatible, "first-old"),
-            ("Second", craft_anything_ai::BackendKind::OpenaiCompatible, "second-old"),
-            ("Copilot", craft_anything_ai::BackendKind::AgentCli, "copilot"),
+            ("First", product_craft_ai::BackendKind::OpenaiCompatible, "first-old"),
+            ("Second", product_craft_ai::BackendKind::OpenaiCompatible, "second-old"),
+            ("Copilot", product_craft_ai::BackendKind::AgentCli, "copilot"),
         ] {
             app.hub.add_backend(BackendConfig { name: name.into(), kind, model: model.into(), base_url: None, ssh_host: None, enabled: true }, None).unwrap();
         }
@@ -3100,15 +3100,15 @@ mod backend_snapshot_tests {
         }
     }
 
-    fn options(context: craft_anything_ai::config::CliContext) -> craft_anything_ai::model_options::SetModelOptions {
-        craft_anything_ai::model_options::SetModelOptions { backend: "Copilot".into(), expected_cli_model: None, context: Some(context) }
+    fn options(context: product_craft_ai::config::CliContext) -> product_craft_ai::model_options::SetModelOptions {
+        product_craft_ai::model_options::SetModelOptions { backend: "Copilot".into(), expected_cli_model: None, context: Some(context) }
     }
 
     fn shown_model<'a>(app: &'a CraftApp, name: &str) -> &'a str {
         &app.backends.iter().find(|backend| backend.name == name).unwrap().model
     }
 
-    fn tuning(context: craft_anything_ai::config::CliContext) -> ModelTuningDraft {
+    fn tuning(context: product_craft_ai::config::CliContext) -> ModelTuningDraft {
         ModelTuningDraft { backend: "Copilot".into(), cli_model: None, choices: None, context: Some(context), saving: false, error: None }
     }
 
@@ -3139,22 +3139,22 @@ mod backend_snapshot_tests {
     fn a_model_options_save_outnumbers_a_refresh_read_before_it() {
         let mut app = configured_app();
         let old = backends(&app.hub);
-        app.set_model_options(options(craft_anything_ai::config::CliContext::Long));
+        app.set_model_options(options(product_craft_ai::config::CliContext::Long));
         let saved = take_last_job(&mut app);
         app.handle_done(saved);
         app.handle_done(jobs::Finished { job: 0, result: Ok(old) });
-        assert_eq!(app.backend_options["Copilot"].cli_context, Some(craft_anything_ai::config::CliContext::Long));
+        assert_eq!(app.backend_options["Copilot"].cli_context, Some(product_craft_ai::config::CliContext::Long));
     }
 
     #[test]
     fn a_delayed_options_result_cannot_replace_a_newer_snapshot() {
         let mut app = configured_app();
-        app.set_model_options(options(craft_anything_ai::config::CliContext::Long));
+        app.set_model_options(options(product_craft_ai::config::CliContext::Long));
         let delayed = take_last_job(&mut app);
-        app.hub.set_model_options(&options(craft_anything_ai::config::CliContext::Standard)).unwrap();
+        app.hub.set_model_options(&options(product_craft_ai::config::CliContext::Standard)).unwrap();
         app.handle_done(jobs::Finished { job: 0, result: Ok(backends(&app.hub)) });
         app.handle_done(delayed);
-        assert_eq!(app.backend_options["Copilot"].cli_context, Some(craft_anything_ai::config::CliContext::Standard));
+        assert_eq!(app.backend_options["Copilot"].cli_context, Some(product_craft_ai::config::CliContext::Standard));
     }
 
     #[test]
@@ -3182,7 +3182,7 @@ mod backend_snapshot_tests {
 
     #[test]
     fn an_older_options_result_does_not_settle_a_newer_save() {
-        use craft_anything_ai::config::CliContext::{Long, Standard};
+        use product_craft_ai::config::CliContext::{Long, Standard};
         let mut app = configured_app();
         app.model_tuning.insert("Copilot".into(), tuning(Long));
         app.set_model_options(options(Long));
@@ -3202,7 +3202,7 @@ mod backend_snapshot_tests {
 
     #[test]
     fn a_superseded_options_save_settles_to_the_newest_shown_values() {
-        use craft_anything_ai::config::CliContext::{Long, Standard};
+        use product_craft_ai::config::CliContext::{Long, Standard};
         let mut app = configured_app();
         app.model_tuning.insert("Copilot".into(), tuning(Long));
         app.set_model_options(options(Long));
@@ -3215,14 +3215,14 @@ mod backend_snapshot_tests {
         assert_eq!(app.model_tuning["Copilot"].context, Some(Standard));
     }
 
-    fn context_choices(values: Option<Vec<craft_anything_ai::config::CliContext>>) -> ModelTuningDraft {
-        let mut draft = tuning(craft_anything_ai::config::CliContext::Long);
+    fn context_choices(values: Option<Vec<product_craft_ai::config::CliContext>>) -> ModelTuningDraft {
+        let mut draft = tuning(product_craft_ai::config::CliContext::Long);
         if let Some(values) = values {
-            draft.set_choices(craft_anything_ai::model_options::ModelTuning {
+            draft.set_choices(product_craft_ai::model_options::ModelTuning {
                 model: "test-model".into(),
                 context: values
                     .into_iter()
-                    .map(|value| craft_anything_ai::model_options::ModelOption { value, label: "Context".into(), description: None })
+                    .map(|value| product_craft_ai::model_options::ModelOption { value, label: "Context".into(), description: None })
                     .collect(),
                 reasoning: Vec::new(),
             });
@@ -3232,7 +3232,7 @@ mod backend_snapshot_tests {
 
     #[test]
     fn a_refreshed_context_respects_loaded_model_choices() {
-        use craft_anything_ai::config::CliContext::{Long, Standard};
+        use product_craft_ai::config::CliContext::{Long, Standard};
         for (choices, expected) in [(None, Some(Long)), (Some(vec![Long]), Some(Long)), (Some(vec![Standard]), None), (Some(Vec::new()), None)] {
             let mut app = configured_app();
             app.hub.set_model_options(&options(Long)).unwrap();
@@ -3246,13 +3246,13 @@ mod backend_snapshot_tests {
 
     #[test]
     fn a_settled_context_respects_loaded_model_choices() {
-        use craft_anything_ai::config::CliContext::{Long, Standard};
+        use product_craft_ai::config::CliContext::{Long, Standard};
         for (choices, expected) in [(None, Some(Long)), (Some(vec![Long]), Some(Long)), (Some(vec![Standard]), None), (Some(Vec::new()), None)] {
             let mut app = configured_app();
             let mut draft = context_choices(choices);
             draft.context = None;
             app.model_tuning.insert("Copilot".into(), draft);
-            app.set_model_options(craft_anything_ai::model_options::SetModelOptions { backend: "Copilot".into(), expected_cli_model: None, context: None });
+            app.set_model_options(product_craft_ai::model_options::SetModelOptions { backend: "Copilot".into(), expected_cli_model: None, context: None });
             let delayed = take_last_job(&mut app);
             app.hub.set_model_options(&options(Long)).unwrap();
             app.handle_done(jobs::Finished { job: 0, result: Ok(backends(&app.hub)) });
@@ -3271,19 +3271,19 @@ mod backend_snapshot_tests {
         // A later configuration read replaced this API backend with a CLI backend. Its model
         // controls must survive the older API save's result; no installed CLI is needed here.
         let mut config = app.backends.iter().find(|backend| backend.name == "First").unwrap().clone();
-        config.kind = craft_anything_ai::BackendKind::AgentCli;
+        config.kind = product_craft_ai::BackendKind::AgentCli;
         config.model = "copilot".into();
         app.hub
             .add_backend_with(
-                craft_anything_ai::BackendEntry {
+                product_craft_ai::BackendEntry {
                     config,
-                    options: craft_anything_ai::BackendOptions { cli_model: Some("newest-model".into()), ..Default::default() },
+                    options: product_craft_ai::BackendOptions { cli_model: Some("newest-model".into()), ..Default::default() },
                 },
                 None,
             )
             .unwrap();
         app.handle_done(jobs::Finished { job: 0, result: Ok(backends(&app.hub)) });
-        let mut draft = tuning(craft_anything_ai::config::CliContext::Long);
+        let mut draft = tuning(product_craft_ai::config::CliContext::Long);
         draft.backend = "First".into();
         draft.cli_model = Some("newest-model".into());
         draft.error = Some("Fresh discovery".into());
@@ -3297,8 +3297,8 @@ mod backend_snapshot_tests {
     #[test]
     fn a_rejected_options_save_restores_the_controls_and_reports_the_error() {
         let mut app = configured_app();
-        app.model_tuning.insert("Copilot".into(), tuning(craft_anything_ai::config::CliContext::Long));
-        let mut params = options(craft_anything_ai::config::CliContext::Long);
+        app.model_tuning.insert("Copilot".into(), tuning(product_craft_ai::config::CliContext::Long));
+        let mut params = options(product_craft_ai::config::CliContext::Long);
         params.expected_cli_model = Some("a-model-that-is-no-longer-selected".into());
         app.set_model_options(params);
         let failed = take_last_job(&mut app);
@@ -3318,7 +3318,7 @@ mod backend_snapshot_tests {
         let snapshot = |read: u64, name: &str| {
             let backend = BackendConfig {
                 name: name.into(),
-                kind: craft_anything_ai::BackendKind::AgentCli,
+                kind: product_craft_ai::BackendKind::AgentCli,
                 model: "claude-code".into(),
                 base_url: None,
                 ssh_host: None,
@@ -3362,7 +3362,7 @@ mod backend_snapshot_tests {
         app.detecting = false;
         let agent = BackendConfig {
             name: "Fixture agent".into(),
-            kind: craft_anything_ai::BackendKind::AgentCli,
+            kind: product_craft_ai::BackendKind::AgentCli,
             model: "claude-code".into(),
             base_url: None,
             ssh_host: None,
@@ -3382,8 +3382,8 @@ mod backend_snapshot_tests {
     /// thread before the tool runs.
     #[test]
     fn just_look_inside_open_path_and_web_site_open_detach_build_investigation() {
-        use craft_anything_engine::project::{Project, Purpose};
-        use craft_anything_engine::workspace::{TargetRef, Workspace};
+        use product_craft_engine::project::{Project, Purpose};
+        use product_craft_engine::workspace::{TargetRef, Workspace};
 
         let dir = tempfile::tempdir().unwrap();
         let engine = demo::engine(Mode::Beginner, true);
@@ -3477,7 +3477,7 @@ mod backend_snapshot_tests {
         app.conversation = None;
         app.state.chat.clear();
         attach();
-        engine.session().add_target(craft_anything_engine::Target::from_bytes(file_b.clone(), "other.bin".into(), b"unrelated target B".to_vec()));
+        engine.session().add_target(product_craft_engine::Target::from_bytes(file_b.clone(), "other.bin".into(), b"unrelated target B".to_vec()));
         app.mark_dirty();
         app.refresh_view();
         assert!(app.view.active.is_some(), "attached build target is active before send()");
@@ -3504,7 +3504,7 @@ mod backend_snapshot_tests {
         // 3b. After detaching A and opening an unrelated target B, no-AI `send(..., true)` runs
         //     `core_target_triage` on B and shows a Proof card without error.
         app.state.chat.clear();
-        engine.session().add_target(craft_anything_engine::Target::from_bytes(file_b.clone(), "other.bin".into(), b"unrelated target B".to_vec()));
+        engine.session().add_target(product_craft_engine::Target::from_bytes(file_b.clone(), "other.bin".into(), b"unrelated target B".to_vec()));
         app.mark_dirty();
         app.refresh_view();
         let chat_before = app.chat_jobs.len();
@@ -3572,8 +3572,8 @@ mod backend_snapshot_tests {
     /// keep build project A attached and preserve previously opened workbench targets.
     #[test]
     fn workbench_open_path_keeps_build_project_and_existing_targets() {
-        use craft_anything_engine::project::{Project, Purpose};
-        use craft_anything_engine::workspace::{TargetRef, Workspace};
+        use product_craft_engine::project::{Project, Purpose};
+        use product_craft_engine::workspace::{TargetRef, Workspace};
 
         let dir = tempfile::tempdir().unwrap();
         let engine = demo::engine(Mode::Experienced, true);
@@ -3632,12 +3632,12 @@ mod backend_snapshot_tests {
     /// project even when the new session records the same number of entries as the detached one.
     #[test]
     fn refresh_view_reloads_ledger_when_detached_project_has_same_entry_count() {
-        use craft_anything_engine::evidence::{Confidence, Environment, EvidenceBuilder, Subject};
-        use craft_anything_engine::project::{Project, Purpose};
-        use craft_anything_engine::workspace::{TargetRef, Workspace};
+        use product_craft_engine::evidence::{Confidence, Environment, EvidenceBuilder, Subject};
+        use product_craft_engine::project::{Project, Purpose};
+        use product_craft_engine::workspace::{TargetRef, Workspace};
 
         let dir = tempfile::tempdir().unwrap();
-        let mut session = craft_anything_engine::Session::isolated(&dir.path().join("cfg"));
+        let mut session = product_craft_engine::Session::isolated(&dir.path().join("cfg"));
         session.settings.language = "en".into();
         let engine = Arc::new(Engine::new(session));
         let ws = Workspace::create(&dir.path().join("projects"), "ProjectA", "Build A", TargetRef::None).unwrap();
@@ -3738,14 +3738,14 @@ mod backend_snapshot_tests {
 
     /// Build a headless `CraftApp` pointed at `server` with isolated English settings.
     fn make_local_api_app(cfg_dir: &std::path::Path, mode: Mode, server: &MockApiServer) -> (Arc<Engine>, CraftApp) {
-        let mut session = craft_anything_engine::Session::isolated(cfg_dir);
+        let mut session = product_craft_engine::Session::isolated(cfg_dir);
         session.settings.mode = mode;
         session.settings.language = "en".into();
         let engine = Arc::new(Engine::new(session));
         let mut app = demo::app(engine.clone());
         let cfg = BackendConfig {
             name: "LocalBox".into(),
-            kind: craft_anything_ai::BackendKind::OpenaiCompatible,
+            kind: product_craft_ai::BackendKind::OpenaiCompatible,
             model: "m".into(),
             base_url: Some(server.base_url.clone()),
             ssh_host: None,
@@ -3774,8 +3774,8 @@ mod backend_snapshot_tests {
     /// detaches A.
     #[test]
     fn workbench_send_keeps_build_project_while_ask_send_detaches_it() {
-        use craft_anything_engine::project::{Project, Purpose};
-        use craft_anything_engine::workspace::{TargetRef, Workspace};
+        use product_craft_engine::project::{Project, Purpose};
+        use product_craft_engine::workspace::{TargetRef, Workspace};
 
         let server = MockApiServer::start();
         let dir = tempfile::tempdir().unwrap();
@@ -3810,8 +3810,8 @@ mod backend_snapshot_tests {
     /// the active conversation with the matching mode without clearing `state.chat`.
     #[test]
     fn send_switches_conversation_when_detach_mode_changes() {
-        use craft_anything_engine::project::{Project, Purpose};
-        use craft_anything_engine::workspace::{TargetRef, Workspace};
+        use product_craft_engine::project::{Project, Purpose};
+        use product_craft_engine::workspace::{TargetRef, Workspace};
 
         let server = MockApiServer::start();
         let dir = tempfile::tempdir().unwrap();

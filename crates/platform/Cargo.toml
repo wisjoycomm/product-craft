@@ -1,6 +1,6 @@
 [package]
-name = "craft-anything-platform"
-description = "Native platform services for Craft Anything: owned processes, capture, sandbox, engine store"
+name = "product-craft-platform"
+description = "Native platform services for Product Craft: owned processes, capture, sandbox, engine store"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,7 +17,7 @@ dbg_macro = "warn"
 todo = "warn"
 
 [dependencies]
-craft-anything-evidence = { workspace = true }
+product-craft-evidence = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }

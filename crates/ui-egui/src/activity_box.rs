@@ -6,9 +6,9 @@
 use crate::i18n::{tr, trf};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, icons, widgets};
-use craft_anything_ai::rebuild::RebuildRun;
-use craft_anything_ai::rebuild::activity::{ActivityLine, LineKind};
 use egui::{Color32, Id, RichText, Sense, Stroke, Ui, Vec2};
+use product_craft_ai::rebuild::RebuildRun;
+use product_craft_ai::rebuild::activity::{ActivityLine, LineKind};
 use std::path::PathBuf;
 
 /// The height of one line that doesn't wrap. Rows are exactly this tall, or the scroll area

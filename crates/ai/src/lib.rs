@@ -15,7 +15,7 @@ pub mod context;
 pub mod detect;
 mod failure;
 mod fsio;
-pub use craft_anything_engine::failure_log;
+pub use product_craft_engine::failure_log;
 pub mod http;
 pub mod key_tools;
 pub mod keys;
@@ -44,10 +44,10 @@ pub use model::Effort;
 
 use crate::agent::{ApiConversation, EngineHost, LoopConfig, ModelSlot};
 use crate::model::{ChatModel, Delta, Msg, Stop, TurnRequest, TurnResult};
-use craft_anything_engine::ai_requests::RequestType;
-use craft_anything_engine::{CancelToken, Engine, Settings};
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::sync::Mutex;
+use product_craft_engine::ai_requests::RequestType;
+use product_craft_engine::{CancelToken, Engine, Settings};
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -83,7 +83,7 @@ fn verify_remote_agent(host: &str, program: &str, cancel: &CancelToken) -> Resul
 fn verify_remote_agent_with(ssh: &Path, host: &str, program: &str, cancel: &CancelToken) -> Result<(), ToolError> {
     let ask = [program.to_string(), "--version".to_string()];
     let stop = cancel.clone();
-    let process = craft_anything_platform::process::Process::new(ssh)
+    let process = product_craft_platform::process::Process::new(ssh)
         .args(crate::ssh::ssh_args(host, &ask))
         .timeout(SSH_AGENT_CHECK_WAIT)
         .stdout_cap(64 * 1024)
@@ -98,7 +98,7 @@ fn ssh_failure(failure: crate::ssh::SshFailure) -> ToolError {
 }
 
 /// Turn the remote check's run into the error a person can act on.
-fn remote_check_outcome(host: &str, program: &str, out: Result<craft_anything_platform::Output, ToolError>) -> Result<(), ToolError> {
+fn remote_check_outcome(host: &str, program: &str, out: Result<product_craft_platform::Output, ToolError>) -> Result<(), ToolError> {
     let check = crate::ssh::check_command(host, program);
     match out {
         Ok(o) if o.code == Some(0) => Ok(()),
@@ -465,7 +465,7 @@ pub enum AgentEvent {
     },
     /// A replacement for the builder's live checklist, without starting a tool call.
     PlanUpdated {
-        steps: Vec<craft_anything_engine::feed::PlanStep>,
+        steps: Vec<product_craft_engine::feed::PlanStep>,
     },
     /// A line a program printed outside the conversation (its stderr), for logs: never part of
     /// the answer.
@@ -494,7 +494,7 @@ pub enum AgentEvent {
     /// The agent reported where its plan's usage limits stand (Claude Code sends this when they
     /// change). Each entry replaces what was known of its window.
     PlanUsage {
-        windows: Vec<craft_anything_engine::workspace::LimitWindow>,
+        windows: Vec<product_craft_engine::workspace::LimitWindow>,
     },
     /// One assistant turn finished.
     TurnDone {
@@ -536,12 +536,12 @@ pub trait Conversation: Send {
         let prompt = if self.session_id().is_some() { failure::CONTINUE_TURN } else { text };
         self.send(prompt);
     }
-    /// Craft Anything sends the failed request again after `wait`. The live data shows that while the
+    /// Product Craft sends the failed request again after `wait`. The live data shows that while the
     /// value is kept.
     fn waiting_to_retry(&mut self, _wait: Duration, _refused: bool) -> Option<requests::Shown> {
         None
     }
-    /// Craft Anything waited this long before the next [`Conversation::retry`].
+    /// Product Craft waited this long before the next [`Conversation::retry`].
     fn waited_to_retry(&mut self, _waited: Duration) {}
     /// Why the last turn failed, supplied by its protocol or process boundary. An unknown
     /// failure is never retried automatically. Cleared when the next turn starts.
@@ -633,8 +633,8 @@ impl ChatModel for Tunneled {
 }
 
 /// The tools this layer adds to the engine's (rebuild control), for
-/// [`craft_anything_engine::Engine::shared`].
-pub fn tools() -> Vec<craft_anything_engine::ToolSpec> {
+/// [`product_craft_engine::Engine::shared`].
+pub fn tools() -> Vec<product_craft_engine::ToolSpec> {
     let mut v = rebuild::tools::specs();
     v.extend(key_tools::specs());
     v.extend(model_tools::specs());
@@ -669,7 +669,7 @@ impl AiHub {
     pub(crate) fn for_a_run(&self, deep: bool) -> Self {
         let busy = || {
             let config_dir = self.settings_path.as_deref().and_then(std::path::Path::parent).map(std::path::Path::to_path_buf);
-            craft_anything_engine::Session::for_a_run_from(Settings::load_from(&self.settings_path()), config_dir, Some(deep))
+            product_craft_engine::Session::for_a_run_from(Settings::load_from(&self.settings_path()), config_dir, Some(deep))
         };
         let engine = self.engine.for_a_run(busy);
         engine.session().deep_for_run = Some(deep);
@@ -758,7 +758,7 @@ impl AiHub {
         match name {
             Some(n) if cfg.get(n).is_none() => {
                 return Err(
-                    ToolError::invalid(format!("No AI backend named {n:?}")).with_remediation("See `craft-anything-cli ai list`, or add one in Settings → AI.")
+                    ToolError::invalid(format!("No AI backend named {n:?}")).with_remediation("See `product-craft-cli ai list`, or add one in Settings → AI.")
                 );
             }
             Some(n) => {
@@ -1068,7 +1068,7 @@ impl AiHub {
     pub fn set_requests_per_minute(&self, name: &str, rate: u32) -> Result<Option<u32>, ToolError> {
         let mut config = self.config_to_change()?;
         let entry = config.backends.iter_mut().find(|entry| entry.config.name == name).ok_or_else(|| {
-            ToolError::invalid(format!("No AI backend named {name:?}")).with_remediation("See `craft-anything-cli ai list`, or add one in Settings → AI.")
+            ToolError::invalid(format!("No AI backend named {name:?}")).with_remediation("See `product-craft-cli ai list`, or add one in Settings → AI.")
         })?;
         Self::api_request_rate(entry)?;
         let requested = Some(rate).filter(|rate| *rate != 0);
@@ -1091,7 +1091,7 @@ impl AiHub {
     pub fn set_tool_list(&self, name: &str, list: ToolList) -> Result<ToolList, ToolError> {
         let mut config = self.config_to_change()?;
         let entry = config.backends.iter_mut().find(|entry| entry.config.name == name).ok_or_else(|| {
-            ToolError::invalid(format!("No AI backend named {name:?}")).with_remediation("See `craft-anything-cli ai list`, or add one in Settings → AI.")
+            ToolError::invalid(format!("No AI backend named {name:?}")).with_remediation("See `product-craft-cli ai list`, or add one in Settings → AI.")
         })?;
         Self::api_only(entry, "tool list")?;
         let requested = Some(list).filter(|l| *l != ToolList::Auto);
@@ -1137,7 +1137,7 @@ impl AiHub {
         let session = self.engine.try_session().ok_or_else(|| ToolError::invalid("The app is busy with another task. Try again in a moment."))?;
         let config = AiConfig::from_table(&session.settings.ai)?;
         let backend = config.get(name).cloned().ok_or_else(|| {
-            ToolError::invalid(format!("No AI backend named {name:?}")).with_remediation("See `craft-anything-cli ai list`, or add one in Settings → AI.")
+            ToolError::invalid(format!("No AI backend named {name:?}")).with_remediation("See `product-craft-cli ai list`, or add one in Settings → AI.")
         })?;
         Ok(ModelContext { backend, directory: session.project.as_ref().map(|p| p.root.clone()) })
     }
@@ -1201,7 +1201,7 @@ impl AiHub {
 
     /// Some built-in asset provider has a key, so builds can generate assets.
     pub fn has_asset_keys(&self) -> bool {
-        let providers = craft_anything_engines::assets::AssetProviders::built_in();
+        let providers = product_craft_engines::assets::AssetProviders::built_in();
         providers.ids().into_iter().any(|id| self.has_asset_key(&providers, id))
     }
 
@@ -1221,7 +1221,7 @@ impl AiHub {
     }
 
     /// The provider's key is stored or in its environment variable.
-    pub fn has_asset_key(&self, providers: &craft_anything_engines::assets::AssetProviders, provider: &str) -> bool {
+    pub fn has_asset_key(&self, providers: &product_craft_engines::assets::AssetProviders, provider: &str) -> bool {
         providers.get(provider).is_some_and(|p| keys::asset_key(&self.keys, p.as_ref()).is_some())
     }
 
@@ -1309,7 +1309,7 @@ impl AiHub {
     }
 
     fn no_backend(name: &str) -> ToolError {
-        ToolError::invalid(format!("No AI backend named {name:?}")).with_remediation("See `craft-anything-cli ai list`, or add one in Settings → AI.")
+        ToolError::invalid(format!("No AI backend named {name:?}")).with_remediation("See `product-craft-cli ai list`, or add one in Settings → AI.")
     }
 
     /// A backend that is named for a conversation must be on: `ai off` says nothing uses it, and
@@ -1320,7 +1320,7 @@ impl AiHub {
         let e = cfg.get(name).cloned().ok_or_else(|| Self::no_backend(name))?;
         if !e.config.enabled {
             return Err(ToolError::new(ErrorCode::BadSettings, format!("{} is turned off.", e.config.name))
-                .with_remediation("Turn it on in Settings → AI, or run `craft-anything-cli ai on` with its name, then try again."));
+                .with_remediation("Turn it on in Settings → AI, or run `product-craft-cli ai on` with its name, then try again."));
         }
         Ok(e)
     }
@@ -1430,7 +1430,7 @@ impl AiHub {
     }
 
     /// Start a conversation with the lead backend (or the named one, while it is enabled).
-    /// Keeps any explicitly opened project attached (e.g. `craft-anything-cli --project <dir> chat`).
+    /// Keeps any explicitly opened project attached (e.g. `product-craft-cli --project <dir> chat`).
     pub fn start(&self, backend: Option<&str>, beginner: bool) -> Result<Box<dyn Conversation>, ToolError> {
         self.start_with_mode(backend, beginner, false)
     }
@@ -1499,7 +1499,7 @@ impl AiHub {
         notes: Option<PathBuf>,
         spend_gate: Option<Arc<rebuild::ledger::SpendGate>>,
     ) -> Result<ApiConversation, ToolError> {
-        use craft_anything_engine::Toolset;
+        use product_craft_engine::Toolset;
         let toolsets = if deep { self.engine.registry().toolsets() } else { vec![Toolset::Core, Toolset::Build] };
         self.start_loop(entry, &toolsets, LoopConfig { beginner, transcript, deep, lean_for_local: true, notes, spend_gate, ..LoopConfig::default() })
     }
@@ -1513,14 +1513,14 @@ impl AiHub {
         transcript: Option<PathBuf>,
         spend_gate: Option<Arc<rebuild::ledger::SpendGate>>,
     ) -> Result<ApiConversation, ToolError> {
-        use craft_anything_engine::Toolset;
+        use product_craft_engine::Toolset;
         let cfg = LoopConfig { beginner, transcript, deep: true, spend_gate, ..LoopConfig::default() };
         self.start_loop(entry, &[Toolset::Core, Toolset::Build, Toolset::Formats], cfg)
     }
 
     /// Start one loop with these toolsets and `cfg`, which keeps its transcript and resumes it only
     /// in its mode; the prices and failure logs are the hub's.
-    fn start_loop(&self, entry: &BackendEntry, toolsets: &[craft_anything_engine::Toolset], cfg: LoopConfig) -> Result<ApiConversation, ToolError> {
+    fn start_loop(&self, entry: &BackendEntry, toolsets: &[product_craft_engine::Toolset], cfg: LoopConfig) -> Result<ApiConversation, ToolError> {
         let mut slot = self.build_model(entry)?;
         slot.max_turns = slot.max_turns.max(agent::BUILDER_MAX_TURNS);
         let host = Arc::new(EngineHost(self.engine.clone()));
@@ -1674,7 +1674,7 @@ impl AiHub {
             // Started as a run starts it, so an agent inside a desktop app (ZCode) runs headless.
             let probe = cli_agents::AgentAdapters::built_in().for_backend(&e.config.model, &e.options);
             let p = match e.config.ssh_host.as_deref().filter(|h| !h.trim().is_empty()) {
-                Some(h) => craft_anything_platform::Process::new("ssh").args(ssh::ssh_args(h, &[program.clone(), "--version".into()])),
+                Some(h) => product_craft_platform::Process::new("ssh").args(ssh::ssh_args(h, &[program.clone(), "--version".into()])),
                 None => probe.process(&program).args(probe.version_args()),
             };
             let out = p.timeout(Duration::from_secs(15)).run_checked()?;
@@ -1854,7 +1854,7 @@ fn reach(e: &BackendEntry, key: Option<String>) -> Result<u64, String> {
         BackendKind::Gemini => openai::OpenAi::gemini(base, need(key)?, &e.config.model).named(name).list_models_as(test, t).map(|_| ()).map_err(|x| x.message),
         BackendKind::OpenaiCompatible | BackendKind::AgentCli if e.config.ssh_host.as_deref().is_some_and(|h| !h.trim().is_empty()) => {
             let host = e.config.ssh_host.clone().unwrap_or_default();
-            craft_anything_platform::Process::new("ssh")
+            product_craft_platform::Process::new("ssh")
                 .args(ssh::ssh_args(&host, &["true".to_string()]))
                 .timeout(Duration::from_secs(10))
                 .run_checked()
@@ -1885,7 +1885,7 @@ fn reach(e: &BackendEntry, key: Option<String>) -> Result<u64, String> {
             Ok(program) => {
                 // A saved path that's gone (#721): PATH has nothing to do with it.
                 let by_path = std::path::Path::new(&program).parent().is_some_and(|p| !p.as_os_str().is_empty());
-                craft_anything_platform::which(&program)
+                product_craft_platform::which(&program)
                     .map(|_| ())
                     .ok_or_else(|| if by_path { format!("there's no program at {program}") } else { format!("{program} isn't on PATH") })
             }

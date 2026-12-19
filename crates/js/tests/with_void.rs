@@ -1,4 +1,4 @@
-use craft_anything_js::{
+use product_craft_js::{
     Limits,
     recover::{RewriteLevel, pretty_print},
 };

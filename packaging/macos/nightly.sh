@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # App-owned GUI-only Nightly for macOS, compile step only (no signing material):
 #
-#   $DIST/craft-anything-<version>-macos-$ARCH-nightly.zip   CraftAnything Nightly.app, unsigned
+#   $DIST/product-craft-<version>-macos-$ARCH-nightly.zip   ProductCraft Nightly.app, unsigned
 #
 # Usage: packaging/macos/nightly.sh --arch aarch64|x86_64
 #
-# Required env (nightly-common.sh): CRAFT_ANYTHING_BUILD_CHANNEL=nightly-v1, CRAFT_ANYTHING_VERSION,
-# CRAFT_ANYTHING_BUILD_SHA, CRAFT_ANYTHING_BUILD_DATE, absolute CARGO_TARGET_DIR and DIST; CRAFT_FONTS_DIR optional.
+# Required env (nightly-common.sh): PRODUCT_CRAFT_BUILD_CHANNEL=nightly-v1, PRODUCT_CRAFT_VERSION,
+# PRODUCT_CRAFT_BUILD_SHA, PRODUCT_CRAFT_BUILD_DATE, absolute CARGO_TARGET_DIR and DIST; CRAFT_FONTS_DIR optional.
 set -euo pipefail
 ARCH=
 while [[ $# -gt 0 ]]; do
@@ -29,21 +29,21 @@ nightly_refuse_signing_env
 nightly_init macos "$ARCH" "$ARCH-apple-darwin"
 # Keep in sync with LSMinimumSystemVersion in Info.plist.in (as package.sh).
 export MACOSX_DEPLOYMENT_TARGET=11.0
-OUTPUT="$DIST/craft-anything-$VERSION-macos-$ARCH-nightly.zip"
+OUTPUT="$DIST/product-craft-$VERSION-macos-$ARCH-nightly.zip"
 [[ ! -e "$OUTPUT" && ! -L "$OUTPUT" ]] || nightly_die 'refusing to replace an existing nightly archive'
 nightly_compile_gui
 
 APP="$NIGHTLY_WORK/stage/$MAC_NIGHTLY_APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/docs"
-cp "$NIGHTLY_GUI" "$APP/Contents/MacOS/CraftAnything"
-chmod 755 "$APP/Contents/MacOS/CraftAnything"
-cp "$ROOT/assets/app-icon/craft-anything-nightly.icns" "$APP/Contents/Resources/craft-anything-nightly.icns"
+cp "$NIGHTLY_GUI" "$APP/Contents/MacOS/ProductCraft"
+chmod 755 "$APP/Contents/MacOS/ProductCraft"
+cp "$ROOT/assets/app-icon/product-craft-nightly.icns" "$APP/Contents/Resources/product-craft-nightly.icns"
 # Launcher admits notices under Resources/docs, not beside the icon.
 nightly_copy_notices "$APP/Contents/Resources/docs"
 # The private mktemp cwd is the helper authority root: stage the template inside it.
 cp "$HERE/Info.plist.in" "$NIGHTLY_WORK/Info.plist.in"
 (cd "$NIGHTLY_WORK" && python3 "$HERE/nightly_plist.py" --template Info.plist.in \
-  --output "stage/$MAC_NIGHTLY_APP/Contents/Info.plist" --version "$VERSION" --source-commit "$CRAFT_ANYTHING_BUILD_SHA")
+  --output "stage/$MAC_NIGHTLY_APP/Contents/Info.plist" --version "$VERSION" --source-commit "$PRODUCT_CRAFT_BUILD_SHA")
 plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 mac_nightly_check_bundle "$NIGHTLY_WORK/stage" "$VERSION" "$ARCH"

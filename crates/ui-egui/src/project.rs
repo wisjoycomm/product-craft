@@ -8,15 +8,15 @@ use crate::make::{self, resolve_target};
 use crate::state::{FeedItem, MakeDraft, Modal, PlanStatus, PlanStep, Screen, UserItem};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, Done, chat, icons, prompt_box, widgets};
-use craft_anything_ai::AgentEvent;
-use craft_anything_ai::rebuild::activity::{Action, ActivityNow};
-use craft_anything_ai::rebuild::feed::{self, apply};
-use craft_anything_ai::rebuild::{self, AppKind, KindRegistry, KindWords, Note, RebuildRun, RunEvent, RunOptions, Started, Step, Stopped, TargetKind};
-use craft_anything_engine::inbox::{Answer, Inbox, Request, RequestKind};
-use craft_anything_engine::outputs::CargoEnv;
-use craft_anything_engine::tools::project_tools::{BUILD_BUDGET_TOOL, COMMAND_LIMIT_TOOL, USAGE_RESET_TOOL};
-use craft_anything_engine::workspace::{CheckResult, Status, TargetRef, Workspace, suggest_name};
 use egui::{Color32, RichText, Ui, Vec2};
+use product_craft_ai::AgentEvent;
+use product_craft_ai::rebuild::activity::{Action, ActivityNow};
+use product_craft_ai::rebuild::feed::{self, apply};
+use product_craft_ai::rebuild::{self, AppKind, KindRegistry, KindWords, Note, RebuildRun, RunEvent, RunOptions, Started, Step, Stopped, TargetKind};
+use product_craft_engine::inbox::{Answer, Inbox, Request, RequestKind};
+use product_craft_engine::outputs::CargoEnv;
+use product_craft_engine::tools::project_tools::{BUILD_BUDGET_TOOL, COMMAND_LIMIT_TOOL, USAGE_RESET_TOOL};
+use product_craft_engine::workspace::{CheckResult, Status, TargetRef, Workspace, suggest_name};
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
@@ -93,9 +93,9 @@ impl CraftApp {
     /// the steps, and a later run's checklist shows again.
     fn fold_plan(&mut self) {
         let Some(ws) = &self.workspace else { return };
-        match craft_anything_engine::feed::dismiss_plan_saved(ws) {
+        match product_craft_engine::feed::dismiss_plan_saved(ws) {
             Ok(_) => {
-                craft_anything_engine::feed::dismiss_plan(&mut self.state.feed);
+                product_craft_engine::feed::dismiss_plan(&mut self.state.feed);
             }
             Err(e) => self.toast(e.message, true),
         }
@@ -175,7 +175,7 @@ impl CraftApp {
                 generate_assets: generate,
                 builder: draft.ai.as_deref(),
             };
-            let fill = |m: &mut craft_anything_engine::workspace::Manifest| fields.fill(m);
+            let fill = |m: &mut product_craft_engine::workspace::Manifest| fields.fill(m);
             let created = match &draft.folder {
                 Some(folder) if attached => Workspace::open(folder),
                 Some(folder) => Workspace::create_at_with(folder, &name, &request, target, draft.existing, fill),
@@ -251,7 +251,7 @@ impl CraftApp {
     }
 
     /// Start a run, or queue it when as many as Settings allows are already building.
-    fn launch(&mut self, ws: Workspace, opts: RunOptions) -> Result<Started, craft_anything_engine::evidence::ToolError> {
+    fn launch(&mut self, ws: Workspace, opts: RunOptions) -> Result<Started, product_craft_engine::evidence::ToolError> {
         self.runs.set_limit(self.settings.build.parallel);
         // Cleared even when the start fails, so an error card never shows an earlier run's use,
         // but not for a second start of a project already building, which is turned down.
@@ -566,7 +566,7 @@ impl CraftApp {
         root: PathBuf,
         id: String,
         shown: String,
-        result: Result<String, craft_anything_engine::evidence::ToolError>,
+        result: Result<String, product_craft_engine::evidence::ToolError>,
         every_new_project: bool,
     ) {
         let key = (root.clone(), id.clone());
@@ -805,7 +805,7 @@ impl CraftApp {
     fn attach_checked(&mut self, files: Vec<PathBuf>) {
         let list = &mut self.state.project_attachments;
         for f in files {
-            if craft_anything_engine::workspace::is_attachment(&f) && !list.contains(&f) {
+            if product_craft_engine::workspace::is_attachment(&f) && !list.contains(&f) {
                 list.push(f);
             }
         }
@@ -826,7 +826,7 @@ impl CraftApp {
     fn add_pictures_checked(&mut self, files: Vec<PathBuf>) {
         let d = &mut self.state.make.pictures;
         for f in files {
-            if craft_anything_engine::workspace::is_picture(&f) && !d.contains(&f) {
+            if product_craft_engine::workspace::is_picture(&f) && !d.contains(&f) {
                 d.push(f);
             }
         }
@@ -834,7 +834,7 @@ impl CraftApp {
 
     /// Show the same refusal paste uses, or a video's own limit.
     fn show_picture_refused(&mut self, name: &str) {
-        if craft_anything_engine::workspace::is_video(Path::new(name)) {
+        if product_craft_engine::workspace::is_video(Path::new(name)) {
             self.toast(trf("{name} can't be attached: a message takes videos up to 100 MB.", &[("name", name)]), true);
         } else {
             self.toast(trf("{name} can't be attached: a message takes pictures up to 20 MB.", &[("name", name)]), true);
@@ -861,7 +861,7 @@ impl CraftApp {
             PictureTarget::Make => {
                 if let Some(draft) = self.start_after_pictures.as_mut() {
                     for f in &files {
-                        if craft_anything_engine::workspace::is_picture(f) && !draft.pictures.contains(f) {
+                        if product_craft_engine::workspace::is_picture(f) && !draft.pictures.contains(f) {
                             draft.pictures.push(f.clone());
                         }
                     }
@@ -928,7 +928,7 @@ impl CraftApp {
 
     /// Start a program this project built, in its own window (only ever on the person's click).
     /// Choose what the builder's questions get in this project. Shown at once; saved by the tool.
-    pub fn set_questions(&mut self, root: &Path, mode: craft_anything_engine::workspace::Questions) {
+    pub fn set_questions(&mut self, root: &Path, mode: product_craft_engine::workspace::Questions) {
         if let Some(ws) = self.workspace.as_mut().filter(|w| w.root == root) {
             ws.manifest.questions = Some(mode);
         }
@@ -953,7 +953,7 @@ impl CraftApp {
         self.thumbs.insert(path.to_path_buf(), Thumb::Loading);
         let (p, ctx) = (path.to_path_buf(), ctx.clone());
         self.jobs.spawn("Load a screenshot", false, move |_| {
-            use craft_anything_engine::tools::web_common::{crop, decode_png, resize};
+            use product_craft_engine::tools::web_common::{crop, decode_png, resize};
             let image = std::fs::read(&p).ok().and_then(|b| decode_png(&b).ok()).map(|img| {
                 let top = crop(&img, img.width, img.height.min(THUMB_TOP));
                 // Shown at most half the feed wide: twice that is sharp on a high-density screen.
@@ -982,14 +982,14 @@ impl CraftApp {
             return if let Thumb::Ready(t) = t { Some(t.clone()) } else { None };
         }
         // A video has no picture to show (nothing here decodes video): its chip shows its name.
-        if !craft_anything_engine::workspace::is_picture(path) {
+        if !product_craft_engine::workspace::is_picture(path) {
             self.previews.insert(path.to_path_buf(), Thumb::Missing);
             return None;
         }
         self.previews.insert(path.to_path_buf(), Thumb::Loading);
         let (p, ctx) = (path.to_path_buf(), ctx.clone());
         self.jobs.spawn(tr("Load a picture"), false, move |_| {
-            use craft_anything_engine::tools::web_common::{decode_picture, resize};
+            use product_craft_engine::tools::web_common::{decode_picture, resize};
             // The same size limit as attaching: a larger file wouldn't be sent anyway.
             let small = std::fs::metadata(&p).is_ok_and(|m| m.len() <= 20 * 1024 * 1024);
             let image =
@@ -1032,7 +1032,7 @@ pub enum Thumb {
 
 /// The open project's checklist, if the builder made one and the person hasn't folded it (#504).
 fn plan(feed: &[FeedItem]) -> Option<&[PlanStep]> {
-    craft_anything_engine::feed::visible_plan(feed)
+    product_craft_engine::feed::visible_plan(feed)
 }
 
 /// How tall the plan's steps get before they scroll, unless the person dragged the divider above
@@ -1170,12 +1170,12 @@ impl Facts {
         Facts {
             root: ws.root.clone(),
             site: rebuild::site_dir(&dir).is_some(),
-            program: craft_anything_engine::outputs::launch_in(&dir, godot, cargo).is_some(),
+            program: product_craft_engine::outputs::launch_in(&dir, godot, cargo).is_some(),
             references: ws.references().len(),
             // Summed from +0.0: an empty f64 `sum()` is -0.0, shown as "$-0.00".
             // A failed generation that may have been charged has a cost but no file.
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
-            open_questions: craft_anything_ai::rebuild::self_check::open_questions(ws).into_iter().map(|u| u.question).collect(),
+            open_questions: product_craft_ai::rebuild::self_check::open_questions(ws).into_iter().map(|u| u.question).collect(),
         }
     }
 }
@@ -1203,7 +1203,7 @@ impl CraftApp {
             ctx.request_repaint_after(wait);
             return;
         }
-        let godot = self.game_engines.as_ref().and_then(|i| i.best(craft_anything_engines::game::Builder::Godot)).map(|i| i.program.clone());
+        let godot = self.game_engines.as_ref().and_then(|i| i.best(product_craft_engines::game::Builder::Godot)).map(|i| i.program.clone());
         let cargo = self.cargo_env.clone();
         r.wanted = false;
         r.at = Some(std::time::Instant::now());
@@ -1222,7 +1222,7 @@ impl CraftApp {
     /// What "Raise the budget" adds: the default budget from Settings (or $5 when that is 0).
     pub(crate) fn asset_budget_step(&self) -> f64 {
         let b = self.settings.assets.budget();
-        if b > 0.0 { b } else { craft_anything_engine::workspace::ASSET_BUDGET_USD }
+        if b > 0.0 { b } else { product_craft_engine::workspace::ASSET_BUDGET_USD }
     }
 
     /// Give the open project another [`Self::asset_budget_step`] for generated assets, through
@@ -1243,7 +1243,7 @@ impl CraftApp {
     }
 
     /// After project_usage_reset: read the new record, or say why it wasn't set aside.
-    pub(crate) fn usage_reset(&mut self, result: Result<serde_json::Value, craft_anything_engine::evidence::ToolError>) {
+    pub(crate) fn usage_reset(&mut self, result: Result<serde_json::Value, product_craft_engine::evidence::ToolError>) {
         match result {
             Ok(v) => {
                 if let Some(root) = v["project"].as_str().map(PathBuf::from)
@@ -1338,8 +1338,8 @@ fn limit_choice(ui: &mut Ui, label: &str, id: &str, selected: String, choices: &
 
 /// What the command time limit doesn't reach on `builder`'s builds, if anything: its own shell
 /// commands, unless we run or limit them. The ones it runs through our tools keep it (#2973).
-pub(crate) fn command_limit_note(builder: &craft_anything_ai::BackendConfig) -> Option<String> {
-    use craft_anything_ai::cli_agents::grants;
+pub(crate) fn command_limit_note(builder: &product_craft_ai::BackendConfig) -> Option<String> {
+    use product_craft_ai::cli_agents::grants;
     if grants::shell_limit(builder).by_us() {
         return None;
     }
@@ -1347,12 +1347,12 @@ pub(crate) fn command_limit_note(builder: &craft_anything_ai::BackendConfig) -> 
     let name = [("builder", builder.name.as_str())];
     Some(if grants::has_tool_server(builder) {
         trf(
-            "Craft Anything doesn't set the time limit of {builder}'s own commands, so this limit reaches only the ones it runs through Craft Anything. A command that runs long is named in the build's feed.",
+            "Product Craft doesn't set the time limit of {builder}'s own commands, so this limit reaches only the ones it runs through Product Craft. A command that runs long is named in the build's feed.",
             &name,
         )
     } else {
         trf(
-            "Craft Anything doesn't run {builder}'s commands or set their time limit, so this limit doesn't reach them. A command that runs long is named in the build's feed.",
+            "Product Craft doesn't run {builder}'s commands or set their time limit, so this limit doesn't reach them. A command that runs long is named in the build's feed.",
             &name,
         )
     })
@@ -1404,22 +1404,22 @@ fn limits_card(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
         }
         None => {}
     }
-    // Only what Craft Anything's own builder is billed on a key counts (the check's own rule).
-    let not_counted = |b: &craft_anything_ai::BackendConfig| match craft_anything_ai::billing_of(b) {
-        craft_anything_ai::Billing::ApiKey => None,
+    // Only what Product Craft's own builder is billed on a key counts (the check's own rule).
+    let not_counted = |b: &product_craft_ai::BackendConfig| match product_craft_ai::billing_of(b) {
+        product_craft_ai::Billing::ApiKey => None,
         // Over SSH, what the agent is billed to isn't checked, so the limit doesn't hold it (R5.3).
-        craft_anything_ai::Billing::AgentSignIn if b.ssh_host.as_deref().is_some_and(|h| !h.trim().is_empty()) => Some(trf(
-            "{builder} runs on another computer over SSH, where Craft Anything doesn't check whether it uses an API key, so this limit doesn't hold its builds.",
+        product_craft_ai::Billing::AgentSignIn if b.ssh_host.as_deref().is_some_and(|h| !h.trim().is_empty()) => Some(trf(
+            "{builder} runs on another computer over SSH, where Product Craft doesn't check whether it uses an API key, so this limit doesn't hold its builds.",
             &[("builder", &b.name)],
         )),
-        craft_anything_ai::Billing::AgentSignIn => Some(trf(
+        product_craft_ai::Billing::AgentSignIn => Some(trf(
             "If {builder} uses an API key, the spending it reports counts against this limit. It is checked between the builder's turns, so one turn may go over the limit; Claude Code also stops itself at what is left. Builds on a plan don't count.",
             &[("builder", &b.name)],
         )),
-        craft_anything_ai::Billing::OwnServer => {
+        product_craft_ai::Billing::OwnServer => {
             Some(trf("{builder} runs on a server of your own, so its builds aren't billed and don't count against this limit.", &[("builder", &b.name)]))
         }
-        craft_anything_ai::Billing::Subscription => {
+        product_craft_ai::Billing::Subscription => {
             Some(trf("{builder} isn't billed to an API key, so its builds don't count against this limit.", &[("builder", &b.name)]))
         }
     };
@@ -1456,7 +1456,7 @@ fn limits_card(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     }
     if let Some(b) = builder
         .as_ref()
-        .filter(|b| matches!(craft_anything_ai::cli_agents::grants::shell_limit(b), craft_anything_ai::cli_agents::grants::ShellLimit::SetByUs(_)))
+        .filter(|b| matches!(product_craft_ai::cli_agents::grants::shell_limit(b), product_craft_ai::cli_agents::grants::ShellLimit::SetByUs(_)))
     {
         limit_note(
             ui,
@@ -1474,7 +1474,7 @@ fn limits_card(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
 /// A game project's generated-assets switch, and "7 · $2.10 of $5.00" once it's on or assets were made.
 fn asset_line(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     let t = Tokens::get(ui.ctx());
-    if craft_anything_engines::game::Builder::from_stack(&ws.manifest.stack).is_none() {
+    if product_craft_engines::game::Builder::from_stack(&ws.manifest.stack).is_none() {
         return;
     }
     widgets::caption(ui, "Generated assets");
@@ -1488,7 +1488,7 @@ fn asset_line(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     let budget = ws.manifest.asset_budget_usd;
     let amount = trf("{n} · ${spent} of ${budget}", &[("n", &n.to_string()), ("spent", &format!("{spent:.2}")), ("budget", &format!("{budget:.2}"))]);
     ui.label(RichText::new(amount).font(theme::mono(theme::CODE)).color(if spent >= budget { t.warning } else { t.text_dim }));
-    let step = craft_anything_engines::assets::usd(app.asset_budget_step());
+    let step = product_craft_engines::assets::usd(app.asset_budget_step());
     if widgets::link(ui, &trf("Raise the budget by {amount}", &[("amount", &step)])).clicked() {
         app.raise_asset_budget();
     }
@@ -1635,7 +1635,7 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     }
     ui.add_space(theme::space::LG);
     open_questions(app, ui);
-    if craft_anything_engines::game::Builder::from_stack(&m.stack).is_some() {
+    if product_craft_engines::game::Builder::from_stack(&m.stack).is_some() {
         widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
             ui.set_width(ui.available_width());
             asset_line(app, ui, ws);
@@ -2338,7 +2338,7 @@ fn continue_card(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     let (title, body) = if interrupted(app, ws) {
         (
             "This build stopped part-way",
-            "Craft Anything or the computer closed while it was working. Everything so far is kept; Continue picks up where it stopped.",
+            "Product Craft or the computer closed while it was working. Everything so far is kept; Continue picks up where it stopped.",
         )
     } else {
         ("Paused", "Everything so far is kept. Continue picks up where it stopped.")
@@ -2643,7 +2643,7 @@ fn composer(app: &mut CraftApp, ui: &mut Ui, width: f32, t: &Tokens, last_waitin
         ui.add_space(theme::space::XS);
     }
     // Ghidra's analysis goes on after Pause, so nothing is lost: this is the way to stop it (#948).
-    if let Some(root) = app.workspace.as_ref().map(|w| w.root.clone()).filter(|r| craft_anything_engine::tools::deep::analysing_for(r)) {
+    if let Some(root) = app.workspace.as_ref().map(|w| w.root.clone()).filter(|r| product_craft_engine::tools::deep::analysing_for(r)) {
         ui.horizontal_wrapped(|ui| {
             icons::show(ui, "activity", theme::icon::MD, t.accent_ink);
             ui.label(RichText::new(tr("Ghidra is analysing the original. Pausing doesn't stop it, so nothing is lost.")).color(t.text_dim).size(theme::SMALL));
@@ -2833,8 +2833,8 @@ fn questions_switch(app: &mut CraftApp, ui: &mut Ui) {
 
 const QUESTIONS_TITLE: &str = "Builder's questions:";
 
-fn questions_controls(app: &mut CraftApp, ui: &mut Ui, now: craft_anything_engine::workspace::Questions, root: &Path, t: &Tokens) {
-    use craft_anything_engine::workspace::Questions;
+fn questions_controls(app: &mut CraftApp, ui: &mut Ui, now: product_craft_engine::workspace::Questions, root: &Path, t: &Tokens) {
+    use product_craft_engine::workspace::Questions;
     {
         let sel = usize::from(now == Questions::Decide);
         if let Some(i) = widgets::segmented(ui, &["Ask me", "Decide yourself"], sel, theme::ControlSize::Small) {
@@ -2871,7 +2871,7 @@ pub enum PictureTarget {
 /// The first picture over 20 MB (or, with `videos`, video over 100 MB), by display name. Reads
 /// file sizes, so run it on a worker.
 fn oversized_name(files: &[PathBuf], videos: bool) -> Option<String> {
-    use craft_anything_engine::workspace::{attachment_too_large, picture_too_large};
+    use product_craft_engine::workspace::{attachment_too_large, picture_too_large};
     files
         .iter()
         .find(|f| if videos { attachment_too_large(f) } else { picture_too_large(f) })
@@ -2934,7 +2934,7 @@ impl CraftApp {
         {
             let root = project.clone();
             let job = self.jobs.spawn(tr("Paste pictures"), false, move |_| {
-                let files = crate::paste::read_pictures(&craft_anything_engine::workspace::pasted_dir(), &keep)?;
+                let files = crate::paste::read_pictures(&product_craft_engine::workspace::pasted_dir(), &keep)?;
                 if files.is_empty() {
                     return Err(tr("There's no picture on the clipboard to paste."));
                 }
@@ -3040,7 +3040,7 @@ impl CraftApp {
                 return self.toast(format!("{} {}", tr("Couldn't attach the pictures:"), e), true);
             }
         };
-        let message = craft_anything_engine::workspace::with_attachments(&text, &files, &ws.root);
+        let message = product_craft_engine::workspace::with_attachments(&text, &files, &ws.root);
         let shown = [text.clone(), prompt_box::attached_line(&files)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
         match self.open_run() {
             Some(run) if run.is_running() => {
@@ -3085,13 +3085,13 @@ impl CraftApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_anything_ai::AgentEvent;
+    use product_craft_ai::AgentEvent;
 
     #[test]
     fn the_command_limit_note_says_it_reaches_commands_run_through_our_tools() {
-        let agent = |id: &str| craft_anything_ai::BackendConfig {
+        let agent = |id: &str| product_craft_ai::BackendConfig {
             name: "Fixture builder".to_owned(),
-            kind: craft_anything_ai::BackendKind::AgentCli,
+            kind: product_craft_ai::BackendKind::AgentCli,
             model: id.to_owned(),
             base_url: None,
             ssh_host: None,
@@ -3100,8 +3100,8 @@ mod tests {
         assert!(command_limit_note(&agent("claude-code")).is_none(), "a builder we hold to the limit has no note");
         let with_tools = command_limit_note(&agent("codex")).expect("Codex's own shell isn't limited by us");
         let without = command_limit_note(&agent("gemini-cli")).expect("nor is Gemini CLI's");
-        assert!(with_tools.contains("through Craft Anything"), "Codex's build_command_run commands keep the limit (#2973): {with_tools}");
-        assert!(!without.contains("through Craft Anything"), "a builder without our tools has no such commands: {without}");
+        assert!(with_tools.contains("through Product Craft"), "Codex's build_command_run commands keep the limit (#2973): {with_tools}");
+        assert!(!without.contains("through Product Craft"), "a builder without our tools has no such commands: {without}");
     }
 
     fn settle_conversation(app: &mut CraftApp) {
@@ -3135,8 +3135,8 @@ mod tests {
     }
 
     fn app_with_runs(runs: &rebuild::StandIns) -> CraftApp {
-        use craft_anything_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind};
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        use product_craft_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind};
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let backend =
             BackendConfig { name: "Agent".into(), kind: BackendKind::AgentCli, model: "claude-code".into(), base_url: None, ssh_host: None, enabled: true };
         let mut cfg = AiConfig::default();
@@ -3155,7 +3155,7 @@ mod tests {
         use egui_kittest::kittest::Queryable;
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
-        let app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let mut initialized = false;
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(SIDE_W, 600.0)).build_ui_state(
             move |ui, app: &mut CraftApp| {
@@ -3197,7 +3197,7 @@ mod tests {
         use egui_kittest::kittest::{NodeT, Queryable};
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.open_workspace(ws.clone());
         app.set_command_limit(&ws.root, Some(480));
         let job = app.limit_jobs[COMMAND_LIMIT_TOOL];
@@ -3231,12 +3231,12 @@ mod tests {
     /// Stopped snapshot back over the saved Ready status.
     #[test]
     fn a_stale_projects_refresh_does_not_undo_a_build_finish() {
-        use craft_anything_engine::{CallOptions, Caller};
+        use product_craft_engine::{CallOptions, Caller};
 
         let d = tempfile::tempdir().unwrap();
         let mut ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
         ws.set_status(Status::Stopped, "Paused.").unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let params = serde_json::json!({"project": ws.root});
         app.open_workspace(ws.clone());
         let stale_active = Some(Box::new(app.workspace.clone().unwrap()));
@@ -3254,12 +3254,12 @@ mod tests {
 
     #[test]
     fn calling_a_build_done_during_loading_displays_the_saved_completion_once() {
-        use craft_anything_engine::{CallOptions, Caller};
+        use product_craft_engine::{CallOptions, Caller};
         for snapshot_after_save in [false, true] {
             let d = tempfile::tempdir().unwrap();
             let mut ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
             ws.set_status(Status::Stopped, "Paused.").unwrap();
-            let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+            let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
             let params = serde_json::json!({"project": ws.root});
             let finish =
                 |app: &CraftApp| app.engine.call("project_build_finish", params.clone(), CallOptions::new(Caller::Cli)).unwrap().to_json()["result"].clone();
@@ -3277,7 +3277,7 @@ mod tests {
                 .iter()
                 .filter(|item| {
                     matches!(item, FeedItem::Step { step: Step::Done, text }
-                if text == craft_anything_engine::tools::project_tools::CALLED_DONE)
+                if text == product_craft_engine::tools::project_tools::CALLED_DONE)
                 })
                 .count();
             assert_eq!(completions, 1, "the same saved completion is neither lost nor appended twice");
@@ -3290,7 +3290,7 @@ mod tests {
         for fail_again in [false, true] {
             let d = tempfile::tempdir().unwrap();
             let ws = Workspace::create(d.path(), "Notes", "Keep this history", TargetRef::None).unwrap();
-            let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+            let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
             app.open_workspace(ws.clone());
             if fail_again {
                 settle_conversation(&mut app);
@@ -3326,7 +3326,7 @@ mod tests {
             app.runs = rebuild::RunSet::new(1).with_starter(Box::new(move |hub, ws, opts| {
                 if ws.manifest.name == "Alpha" && first {
                     first = false;
-                    return Err(craft_anything_engine::evidence::ToolError::invalid("First start refused."));
+                    return Err(product_craft_engine::evidence::ToolError::invalid("First start refused."));
                 }
                 starter(hub, ws, opts)
             }));
@@ -3504,9 +3504,9 @@ mod tests {
         let b = Workspace::create(d.path(), "Beta", "Make Beta", TargetRef::None).unwrap();
         let inbox = Inbox::new(a.inbox_dir());
         let id = inbox.post(RequestKind::Question, "Which colour?", "", Vec::new(), true, None).unwrap();
-        let held = craft_anything_platform::fs::open_lock_file(&inbox.dir().join(format!("{id}.request.lock")), true).unwrap();
+        let held = product_craft_platform::fs::open_lock_file(&inbox.dir().join(format!("{id}.request.lock")), true).unwrap();
         held.lock().unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.workspace = Some(a.clone());
         app.state.feed = feed::for_display(&a);
         app.state.answers.insert(id.clone(), "Blue".into());
@@ -3535,7 +3535,7 @@ mod tests {
         let id = inbox.post(RequestKind::Question, "Which colour?", "", Vec::new(), true, None).unwrap();
         let path = ws.root.join(feed::FEED_FILE);
         std::fs::create_dir(&path).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.workspace = Some(ws.clone());
         app.state.feed = feed::for_display(&ws);
         app.state.answers.insert(id.clone(), "Blue".into());
@@ -3564,7 +3564,7 @@ mod tests {
         let id = inbox.post(RequestKind::Question, "Before the first build", "", vec![every.clone()], false, None).unwrap();
         let path = ws.root.join(feed::FEED_FILE);
         std::fs::create_dir(&path).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.settings.build.limits_before_first_build = true;
         app.workspace = Some(ws.clone());
         app.state.feed = feed::for_display(&ws);
@@ -3582,7 +3582,7 @@ mod tests {
     fn live_events_during_a_conversation_read_follow_its_snapshot_once() {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let runs = rebuild::StandIns::new();
         app.runs = rebuild::RunSet::new(1).with_starter(runs.starter());
         app.runs.start(&app.hub, ws.clone(), RunOptions::default()).unwrap();
@@ -3614,7 +3614,7 @@ mod tests {
     fn opening_a_live_conversation_does_not_wait_for_an_answer_save() {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let runs = rebuild::StandIns::new();
         app.runs = rebuild::RunSet::new(1).with_starter(runs.starter());
         app.runs.start(&app.hub, ws.clone(), RunOptions::default()).unwrap();
@@ -3628,7 +3628,7 @@ mod tests {
             let (observed, release) = std::sync::mpsc::channel();
             let lock_path = ws.root.join(feed::FEED_LOCK);
             let holder = scope.spawn(move || {
-                let held = craft_anything_platform::fs::open_lock_file(&lock_path, true).unwrap();
+                let held = product_craft_platform::fs::open_lock_file(&lock_path, true).unwrap();
                 held.lock().unwrap();
                 locked.send(()).unwrap();
                 // A blocking UI must not deadlock the test: release after the watchdog and
@@ -3667,7 +3667,7 @@ mod tests {
         for finish in [false, true] {
             let d = tempfile::tempdir().unwrap();
             let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
-            let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+            let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
             let runs = rebuild::StandIns::new();
             app.runs = rebuild::RunSet::new(1).with_starter(runs.starter());
             app.runs.start(&app.hub, ws.clone(), RunOptions::default()).unwrap();
@@ -3710,7 +3710,7 @@ mod tests {
     /// The Try again line is read back from usage.json when this app didn't see the run (a restart).
     #[test]
     fn a_restart_shows_the_saved_last_runs_usage() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
@@ -3718,7 +3718,7 @@ mod tests {
         run.add_turn(9_000, 3_000, false, Some(0.25), false);
         ProjectUsage::update(&ws.root, |u| u.last_run = Some(run)).unwrap();
 
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.usage.insert(ws.root.clone(), crate::usage::ProjectClock::load(&ws.root));
         assert!(!app.last_run.contains_key(&ws.root), "this app did not see the run");
         assert_eq!(last_run_words(&app, &ws.root).as_deref(), Some("This run used 12k tokens, about $0.25."));
@@ -3730,7 +3730,7 @@ mod tests {
     /// even after reopening the same project and reading the saved record again.
     #[test]
     fn a_refused_start_keeps_the_previous_usage_off_its_card() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
@@ -3738,9 +3738,9 @@ mod tests {
         run.add_turn(9_000, 3_000, false, Some(0.25), false);
         ProjectUsage::update(&ws.root, |u| u.last_run = Some(run.clone())).unwrap();
 
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.workspace = Some(ws.clone());
-        app.runs = rebuild::RunSet::new(1).with_starter(Box::new(|_, _, _| Err(craft_anything_engine::evidence::ToolError::invalid("No coding agent."))));
+        app.runs = rebuild::RunSet::new(1).with_starter(Box::new(|_, _, _| Err(product_craft_engine::evidence::ToolError::invalid("No coding agent."))));
         app.start_run_with(ws.clone(), RunOptions::default());
         assert!(app.start_refused.contains(&ws.root), "the local refusal is remembered");
 
@@ -3762,7 +3762,7 @@ mod tests {
     /// app owns would keep it.
     #[test]
     fn reopening_a_project_refreshes_its_saved_usage() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
@@ -3774,7 +3774,7 @@ mod tests {
         })
         .unwrap();
 
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.usage.insert(ws.root.clone(), crate::usage::ProjectClock::load(&ws.root));
         assert_eq!(app.usage[&ws.root].saved.work_ms, 1_000);
 
@@ -3798,14 +3798,14 @@ mod tests {
     /// A newer saved attempt replaces a live tally left from an earlier attempt.
     #[test]
     fn reopening_replaces_a_live_tally_with_a_newer_saved_attempt() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
         let mut old = RunUsage { attempt: 1, ..RunUsage::default() };
         old.add_turn(5, 5, false, Some(0.5), false);
         let old_attempt = ProjectUsage::update(&ws.root, |u| u.last_run = Some(old)).unwrap().expect("the old attempt");
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let mut live = crate::usage::RunTally::default();
         live.add_turn_at(5, 5, false, Some(0.5), false, Some(old_attempt));
         app.last_run.insert(ws.root.clone(), live);
@@ -3823,7 +3823,7 @@ mod tests {
     /// A delayed TurnDone from an older attempt cannot supersede newer saved usage.
     #[test]
     fn reopening_rejects_a_delayed_turn_done_from_an_older_attempt() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
@@ -3831,7 +3831,7 @@ mod tests {
         old.add_turn(5, 5, false, Some(0.5), false);
         let old_attempt = ProjectUsage::update(&ws.root, |u| u.last_run = Some(old)).unwrap().expect("the old attempt");
 
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.workspace = Some(ws.clone());
         app.conversation_jobs.bookkeeping.push((ws.root.clone(), RunEvent::TurnUsage { attempt: Some(old_attempt) }));
         app.conversation_jobs.bookkeeping.push((
@@ -3861,7 +3861,7 @@ mod tests {
     /// tally keeps no attempt, so reopening keeps the saved tally instead of an unclaimed live one.
     #[test]
     fn a_periodic_usage_save_does_not_identify_a_turn() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
@@ -3869,7 +3869,7 @@ mod tests {
         saved.add_turn(9_000, 3_000, false, Some(0.25), false);
         ProjectUsage::update(&ws.root, |u| u.last_run = Some(saved)).unwrap();
 
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.workspace = Some(ws.clone());
         app.conversation_jobs.bookkeeping.push((ws.root.clone(), RunEvent::UsageSaved { attempt: Some(3) }));
         app.conversation_jobs.bookkeeping.push((
@@ -3896,7 +3896,7 @@ mod tests {
     /// that turn keeps no attempt, so the saved tally wins on reopen.
     #[test]
     fn a_turn_without_its_own_usage_save_does_not_reuse_an_earlier_one() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
@@ -3904,7 +3904,7 @@ mod tests {
         saved.add_turn(9_000, 3_000, false, Some(0.25), false);
         ProjectUsage::update(&ws.root, |u| u.last_run = Some(saved)).unwrap();
 
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.workspace = Some(ws.clone());
         // The first turn's own save identifies it. Only the later turn's save is lost, so no event
         // identifies it; taking the first turn's attempt would wrongly keep the live tally.
@@ -3948,14 +3948,14 @@ mod tests {
     /// tally's content, decides whether a live tally belongs to the saved run.
     #[test]
     fn reopening_distinguishes_two_attempts_with_the_same_figures() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
         let mut old = RunUsage { attempt: 1, ..RunUsage::default() };
         old.add_turn(5, 5, false, Some(0.5), false);
         ProjectUsage::update(&ws.root, |u| u.last_run = Some(old)).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let mut live = crate::usage::RunTally::default();
         live.add_turn_at(5, 5, false, Some(0.5), false, Some(1));
         app.last_run.insert(ws.root.clone(), live);
@@ -3971,7 +3971,7 @@ mod tests {
     /// A saved record from the same attempt with later turns replaces a stale live tally.
     #[test]
     fn reopening_uses_the_saved_figures_when_the_same_attempt_has_more_turns() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
@@ -3980,7 +3980,7 @@ mod tests {
         saved.add_turn(1, 1, false, Some(0.01), false);
         ProjectUsage::update(&ws.root, |u| u.last_run = Some(saved)).unwrap();
 
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let mut live = crate::usage::RunTally::default();
         live.add_turn_at(5, 5, false, Some(0.5), false, Some(1));
         app.last_run.insert(ws.root.clone(), live);
@@ -3992,7 +3992,7 @@ mod tests {
     /// Reopening while this app owns the run keeps the live clock and tally, not the saved read.
     #[test]
     fn reopening_a_project_keeps_a_live_runs_usage() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
@@ -4024,7 +4024,7 @@ mod tests {
     /// so the session sees the turn once and the newer live tally is kept.
     #[test]
     fn reopening_processes_pending_completion_before_keeping_the_live_tally() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "Make notes", TargetRef::None).unwrap();
@@ -4032,7 +4032,7 @@ mod tests {
         saved.add_turn(9_000, 3_000, false, Some(0.25), false);
         let saved_attempt = ProjectUsage::update(&ws.root, |u| u.last_run = Some(saved)).unwrap().expect("the saved attempt");
 
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.workspace = Some(ws.clone());
         let mut live = RunUsage::default();
         live.add_turn(5, 5, false, Some(0.5), false);
@@ -4065,7 +4065,7 @@ mod tests {
         let stale = ws.clone();
         Workspace::open(&ws.root).unwrap().set_person(|m| m.note = "fresh".into()).unwrap();
 
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.workspace = Some(stale.clone());
         app.conversation_jobs.bookkeeping.push((ws.root.clone(), RunEvent::Finished { ok: true, message: "done".into(), paused: false }));
         app.open_workspace(stale);
@@ -4077,7 +4077,7 @@ mod tests {
     /// invalidated, even when a queued run starts during that poll.
     #[test]
     fn reopening_drains_bookkeeping_queued_after_the_early_poll() {
-        use craft_anything_engine::workspace::{ProjectUsage, RunUsage};
+        use product_craft_engine::workspace::{ProjectUsage, RunUsage};
 
         let d = tempfile::tempdir().unwrap();
         let a = Workspace::create(d.path(), "Alpha", "Make Alpha", TargetRef::None).unwrap();
@@ -4127,12 +4127,12 @@ mod tests {
 
     #[test]
     fn a_queued_start_failure_is_not_replaced_by_a_previous_runs_snapshot() {
-        use craft_anything_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind};
+        use product_craft_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind};
         for via_answer in [false, true] {
             let d = tempfile::tempdir().unwrap();
             let a = Workspace::create(d.path(), "Alpha", "Make Alpha", TargetRef::None).unwrap();
             let b = Workspace::create(d.path(), "Beta", "Make Beta", TargetRef::None).unwrap();
-            let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+            let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
             let backend =
                 BackendConfig { name: "Agent".into(), kind: BackendKind::AgentCli, model: "claude-code".into(), base_url: None, ssh_host: None, enabled: true };
             let mut cfg = AiConfig::default();
@@ -4145,7 +4145,7 @@ mod tests {
             app.runs = rebuild::RunSet::new(1).with_starter(Box::new(move |hub, ws, opts| {
                 if ws.manifest.name == "Alpha" {
                     if started_a {
-                        return Err(craft_anything_engine::evidence::ToolError::invalid("Queued start refused."));
+                        return Err(product_craft_engine::evidence::ToolError::invalid("Queued start refused."));
                     }
                     started_a = true;
                 }
@@ -4185,7 +4185,7 @@ mod tests {
     fn a_long_conversation_draws_what_is_in_view() {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Game", "Make a game", TargetRef::None).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Experienced, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Experienced, true));
         app.workspace = Some(ws);
         app.state.screen = Screen::Project;
         app.state.feed.push(FeedItem::Plan(Vec::new()));
@@ -4238,13 +4238,13 @@ mod tests {
 
     #[test]
     fn automatically_forwarded_notes_keep_their_saved_identities() {
-        use craft_anything_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind};
-        use craft_anything_platform::sync::Mutex;
+        use product_craft_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind};
+        use product_craft_platform::sync::Mutex;
         use std::sync::Arc;
         for opened in [true, false] {
             let d = tempfile::tempdir().unwrap();
             let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
-            let engine = Arc::new(craft_anything_engine::Engine::new(craft_anything_engine::testing::session()));
+            let engine = Arc::new(product_craft_engine::Engine::new(product_craft_engine::testing::session()));
             let mut app = crate::demo::app(engine);
             let backend =
                 BackendConfig { name: "Agent".into(), kind: BackendKind::AgentCli, model: "claude-code".into(), base_url: None, ssh_host: None, enabled: true };
@@ -4285,14 +4285,14 @@ mod tests {
     #[test]
     fn a_reset_keeps_a_running_builds_clock() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::write(d.path().join(craft_anything_engine::workspace::USAGE_FILE), b"{ not json").unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        std::fs::write(d.path().join(product_craft_engine::workspace::USAGE_FILE), b"{ not json").unwrap();
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let mut clock = crate::usage::ProjectClock::load(d.path());
         clock.saved_again(d.path(), true);
         app.usage.insert(d.path().to_path_buf(), clock);
         std::thread::sleep(std::time::Duration::from_millis(30));
         let before = app.usage[d.path()].elapsed();
-        craft_anything_engine::workspace::ProjectUsage::reset(d.path()).unwrap();
+        product_craft_engine::workspace::ProjectUsage::reset(d.path()).unwrap();
         app.usage_reset(Ok(serde_json::json!({"project": d.path()})));
         let clock = &app.usage[d.path()];
         assert!(clock.working() && !clock.unreadable, "the new record is read");
@@ -4301,7 +4301,7 @@ mod tests {
 
     #[test]
     fn the_app_starts_with_the_persons_settings_while_the_engine_is_busy() {
-        let engine = crate::demo::engine(craft_anything_engine::Mode::Beginner, true);
+        let engine = crate::demo::engine(product_craft_engine::Mode::Beginner, true);
         engine.session().settings.deep_mode = true;
         let (held, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
         let busy = {
@@ -4326,7 +4326,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
         let root = ws.root.clone();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.open_workspace(ws);
         app.state.screen = Screen::Project;
         let shot = d.path().join("shot.png");
@@ -4361,7 +4361,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
         let root = ws.root.clone();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.open_workspace(ws);
         app.state.screen = Screen::Project;
         let wait = |app: &mut CraftApp, done: &dyn Fn(&CraftApp) -> bool| {
@@ -4400,7 +4400,7 @@ mod tests {
     #[test]
     fn a_make_picture_checked_after_opening_a_project_stays_in_the_draft() {
         let pic = PathBuf::from("shot.png");
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.state.screen = Screen::Project;
         app.pictures_checked(vec![pic.clone()], None, PictureTarget::Make);
         assert_eq!(app.state.make.pictures, vec![pic]);
@@ -4413,7 +4413,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let big = d.path().join("big.png");
         std::fs::File::create(&big).unwrap().set_len(20 * 1024 * 1024 + 1).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.restore_attachments(vec![big.clone()]);
         assert_eq!(app.state.project_attachments, vec![big]);
     }
@@ -4424,7 +4424,7 @@ mod tests {
     fn sending_while_pictures_are_checked_waits_for_them() {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.open_workspace(ws);
         app.state.screen = Screen::Project;
         let shot = d.path().join("shot.png");
@@ -4455,7 +4455,7 @@ mod tests {
         let a = Workspace::create(&d.path().join("a"), "Alpha", "A notes app", TargetRef::None).unwrap();
         let b = Workspace::create(&d.path().join("b"), "Beta", "A notes app", TargetRef::None).unwrap();
         let ra = a.root.clone();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.open_workspace(a.clone());
         app.state.screen = Screen::Project;
         app.pending_attach_checks.insert(ra.clone(), 1);
@@ -4494,7 +4494,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
         let root = ws.root.clone();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.open_workspace(ws);
         app.state.screen = Screen::Project;
         app.pending_attach_checks.insert(root.clone(), 1);
@@ -4510,10 +4510,10 @@ mod tests {
     /// Make Start waits for the Make size checks instead of starting without the pictures.
     #[test]
     fn make_start_waits_for_picture_checks() {
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
-        app.backends.push(craft_anything_ai::BackendConfig {
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
+        app.backends.push(product_craft_ai::BackendConfig {
             name: "Claude Code".into(),
-            kind: craft_anything_ai::BackendKind::AgentCli,
+            kind: product_craft_ai::BackendKind::AgentCli,
             model: "claude-code".into(),
             base_url: None,
             ssh_host: None,
@@ -4533,11 +4533,11 @@ mod tests {
     #[test]
     fn make_start_fires_the_draft_it_deferred() {
         let d = tempfile::tempdir().unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.settings.projects_dir = Some(d.path().join("projects"));
-        app.backends.push(craft_anything_ai::BackendConfig {
+        app.backends.push(product_craft_ai::BackendConfig {
             name: "Claude Code".into(),
-            kind: craft_anything_ai::BackendKind::AgentCli,
+            kind: product_craft_ai::BackendKind::AgentCli,
             model: "claude-code".into(),
             base_url: None,
             ssh_host: None,
@@ -4559,11 +4559,11 @@ mod tests {
     #[test]
     fn changing_the_make_draft_cancels_the_deferred_start() {
         let d = tempfile::tempdir().unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.settings.projects_dir = Some(d.path().join("projects"));
-        app.backends.push(craft_anything_ai::BackendConfig {
+        app.backends.push(product_craft_ai::BackendConfig {
             name: "Claude Code".into(),
-            kind: craft_anything_ai::BackendKind::AgentCli,
+            kind: product_craft_ai::BackendKind::AgentCli,
             model: "claude-code".into(),
             base_url: None,
             ssh_host: None,
@@ -4587,7 +4587,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
         let root = ws.root.clone();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.open_workspace(ws);
         app.state.screen = Screen::Project;
         let big = d.path().join("big.png");
@@ -4622,7 +4622,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
         let root = ws.root.clone();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.open_workspace(ws);
         let shot = vec![PathBuf::from("pasted-1.png")];
         app.state.screen = Screen::Home;
@@ -4636,7 +4636,7 @@ mod tests {
 
     #[test]
     fn a_fix_that_names_a_command_offers_it() {
-        let hint = craft_anything_ai::cli_agents::sign_in_hint("Not logged in").unwrap();
+        let hint = product_craft_ai::cli_agents::sign_in_hint("Not logged in").unwrap();
         assert_eq!(command_in(&hint), Some("claude auth login"));
         assert_eq!(command_in("Run `codex login` in a terminal."), Some("codex login"));
         for none in ["Try again later.", "Files go in `app/`.", "An `unclosed quote"] {
@@ -4693,7 +4693,7 @@ mod tests {
     fn created_project_appears_in_projects_list_immediately() {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         assert!(app.projects.is_empty());
         app.created(ws.clone(), "A notes app".into(), "test-backend".into(), None, false, Vec::new());
         assert!(!app.projects.is_empty(), "project is added to app.projects immediately");
@@ -4705,7 +4705,7 @@ mod tests {
     fn opening_project_adds_to_projects_list() {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Timer", "A timer app", TargetRef::None).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         assert!(app.projects.is_empty());
         app.open_workspace(ws.clone());
         assert!(!app.projects.is_empty(), "open project is listed in app.projects");
@@ -4716,7 +4716,7 @@ mod tests {
     /// follow-up instead of being dropped.
     #[test]
     fn an_attached_project_starts_with_the_typed_request() {
-        use craft_anything_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind};
+        use product_craft_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind};
         let d = tempfile::tempdir().unwrap();
         let mut ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
         ws.set_person(|m| {
@@ -4727,11 +4727,11 @@ mod tests {
         .unwrap();
         ws.manifest.stack = "Godot".into();
         ws.save().unwrap();
-        let mut original = craft_anything_ai::rebuild::feed::load_for_write(&ws);
+        let mut original = product_craft_ai::rebuild::feed::load_for_write(&ws);
         original.clear();
         original.push(FeedItem::User(UserItem::Text("earlier message".into())));
-        craft_anything_ai::rebuild::feed::save(&ws.root, &mut original).unwrap();
-        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        product_craft_ai::rebuild::feed::save(&ws.root, &mut original).unwrap();
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         let local = BackendConfig {
             name: "Local".into(),
             kind: BackendKind::OpenaiCompatible,
@@ -4749,7 +4749,7 @@ mod tests {
         app.created(ws.clone(), "add a jump".into(), "Off".into(), None, true, feed::for_display(&ws));
         assert!(app.state.feed.iter().any(|i| matches!(i, FeedItem::User(u) if u.text() == "earlier message")), "the saved feed is kept: {:?}", app.state.feed);
         assert!(app.state.feed.iter().any(|i| matches!(i, FeedItem::User(u) if u.text() == "add a jump")), "the new request is appended: {:?}", app.state.feed);
-        let saved_feed = craft_anything_ai::rebuild::feed::load(&ws);
+        let saved_feed = product_craft_ai::rebuild::feed::load(&ws);
         assert!(
             saved_feed.iter().any(|i| matches!(i, FeedItem::User(u) if u.text() == "add a jump")),
             "the run recorded the request in the feed: {saved_feed:?}"

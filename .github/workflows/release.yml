@@ -4,7 +4,7 @@ on:
   push:
     branches: [release]
   # Publishing the draft (in the UI) pushes its staged Flatpak OCI images: nothing reaches
-  # ghcr.io/storytold/craft-anything, and stable-<arch> does not move, while the release is a draft.
+  # ghcr.io/storytold/product-craft, and stable-<arch> does not move, while the release is a draft.
   # published fires for every publication of a draft, prereleases included; released also fires
   # when a prerelease is promoted. For a stable draft both fire: the concurrency group below runs
   # the second after the first, and it re-pushes the same digests.
@@ -38,8 +38,8 @@ jobs:
       macos-architectures: '["aarch64","x86_64","universal"]'
       # Build and sign the Flatpak OCI layout, but push it only from the flatpak-oci job below.
       stage-flatpak-oci: true
-      app-name: craft-anything
-      app-title: "Craft Anything"
+      app-name: product-craft
+      app-title: "Product Craft"
       macos-runner: macos-15
       craft-fonts-ref: b076417b5880bd4154bd22f00695b1d28c6bea83
       version: ${{ inputs.version }}

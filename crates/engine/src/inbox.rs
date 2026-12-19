@@ -9,7 +9,7 @@
 //! join.
 
 use crate::project::write_atomic;
-use craft_anything_evidence::{ErrorCode, ToolError};
+use product_craft_evidence::{ErrorCode, ToolError};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,7 +38,7 @@ pub fn ensure_dir(root: &Path) -> Result<PathBuf, ToolError> {
     let metadata = std::fs::symlink_metadata(&inbox).map_err(|error| ToolError::io(inbox.display(), error))?;
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err(ToolError::invalid("This project's inbox isn't a regular directory.")
-            .with_remediation("Move it out of the way and try again; Craft Anything won't write through a link."));
+            .with_remediation("Move it out of the way and try again; Product Craft won't write through a link."));
     }
     Ok(inbox)
 }
@@ -164,7 +164,7 @@ fn withdraw_request(path: &Path, request: &std::fs::File) -> Result<(), ToolErro
 }
 
 fn read_answer(path: &Path) -> Result<Option<Answer>, ToolError> {
-    read_answer_using(path, |path| craft_anything_platform::fs::read_file_capped(path, MAX_ANSWER_BYTES))
+    read_answer_using(path, |path| product_craft_platform::fs::read_file_capped(path, MAX_ANSWER_BYTES))
 }
 
 fn read_answer_using(path: &Path, read: impl FnOnce(&Path) -> Result<Vec<u8>, ToolError>) -> Result<Option<Answer>, ToolError> {
@@ -261,11 +261,11 @@ impl Inbox {
     fn open_request_lock(&self, id: &str) -> Result<std::fs::File, ToolError> {
         // Older pending requests have no sidecar yet. The caller has opened their existing
         // data file and must recheck it after locking; request IDs are never reused.
-        craft_anything_platform::fs::open_lock_file(&self.request_lock_path(id)?, true)
+        product_craft_platform::fs::open_lock_file(&self.request_lock_path(id)?, true)
     }
 
     fn open_request_files(&self, id: &str, path: &Path) -> Result<(std::fs::File, std::fs::File), ToolError> {
-        let request = craft_anything_platform::fs::open_lock_file(path, false)?;
+        let request = product_craft_platform::fs::open_lock_file(path, false)?;
         let coordination = self.open_request_lock(id)?;
         Ok((request, coordination))
     }
@@ -342,7 +342,7 @@ impl Inbox {
             return Err(ToolError::new(ErrorCode::OverLimit, "This question is too large to keep in the inbox.")
                 .with_remediation("Shorten its question, context or choices before asking again."));
         }
-        craft_anything_platform::fs::write_atomic_private(&self.path(&id, "request")?, &bytes)?;
+        product_craft_platform::fs::write_atomic_private(&self.path(&id, "request")?, &bytes)?;
         Ok(id)
     }
 
@@ -353,7 +353,7 @@ impl Inbox {
         if self.request_withdrawn(id)? {
             return Ok(None);
         }
-        let bytes = match craft_anything_platform::fs::read_file_capped(&path, MAX_REQUEST_BYTES) {
+        let bytes = match product_craft_platform::fs::read_file_capped(&path, MAX_REQUEST_BYTES) {
             Ok(bytes) => bytes,
             // Ended between the two looks.
             Err(error) if error.code == ErrorCode::NotFound && matches!(self.request_withdrawn(id), Ok(true)) => return Ok(None),
@@ -374,7 +374,7 @@ impl Inbox {
             .flatten()
             .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".request.json")).map(str::to_string))
             .filter(|id| valid_id(id) && !matches!(self.published(id), Ok(Some(_))))
-            .filter_map(|id| craft_anything_platform::fs::read_file_capped(&self.dir.join(format!("{id}.request.json")), MAX_REQUEST_BYTES).ok())
+            .filter_map(|id| product_craft_platform::fs::read_file_capped(&self.dir.join(format!("{id}.request.json")), MAX_REQUEST_BYTES).ok())
             .filter_map(|b| serde_json::from_slice::<Request>(&b).ok())
             .collect();
         out.sort_by_key(|r| r.created_ms);
@@ -539,7 +539,7 @@ impl Inbox {
             return Err(no_longer_waiting());
         }
         let metadata = request_file.metadata().map_err(|error| ToolError::io(request_path.display(), error))?;
-        let request_bytes = craft_anything_platform::fs::read_open_file_capped(&mut request_file, &request_path, &metadata, MAX_REQUEST_BYTES)?;
+        let request_bytes = product_craft_platform::fs::read_open_file_capped(&mut request_file, &request_path, &metadata, MAX_REQUEST_BYTES)?;
         let request: Request =
             serde_json::from_slice(&request_bytes).map_err(|_| ToolError::new(ErrorCode::GarbledOutput, "This question could not be read."))?;
         if request.id != id {
@@ -555,7 +555,7 @@ impl Inbox {
         if !request_entry_exists(&request_path)? {
             return Err(no_longer_waiting());
         }
-        craft_anything_platform::fs::write_atomic_private(&answer_path, answer_bytes)?;
+        product_craft_platform::fs::write_atomic_private(&answer_path, answer_bytes)?;
         delivery::sync_directory(&self.dir)
     }
 
@@ -638,7 +638,7 @@ impl Inbox {
         let mut read_error_since = None;
         let mut finalization_error_since = None;
         loop {
-            let request = match craft_anything_platform::fs::open_lock_file(&req, false) {
+            let request = match product_craft_platform::fs::open_lock_file(&req, false) {
                 Ok(request) => request,
                 Err(error) if error.code == ErrorCode::NotFound && !request_entry_exists(&req)? => return Ok(None),
                 Err(error) => return Err(error),
@@ -661,7 +661,7 @@ impl Inbox {
                                 return Ok(None);
                             }
                             if !retry_wait_read(&error, &mut read_error_since) || cancelled() || start.elapsed() >= timeout {
-                                let request = craft_anything_platform::fs::open_lock_file(&req, false).map_err(|withdrawal| {
+                                let request = product_craft_platform::fs::open_lock_file(&req, false).map_err(|withdrawal| {
                                     ToolError::new(error.code, error.message.clone()).with_remediation(format!(
                                         "The question could not be withdrawn: {} Restore access to the inbox before answering it.",
                                         withdrawal.for_people()

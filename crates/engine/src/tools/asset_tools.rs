@@ -10,10 +10,10 @@ use crate::inbox::Inbox;
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
 use crate::tools::interaction_tools::{Verdict, ask_approval, inbox, inside, really_inside, resolve, workspace_of};
 use crate::workspace::{AssetRecord, OWN_NAMES, Workspace, real_path};
-use craft_anything_engines::assets::{
+use product_craft_engines::assets::{
     AssetProvider, AssetProviders, AssetRequest, BILLED, Catalogue, Generated, ImageModel, Shape, about_usd, comfyui, fal, usd,
 };
-use craft_anything_evidence::{ErrorCode, ToolError};
+use product_craft_evidence::{ErrorCode, ToolError};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -131,7 +131,7 @@ struct Job {
 
 fn job(ctx: &Ctx<'_>) -> Result<Job, ToolError> {
     // First: outside a project no keys are loaded, so "no key" would be wrong for a saved one (#923).
-    let not_project = || ToolError::new(ErrorCode::FeatureMissing, "Assets can only be generated inside a Craft Anything project.");
+    let not_project = || ToolError::new(ErrorCode::FeatureMissing, "Assets can only be generated inside a Product Craft project.");
     let inbox = inbox(ctx).ok_or_else(not_project)?;
     let ws = workspace_of(&inbox).ok_or_else(not_project)?;
     let keys = ctx.session.ext.get::<AssetKeys>().unwrap_or_default();
@@ -215,7 +215,7 @@ fn save_path(ws: &Workspace, save_as: &str, ext: &str) -> Result<(PathBuf, Strin
         return Err(ToolError::invalid("save_as leads outside app/ through a link; save it somewhere else inside app/"));
     }
     if is_record(ws, &path) {
-        return Err(ToolError::invalid("save_as must not be one of Craft Anything's own records; save it in a folder of the app such as Assets/"));
+        return Err(ToolError::invalid("save_as must not be one of Product Craft's own records; save it in a folder of the app such as Assets/"));
     }
     if path.is_dir() {
         return Err(ToolError::invalid(format!("save_as names a folder; give a file path inside it ending in .{ext}")));
@@ -227,7 +227,7 @@ fn save_path(ws: &Workspace, save_as: &str, ext: &str) -> Result<(PathBuf, Strin
     Ok((path, shown))
 }
 
-/// One of Craft Anything's own records (which sit beside the person's files when the app is the
+/// One of Product Craft's own records (which sit beside the person's files when the app is the
 /// project folder): as [`Workspace::is_own_record`] finds them, or named in another letter case,
 /// as written or where links really take it, since macOS and Windows ignore case.
 fn is_record(ws: &Workspace, path: &Path) -> bool {
@@ -498,7 +498,7 @@ mod tests {
         for plain in ["Assets/new/deeper/sky~a.png", "Assets/v1.2/sky.png"] {
             assert!(save_path(&w, plain, "png").is_ok(), "{plain}");
         }
-        // The app is the project folder: Craft Anything's records sit beside it.
+        // The app is the project folder: Product Craft's records sit beside it.
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("index.html"), "<p>hi</p>").unwrap();
         let w = Workspace::create_at(d.path(), "Site", "x", TargetRef::None, Some(crate::workspace::ExistingFiles::Edit)).unwrap();
@@ -536,9 +536,9 @@ mod tests {
 
     /// Stands in for fal.ai: records each request's endpoint and answers with a few bytes.
     #[derive(Default)]
-    struct StandIn(craft_anything_platform::sync::Mutex<Vec<String>>);
+    struct StandIn(product_craft_platform::sync::Mutex<Vec<String>>);
 
-    impl craft_anything_engines::assets::AssetProvider for StandIn {
+    impl product_craft_engines::assets::AssetProvider for StandIn {
         fn id(&self) -> &'static str {
             "fal"
         }
@@ -589,7 +589,7 @@ mod tests {
         picture: bool,
     }
 
-    impl craft_anything_engines::assets::AssetProvider for RateLimited {
+    impl product_craft_engines::assets::AssetProvider for RateLimited {
         fn id(&self) -> &'static str {
             "fal"
         }
@@ -642,7 +642,7 @@ mod tests {
     /// the file was made and couldn't be fetched (`yes`).
     struct Billed(&'static str);
 
-    impl craft_anything_engines::assets::AssetProvider for Billed {
+    impl product_craft_engines::assets::AssetProvider for Billed {
         fn id(&self) -> &'static str {
             "fal"
         }
@@ -780,7 +780,7 @@ mod tests {
     /// A provider that serves nothing in the catalogue.
     struct Named(&'static str);
 
-    impl craft_anything_engines::assets::AssetProvider for Named {
+    impl product_craft_engines::assets::AssetProvider for Named {
         fn id(&self) -> &'static str {
             self.0
         }
@@ -799,7 +799,7 @@ mod tests {
         let err =
             e.call("assets_image_generate", json!({"prompt": "a crate", "save_as": "crate.png"}), crate::CallOptions::new(crate::Caller::Cli)).err().unwrap();
         assert_eq!(err.code, ErrorCode::FeatureMissing);
-        assert!(err.message.contains("inside a Craft Anything project"), "{}", err.message);
+        assert!(err.message.contains("inside a Product Craft project"), "{}", err.message);
     }
 
     #[test]
@@ -927,7 +927,7 @@ mod tests {
     /// the server's address means nothing to fal.ai.
     struct Model3dFromData;
 
-    impl craft_anything_engines::assets::AssetProvider for Model3dFromData {
+    impl product_craft_engines::assets::AssetProvider for Model3dFromData {
         fn id(&self) -> &'static str {
             "fal"
         }

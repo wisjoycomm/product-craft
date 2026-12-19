@@ -6,9 +6,9 @@ use crate::i18n::{tr, trf};
 use crate::slash::{self, Command, Typed};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, widgets};
-use craft_anything_engine::evidence::ToolError;
-use craft_anything_engine::workspace::{ACTION_KINDS, ActionKind, Approval};
 use egui::{RichText, Ui};
+use product_craft_engine::evidence::ToolError;
+use product_craft_engine::workspace::{ACTION_KINDS, ActionKind, Approval};
 use serde_json::{Value, json};
 use std::path::Path;
 

@@ -1,14 +1,14 @@
 //! Stopping Ghidra's analysis from a project (#948). In a test program of its own: which analyses
 //! are under way is the whole process's.
 
-use craft_anything_engine::Mode;
-use craft_anything_engine::evidence::sha256_hex;
-use craft_anything_engine::tools::deep;
-use craft_anything_engine::workspace::{MANIFEST, TargetRef, Workspace};
-use craft_anything_engines::ghidra;
-use craft_anything_ui_egui::{CraftApp, demo};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use product_craft_engine::Mode;
+use product_craft_engine::evidence::sha256_hex;
+use product_craft_engine::tools::deep;
+use product_craft_engine::workspace::{MANIFEST, TargetRef, Workspace};
+use product_craft_engines::ghidra;
+use product_craft_ui_egui::{CraftApp, demo};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -18,12 +18,12 @@ fn waiting_analysis(d: &Path, project: &Path, bytes: &'static [u8]) -> std::thre
     let launcher = d.join(if cfg!(windows) { "analyzeHeadless.bat" } else { "analyzeHeadless" });
     std::fs::write(&launcher, "").unwrap();
     let store = d.join("store");
-    let mut settings = craft_anything_engine::testing::session().settings.clone();
+    let mut settings = product_craft_engine::testing::session().settings.clone();
     settings.engines.store_dir = Some(store.clone());
     settings.engines.ghidra.install_dir = Some(launcher);
     settings.engines.ghidra.startup_timeout_secs = Some(60);
     let sha = sha256_hex(bytes);
-    let digest = sha256_hex(b"craft-anything-ghidra-fast-profile-v2|lang=");
+    let digest = sha256_hex(b"product-craft-ghidra-fast-profile-v2|lang=");
     let cache = ghidra::project_cache_dir(&store, &sha, &digest);
     std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
     std::fs::write(cache.with_extension("analysing"), "").unwrap();

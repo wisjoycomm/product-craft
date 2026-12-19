@@ -1,7 +1,7 @@
 //! File safety: bounded regular-file reads and atomic writes (temp file, fsync, rename),
 //! optionally private (0600 on Unix), and whether copies in a folder can clone.
 
-use craft_anything_evidence::{ErrorCode, ToolError};
+use product_craft_evidence::{ErrorCode, ToolError};
 use std::io::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -96,7 +96,7 @@ pub fn lock_exclusive(path: &Path, wait: std::time::Duration, cancel: Option<&cr
             Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < wait => std::thread::sleep(LOCK_POLL),
             Err(std::fs::TryLockError::WouldBlock) => {
                 return Err(ToolError::new(ErrorCode::TimedOut, format!("{} stayed locked by another program for {} s.", path.display(), wait.as_secs_f32()))
-                    .with_remediation("Another Craft Anything window, CLI or run is writing the same file. Try again in a moment; nothing was changed."));
+                    .with_remediation("Another Product Craft window, CLI or run is writing the same file. Try again in a moment; nothing was changed."));
             }
             Err(std::fs::TryLockError::Error(e)) => return Err(ToolError::io(path.display(), e)),
         }
@@ -252,7 +252,7 @@ fn create_temp(dir: &Path, destination: &Path, private: bool, counter: &AtomicU6
     let destination_name = destination.file_name().and_then(|name| name.to_str());
     for _ in 0..64 {
         let n = counter.fetch_add(1, Ordering::Relaxed);
-        let name = format!(".craft-anything.tmp-{}-{n}", std::process::id());
+        let name = format!(".product-craft.tmp-{}-{n}", std::process::id());
         // Conservatively exclude case-insensitive and Windows trailing-dot/space aliases.
         if destination_name.is_some_and(|destination| destination.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(&name)) {
             continue;
@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn temporary_candidates_exclude_destination_aliases() {
-        let name = format!(".craft-anything.tmp-{}-0", std::process::id());
+        let name = format!(".product-craft.tmp-{}-0", std::process::id());
         for (component, next_counter) in [
             (name.clone(), 2),
             (name.to_ascii_uppercase(), 2),
@@ -442,7 +442,7 @@ mod tests {
             let (temporary, file) = create_temp(dir.path(), &destination, false, &counter).unwrap();
             assert!(!destination.exists());
             assert_eq!(counter.load(Ordering::Relaxed), next_counter);
-            assert_eq!(temporary, dir.path().join(format!(".craft-anything.tmp-{}-{}", std::process::id(), next_counter - 1)));
+            assert_eq!(temporary, dir.path().join(format!(".product-craft.tmp-{}-{}", std::process::id(), next_counter - 1)));
             assert_eq!(file.metadata().unwrap().len(), 0);
         }
     }

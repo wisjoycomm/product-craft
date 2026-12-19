@@ -1,4 +1,4 @@
-use craft_anything_platform::serve::{StaticServer, serve_dir};
+use product_craft_platform::serve::{StaticServer, serve_dir};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::Duration;

@@ -2,8 +2,8 @@
 //! asset budget from settings and whether assets may be generated. Shared by the CLI's `rebuild` and the `rebuild_start` tool.
 
 use super::*;
-use craft_anything_engine::Settings;
-use craft_anything_engine::workspace::{ExistingFiles, Manifest, suggest_name};
+use product_craft_engine::Settings;
+use product_craft_engine::workspace::{ExistingFiles, Manifest, suggest_name};
 
 /// Where a new project goes.
 #[derive(Debug, Clone, Copy, Default)]
@@ -48,7 +48,7 @@ pub(super) fn first_stack(kinds: &KindRegistry, ws: &Workspace, deep: bool) -> O
 
 /// Whether `folder` already holds a project (its `craft.json` is there).
 pub fn has_project(folder: &Path) -> bool {
-    folder.join(craft_anything_engine::workspace::MANIFEST).is_file()
+    folder.join(product_craft_engine::workspace::MANIFEST).is_file()
 }
 
 /// What a run says after opening a folder: a request typed for one that already held a project
@@ -79,7 +79,7 @@ impl NewProjectFields<'_> {
         m.generate_assets = self.generate_assets;
         m.builder = self.builder.map(str::to_string);
         // Its first build names the limits it will use first (R5.3).
-        m.limits_to_tell = Some(craft_anything_engine::workspace::LimitsToTell::New);
+        m.limits_to_tell = Some(product_craft_engine::workspace::LimitsToTell::New);
     }
 }
 

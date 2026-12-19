@@ -1,5 +1,5 @@
-use craft_anything_formats::pcap::Capture;
-use craft_anything_testkit::pcap::{block, pcapng};
+use product_craft_formats::pcap::Capture;
+use product_craft_testkit::pcap::{block, pcapng};
 
 fn capture(original: u32, snaplen: u32, payload: &[u8]) -> Vec<u8> {
     let mut out = pcapng(&[]);

@@ -1,6 +1,6 @@
 [package]
-name = "craft-anything-mcp"
-description = "The Craft Anything MCP server"
+name = "product-craft-mcp"
+description = "The Product Craft MCP server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,9 +10,9 @@ publish = false
 workspace = true
 
 [dependencies]
-craft-anything-evidence = { workspace = true }
-craft-anything-engine = { workspace = true }
-craft-anything-platform = { workspace = true }
+product-craft-evidence = { workspace = true }
+product-craft-engine = { workspace = true }
+product-craft-platform = { workspace = true }
 craft-jsonrpc = { workspace = true }
 craft-mcp-server = { workspace = true }
 serde = { workspace = true }

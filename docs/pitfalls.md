@@ -138,9 +138,9 @@ created folders in the real config directory (`Session::default()` uses it).
 - Tests never touch the network, never start installers or GUI programs, and never write outside a
   temp folder. Use ids that are refused before any I/O, or local stand-in servers.
 - When you widen what a tool does (a new download, a launch), grep the tests that call it.
-- Tests build their session with `craft_anything_engine::testing::session()` (config, plugin
+- Tests build their session with `product_craft_engine::testing::session()` (config, plugin
   caches, engine store and projects in a temp folder); `cargo xtask layers` rejects
-  `Session::default()`. CLI tests set `CRAFT_ANYTHING_CONFIG_DIR` to a temp folder.
+  `Session::default()`. CLI tests set `PRODUCT_CRAFT_CONFIG_DIR` to a temp folder.
 
 **A demo app wired to the person's settings.** The headless app the UI tests use built its AI hub
 with `AiHub::new`, which saves to the real `config.toml` and the system keychain; no test had
@@ -371,7 +371,7 @@ log file; `project_play` left a game running and the CLI's command didn't return
 copy, Chrome for Testing) can't build its sandbox and exits at once; the only stderr line we kept was a
 harmless crashpad warning (`cpufreq/scaling_max_freq`), so all five live sign-in tests failed in 1.5 s with
 "closed before it was ready". Don't turn the sandbox off in the product for it: point
-`CRAFT_ANYTHING_TEST_CHROMIUM` at a throwaway wrapper in `/tmp` that adds `--no-sandbox`, only for a browser
+`PRODUCT_CRAFT_TEST_CHROMIUM` at a throwaway wrapper in `/tmp` that adds `--no-sandbox`, only for a browser
 that visits a server on 127.0.0.1. A helper that connects the moment the debugging port file appears must
 also wait for the first page target (`first_page`): it raced the browser's own start.
 
@@ -381,10 +381,10 @@ the same variable, lost its own provider settings, and failed with "unsupported 
 `config.toml` and restore it after the run instead, and leave the agent's environment as it is.
 
 **A renamed CLI can't start the builder's tools.** To keep a live run's binary from being locked, it
-was copied as `cli-r25.exe`; the CLI finds itself by name (`craft-anything-cli`) to start the
+was copied as `cli-r25.exe`; the CLI finds itself by name (`product-craft-cli`) to start the
 builder's MCP server, so Claude Code saw no tools and stopped. Copy it under its own name into a
 folder of its own.
-It happened again in a release: the macOS app bundle had only `craft-anything`, with the CLI in
+It happened again in a release: the macOS app bundle had only `product-craft`, with the CLI in
 a separate zip, so every Claude Code build from the 0.2.0 DMG failed the same way (#91). Every
 package that ships the app ships the CLI beside its executable, and the packaging script runs
 the CLI from the finished package before it's published.
@@ -430,7 +430,7 @@ shaders, and on an RTX 5060 Ti the device was lost as the window opened ("Parent
 lost", #522). Where a library chooses a program or DLL by searching, name the one that ships
 with the system (FXC), and keep the environment variable (`WGPU_DX12_COMPILER`) as the way to
 another. A window that can't start now says how to draw without the graphics card
-(`CRAFT_ANYTHING_RENDERER=software`). Not run on the reporter's machine or on Windows here.
+(`PRODUCT_CRAFT_RENDERER=software`). Not run on the reporter's machine or on Windows here.
 
 **"Not installed" for a program that was there.** The system answers "not found" both for a missing
 program and for a file whose interpreter is missing (an npm script with no `node`), and we turned
@@ -525,8 +525,8 @@ when a window is slow to open, check which adapter `desktop.log` says it drew wi
 **A Metal version taken from the OS, not from the compiler.** wgpu-hal picks the Metal shading
 language from the macOS version alone; on a 2012 iMac under OpenCore Legacy Patcher, macOS 15 asked
 for `metal3.2`, the compiler stopped at 3.1, every shader failed and the window never opened (#742,
-upstream #10687). Our `[patch]` of wgpu-hal probes the compiler (`vendor/wgpu-hal/CRAFT_ANYTHING.md`).
-The advice on a lost device named `CRAFT_ANYTHING_RENDERER`, which only Windows reads: check that
+upstream #10687). Our `[patch]` of wgpu-hal probes the compiler (`vendor/wgpu-hal/PRODUCT_CRAFT.md`).
+The advice on a lost device named `PRODUCT_CRAFT_RENDERER`, which only Windows reads: check that
 advice names only settings the platform actually reads. Not run on the reporter's Mac.
 
 **Indirect-call validation compute shaders failing on older Intel Macs.** `egui-wgpu` uses
@@ -623,7 +623,7 @@ crash is a leak: have it watch the process it serves and end by itself (`caffein
 that checks the PID), and test by killing the owner, not by dropping the guard.
 
 **Stopping a long run leaves children behind** unless every program goes through
-`craft_anything_platform::process`. After stopping one, check that its child processes are gone.
+`product_craft_platform::process`. After stopping one, check that its child processes are gone.
 
 **Separate target folders fill the disk.** Agents given their own `CARGO_TARGET_DIR` under
 `target/` (to avoid locking a running exe) left them behind; one reached 79 GB and the disk filled
@@ -878,7 +878,7 @@ the person raised meanwhile (and any "always allow" answer). Fields the person o
 through `Workspace::set_person`; `save` keeps them as they are on disk.
 And again inside one process: the engine had its own `write_atomic` whose temp file was named
 by process only, so two threads saving `craft.json` wrote the same temp file and one rename found
-it gone (#273). There is one atomic writer, `craft_anything_platform::fs::write_atomic`; don't
+it gone (#273). There is one atomic writer, `product_craft_platform::fs::write_atomic`; don't
 write another.
 The UI settings worker also released the session guard after cloning settings, letting that stale
 snapshot overwrite a later model-selection save. Keep the guard through the worker's disk write
@@ -906,7 +906,7 @@ before running a process rather than starting an agent without the tools its tas
 run's environment, so the builder ran without our tools and fell back to calling the CLI from a shell.
 V2 also names a tool call `id` (V1: `callID`), so every tool event was dropped and the feed stayed empty
 for the whole turn. Use a file in `OPENCODE_CONFIG` with `run --standalone`, and confirm a live run
-reached the server (`mcp connected server=craft-anything` in OpenCode's log), not just that it started.
+reached the server (`mcp connected server=product-craft` in OpenCode's log), not just that it started.
 
 **A side door to a service the main path avoided.** Runs used `--standalone` so OpenCode's shared
 service never saw them, and #1185 deleted the sessions a stopped turn left. But the model check
@@ -1325,7 +1325,7 @@ relative delete after each mover, and each spelling of `cd` and of the delete co
 picture to read) only with `resolve` and `inside`, which compare text: a link inside app/ led out
 of it, `Reference/x.png` reached the project's `reference/` on macOS and Windows, and Windows reads
 `reference./`, `x.png:stream` and `REFERE~1` as other spellings of a name. For a path a builder or
-agent gives, also compare real paths (`real_path`, `really_inside`), compare Craft Anything's own
+agent gives, also compare real paths (`real_path`, `really_inside`), compare Product Craft's own
 names ignoring case, and refuse parts that end in a dot or space, contain `:` or look like a short
 name, on every system.
 
@@ -1385,15 +1385,15 @@ refused an agent's loosening, but `project_inbox_answer`, `project_assets_budget
 `project_assets_allow` didn't, and a CLI a builder ran honoured `--allow-run`: a builder could
 approve its own publish, spend past its budget or run code without the person. A tool that
 changes what the person allows must check `ctx.caller` and let `Mcp` and `Agent` only tighten
-it; a CLI flag that grants consent must do nothing under `CRAFT_ANYTHING_AGENT`. Test both
+it; a CLI flag that grants consent must do nothing under `PRODUCT_CRAFT_AGENT`. Test both
 callers and the person.
 
 **Shared CLI efforts reached Claude unchanged.** Keep CLI-only levels available for agents, but
 normalize at the provider boundary; test serialized requests for known and unknown model families.
 
 **A coding agent's own CLI could leave its run's Clean room.** The app gave an agent's tool server
-the run's mode, but `CRAFT_ANYTHING_AGENT` only said "an agent", so the agent could run
-`craft-anything-cli --deep` itself (or `mcp --deep`) and read the original. A mode the person
+the run's mode, but `PRODUCT_CRAFT_AGENT` only said "an agent", so the agent could run
+`product-craft-cli --deep` itself (or `mcp --deep`) and read the original. A mode the person
 chose must travel with everything the agent can start: the variable carries the run's mode, the
 CLI decides it in one place (`cli_run_mode`), and an unknown value takes the strict side. Test
 the flag before and after the tool name, `mcp`, and an older app's value. This holds only for a

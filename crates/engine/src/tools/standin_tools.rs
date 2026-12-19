@@ -1,7 +1,7 @@
 //! A stand-in backend: answer a rebuilt front end's requests from a recording of the original's
 //! network traffic, so the builder can test it without the real backend.
 //!
-//! `web_standin_build` writes the description (see `craft_anything_analysis::standin`), and is that
+//! `web_standin_build` writes the description (see `product_craft_analysis::standin`), and is that
 //! file's only writer. `web_standin_start` serves one on loopback, held by the session until
 //! `web_standin_stop` or the session ends. `web_standin_show` says what was asked for and had no
 //! recorded answer, which is what tells a builder what's still missing.
@@ -10,10 +10,10 @@ use super::artifact_tools::{abs_path, env, read_capped};
 use super::native_common::spec;
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
 use crate::versioned::{Step, upgrade};
-use craft_anything_analysis::standin::{self, Answer, BodyLeftOut, BuildOptions, NearbyRoute, NoMatchReason, STANDIN_VERSION, StandIn, Turns};
-use craft_anything_evidence::{Authority, Confidence, Coverage, ErrorCode, EvidenceBuilder, Limitation, Location, Subject, ToolError, sha256_hex};
-use craft_anything_platform::standin_server::{self, Answerer, Limits, LoopbackServer, Request, Response};
-use craft_anything_platform::sync::Mutex;
+use product_craft_analysis::standin::{self, Answer, BodyLeftOut, BuildOptions, NearbyRoute, NoMatchReason, STANDIN_VERSION, StandIn, Turns};
+use product_craft_evidence::{Authority, Confidence, Coverage, ErrorCode, EvidenceBuilder, Limitation, Location, Subject, ToolError, sha256_hex};
+use product_craft_platform::standin_server::{self, Answerer, Limits, LoopbackServer, Request, Response};
+use product_craft_platform::sync::Mutex;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -110,7 +110,7 @@ pub fn parse_standin(bytes: &[u8]) -> Result<StandIn, ToolError> {
     let version = doc.get("version").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).ok_or_else(|| not_one("it has no version".into()))?;
     if version > STANDIN_VERSION {
         return Err(ToolError::unsupported(format!("This stand-in file is version {version}; this build reads up to {STANDIN_VERSION}."))
-            .with_remediation("Update Craft Anything, or make the file again with web_standin_build."));
+            .with_remediation("Update Product Craft, or make the file again with web_standin_build."));
     }
     upgrade(&mut doc, version, FIRST_STANDIN_VERSION, STANDIN_STEPS).map_err(not_one)?;
     let mut standin: StandIn = serde_json::from_value(doc).map_err(|e| not_one(e.to_string()))?;
@@ -174,8 +174,8 @@ fn web_standin_build(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Too
         && let Ok(v) = serde_json::from_slice::<Value>(&existing)
         && v.get("version").and_then(Value::as_u64).is_some_and(|n| n > u64::from(STANDIN_VERSION))
     {
-        return Err(ToolError::unsupported(format!("{} was made by a newer Craft Anything, so it isn't replaced.", out.display()))
-            .with_remediation("Update Craft Anything, or use another folder."));
+        return Err(ToolError::unsupported(format!("{} was made by a newer Product Craft, so it isn't replaced.", out.display()))
+            .with_remediation("Update Product Craft, or use another folder."));
     }
     ctx.report(None, format!("Reading {}", path.display()));
     let bytes = read_capped(&path, MAX_RECORDING_BYTES)?;
@@ -196,7 +196,7 @@ fn web_standin_build(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Too
     let text = serde_json::to_vec(&built).map_err(|e| ToolError::internal(e.to_string()))?;
     std::fs::create_dir_all(&dir).map_err(|e| ToolError::io(dir.display(), e))?;
     // Bodies can hold personal data nobody named, so the file is only readable by this person.
-    craft_anything_platform::write_atomic_private(&out, &text)?;
+    product_craft_platform::write_atomic_private(&out, &text)?;
 
     let limit = p.limit.clamp(1, 1000);
     let total = built.routes.len();

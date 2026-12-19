@@ -1,6 +1,6 @@
-use craft_anything_formats::firmware::{ScanOptions, scan};
-use craft_anything_formats::tarcpio::{cpio, member_data};
-use craft_anything_testkit::firmware as fx;
+use product_craft_formats::firmware::{ScanOptions, scan};
+use product_craft_formats::tarcpio::{cpio, member_data};
+use product_craft_testkit::firmware as fx;
 
 fn crc_archive() -> Vec<u8> {
     let mut archive = fx::cpio_newc(&[("file", &[255, 128, 65], 0o100644), ("link", b"file", 0o120777)]);

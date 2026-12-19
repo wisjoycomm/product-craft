@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The start of the name of each test process's own folder in the system temp folder.
-const RUN_PREFIX: &str = "craft-anything-testkit-run-";
+const RUN_PREFIX: &str = "product-craft-testkit-run-";
 /// The file a test process keeps locked in its own folder while it runs.
 const RUN_LOCK: &str = ".lock";
 /// What a sweep renames an ended process's folder to before removing it, so a removal cut short
 /// (the sweeping process ended, a file was held) is still recognised and finished by the next one.
-const DEAD_PREFIX: &str = "craft-anything-testkit-dead-";
+const DEAD_PREFIX: &str = "product-craft-testkit-dead-";
 /// A run folder younger than this is never removed: its process may be between making the folder
 /// and locking it.
 const SWEEP_MIN_AGE: Duration = Duration::from_secs(60);
@@ -34,7 +34,7 @@ pub fn temp_dir() -> PathBuf {
     // No run folder (the temp folder can't be written to, say): a new folder of its own, still
     // never an existing one, left behind.
     let temp = std::env::temp_dir();
-    let stem = format!("craft-anything-testkit-{}-{}-{n}", std::process::id(), nanos());
+    let stem = format!("product-craft-testkit-{}-{}-{n}", std::process::id(), nanos());
     fresh_dir(&temp, &stem).unwrap_or_else(|_| temp.join(stem))
 }
 
@@ -155,7 +155,7 @@ mod tests {
         let (live, held) = run("live", hour);
         held.try_lock().unwrap();
         let (new, _) = run("new", Duration::ZERO);
-        let older_style = temp.path().join("craft-anything-testkit-1-0");
+        let older_style = temp.path().join("product-craft-testkit-1-0");
         std::fs::create_dir(&older_style).unwrap();
         // What an earlier sweep cut short left: no `.lock` any more.
         let cut_short = temp.path().join(format!("{DEAD_PREFIX}earlier"));

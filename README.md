@@ -8,10 +8,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.craft-anything.png" width="128" height="128" alt="Craft Anything icon: an engraved raven on a blue tile">
+  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.product-craft.png" width="128" height="128" alt="Product Craft icon: an engraved raven on a blue tile">
 </p>
 
-<h1 align="center">Craft Anything</h1>
+<h1 align="center">Product Craft</h1>
 
 <p align="center">
   <b>English</b> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-hant.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.it.md">Italiano</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.pt.md">Português</a> · <a href="README.th.md">ไทย</a> · <a href="README.tr.md">Türkçe</a>
@@ -38,7 +38,7 @@
 </p>
 
 <p align="center">
-  <a href="#downloads"><b>Download Craft Anything</b></a> ·
+  <a href="#downloads"><b>Download Product Craft</b></a> ·
   <a href="https://getartcraft.com/">ArtCraft</a> ·
   <a href="https://getartcraft.com/apps">All Crafting Apps</a>
 </p>
@@ -46,7 +46,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/project-website.png" alt="A website project in Craft Anything: the check lists what doesn't match yet and how alike each page is, the builder says its version is ready, an approval card asks before running a command, and the plan shows two of four steps done" width="100%">
+  <img src="docs/images/project-website.png" alt="A website project in Product Craft: the check lists what doesn't match yet and how alike each page is, the builder says its version is ready, an approval card asks before running a command, and the plan shows two of four steps done" width="100%">
   <br>
   <sub>A website project: each check says how alike the build is, you approve anything outside the rules, and the plan shows what's left.</sub>
 </p>
@@ -95,7 +95,7 @@
 
 ## How it works
 
-Point Craft Anything at a target, say what you want, and press Start. It works in four steps,
+Point Product Craft at a target, say what you want, and press Start. It works in four steps,
 asking you in plain words when a decision is yours:
 
 1. **Study:** inspect the original: its pages at every width, its code, its files, how it runs.
@@ -132,7 +132,7 @@ Both modes drive the same engine.
 ## Clean room or Deep
 
 - **Clean room** (the default): nothing inside the original is read, not its code, files or page
-  source. Craft Anything works from what you can see: pictures you add, the website as a visitor
+  source. Product Craft works from what you can see: pictures you add, the website as a visitor
   sees it (screenshots, visible text, measured layout, colours, fonts and spacing, menus opened)
   and, when you allow it, a picture of the app's window. Tools that would look inside are refused
   and say how to turn on Deep mode.
@@ -140,9 +140,9 @@ Both modes drive the same engine.
   built-in engines (and Ghidra when it's installed), a website's JavaScript is read and its start
   page watched, and the builder may use all of them.
 
-Clean room is a rule about what Craft Anything offers and refuses. It is not an operating-system
+Clean room is a rule about what Product Craft offers and refuses. It is not an operating-system
 sandbox: it doesn't isolate your computer. A coding agent you run still acts as you, and what it can
-read, write or run depends on its own permissions. Which of an agent's own tools Craft Anything can
+read, write or run depends on its own permissions. Which of an agent's own tools Product Craft can
 refuse differs by agent; for Claude Code's tools in chats and questions, see
 [`docs/claude-code.md`](docs/claude-code.md).
 
@@ -158,7 +158,7 @@ Switch in the title bar or Settings, with `settings_set deep_mode true`, or for 
 ## AI
 
 Building needs a coding agent on your computer. **Claude Code** is supported first: Craft
-Anything runs your own, unmodified `claude` program, which uses your own sign-in; Craft Anything
+Anything runs your own, unmodified `claude` program, which uses your own sign-in; Product Craft
 never sees or handles your account. Your use of it falls under your own agreement with
 Anthropic. See [docs/claude-code.md](docs/claude-code.md) for how and why. A Codex adapter
 exists but hasn't been verified on a real install yet. **GitHub Copilot** can use your installed
@@ -177,14 +177,14 @@ Every tool is also a CLI subcommand and an MCP tool, so an agent can study a tar
 whole rebuild without the app:
 
 ```sh
-craft-anything-cli commands                                   # every tool, by toolset
-craft-anything-cli mcp                                        # serve them to any MCP client
-craft-anything-cli rebuild https://example.com "Recreate this website"
+product-craft-cli commands                                   # every tool, by toolset
+product-craft-cli mcp                                        # serve them to any MCP client
+product-craft-cli rebuild https://example.com "Recreate this website"
 ```
 
 Results are evidence records with their confidence, coverage and limitations; big ones come back
-as a summary first and are paged with `core_evidence_browse`. `craft-anything-cli setup`
-connects Craft Anything to coding-agent apps.
+as a summary first and are paged with `core_evidence_browse`. `product-craft-cli setup`
+connects Product Craft to coding-agent apps.
 
 ## Under the hood
 
@@ -207,23 +207,23 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 Then:
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd craft-anything
-cargo run --release -p craft-anything                # the desktop app
-cargo install --path apps/craft-anything-cli         # the CLI, as `craft-anything-cli`
-craft-anything-cli doctor                            # checks the install, coding agents and engines
+git clone https://github.com/storytold/craft-anything && cd product-craft
+cargo run --release -p product-craft                # the desktop app
+cargo install --path apps/product-craft-cli         # the CLI, as `product-craft-cli`
+product-craft-cli doctor                            # checks the install, coding agents and engines
 ```
 
 Building needs a coding agent signed in on your computer (see [AI](#ai)); `doctor` says what's
 missing. Rebuild from the command line (questions are asked in the terminal):
 
 ```sh
-craft-anything-cli rebuild https://example.com "Recreate this website"
-craft-anything-cli rebuild - "A snake game in Rust" --rounds 1
-craft-anything-cli rebuild https://example.com "Make the header blue" --continue-in "<project folder>"
-craft-anything-cli rebuild - "Add a contact form" --project-folder "<your folder>" --existing edit
+product-craft-cli rebuild https://example.com "Recreate this website"
+product-craft-cli rebuild - "A snake game in Rust" --rounds 1
+product-craft-cli rebuild https://example.com "Make the header blue" --continue-in "<project folder>"
+product-craft-cli rebuild - "Add a contact form" --project-folder "<your folder>" --existing edit
 ```
 
-New projects go in `Documents/Craft Anything` (change it in Settings → General). Each project
+New projects go in `Documents/Product Craft` (change it in Settings → General). Each project
 folder holds `craft.json` (the request, target, status and history), `capture/` (what was
 recorded from the target), `app/` (the generated project), `checks/` (each comparison against
 the original), `investigation.cany/` (evidence) and `inbox/` (open questions).
@@ -237,7 +237,7 @@ only takes it off the list.
 ## Status
 
 > [!IMPORTANT]
-> **Status:** Craft Anything is in early alpha. What works today, what is partial and what's next:
+> **Status:** Product Craft is in early alpha. What works today, what is partial and what's next:
 >
 > - **Works today:** the desktop app (Simple and Advanced), the CLI and the MCP server; the
 >   Study → Build → Check → Ready workflow for websites, apps and games with Claude Code as the
@@ -255,7 +255,7 @@ only takes it off the list.
 > [docs/ROADMAP.md](docs/ROADMAP.md) the plan, item by item. Please file issues, or tell us what
 > broke on [Discord](https://discord.gg/artcraft).
 
-**Responsible use.** Use Craft Anything on software you own or are allowed to examine. It never
+**Responsible use.** Use Product Craft on software you own or are allowed to examine. It never
 bypasses DRM, logins or anti-cheat. Rebuilds recreate layout, style and behaviour from evidence;
 the agent is told not to copy logos, photos or text unless you confirm you own them or have
 permission.
@@ -263,7 +263,7 @@ permission.
 **Installing dependencies runs code.** When a builder installs a project's dependencies, the commands
 run on your computer, and the packages can run code while they install. npm runs each package's
 install scripts by default, and Rust build scripts and Python source packages run their own setup
-code. Craft Anything asks before a command of a kind it hasn't seen in this project (`npm`, `cargo`…).
+code. Product Craft asks before a command of a kind it hasn't seen in this project (`npm`, `cargo`…).
 Choosing "always allow" for `npm` lets every later npm command run without asking, so only do that
 for a project whose dependencies you trust. To install npm packages without their install scripts,
 run `npm install --ignore-scripts`.
@@ -276,8 +276,8 @@ On GitHub, the [latest release](https://github.com/storytold/craft-anything/rele
 
 | Build | Installer | Portable |
 |---|---|---|
-| x64 (64-bit Intel/AMD) | `craft-anything-<ver>-windows-x64.msi` | `craft-anything-<ver>-windows-x64-portable.zip` |
-| arm64 (Snapdragon and other ARM PCs) | `craft-anything-<ver>-windows-arm64.msi` | `craft-anything-<ver>-windows-arm64-portable.zip` |
+| x64 (64-bit Intel/AMD) | `product-craft-<ver>-windows-x64.msi` | `product-craft-<ver>-windows-x64-portable.zip` |
+| arm64 (Snapdragon and other ARM PCs) | `product-craft-<ver>-windows-arm64.msi` | `product-craft-<ver>-windows-arm64-portable.zip` |
 
 Installers and executables are code-signed. The portable zip keeps its settings next to the app.
 
@@ -287,8 +287,8 @@ Choose `aarch64` for Apple silicon or `x86_64` for Intel wherever the filename u
 
 | Build | File | Notes |
 |---|---|---|
-| App, Apple silicon or Intel | `craft-anything-<ver>-macos-<arch>.dmg` | Signed and notarized |
-| Command-line tool, Apple silicon or Intel | `craft-anything-cli-<ver>-macos-<arch>.zip` | Signed and notarized; needs an online check, so prefer the copy inside the app (below) |
+| App, Apple silicon or Intel | `product-craft-<ver>-macos-<arch>.dmg` | Signed and notarized |
+| Command-line tool, Apple silicon or Intel | `product-craft-cli-<ver>-macos-<arch>.zip` | Signed and notarized; needs an online check, so prefer the copy inside the app (below) |
 
 Versions after 0.2.0 include the command-line tool in the app, so builds don't need the separate
 zip. To use the command line, link to the copy inside the app. It is covered by the app's own
@@ -296,18 +296,18 @@ notarization, so macOS opens it without an online check:
 
 ```sh
 mkdir -p ~/.local/bin
-ln -sf "/Applications/Craft Anything.app/Contents/MacOS/craft-anything-cli" ~/.local/bin/craft-anything-cli
-~/.local/bin/craft-anything-cli --version
+ln -sf "/Applications/Product Craft.app/Contents/MacOS/product-craft-cli" ~/.local/bin/product-craft-cli
+~/.local/bin/product-craft-cli --version
 ```
 
 This expects the app in `/Applications`; if yours is somewhere else, put that path in
-the command (write your home folder as `$HOME`, as in `"$HOME/Applications/Craft Anything.app/…"`:
-`~` isn't expanded inside quotes). `ln -sf` replaces a `craft-anything-cli` already at `~/.local/bin`, such as one from the
+the command (write your home folder as `$HOME`, as in `"$HOME/Applications/Product Craft.app/…"`:
+`~` isn't expanded inside quotes). `ln -sf` replaces a `product-craft-cli` already at `~/.local/bin`, such as one from the
 zip. The link stops working if you move or rename the app; run the command again with the new
 place.
 
 You only need the separate zip to use the command line without the app. A browser download of the
-zip can stop with "Apple could not verify craft-anything-cli" (a lone program can't carry its
+zip can stop with "Apple could not verify product-craft-cli" (a lone program can't carry its
 notarization with it, so macOS has to look it up online). A download from the terminal isn't
 checked this way, so use this instead:
 
@@ -315,16 +315,16 @@ checked this way, so use this instead:
 ver=0.2.0   # release version
 arch=universal   # for a split release use aarch64 (Apple silicon) or x86_64 (Intel)
 curl -fLO "https://github.com/storytold/craft-anything/releases/download/v$ver/craft-anything-cli-$ver-macos-$arch.zip"
-ditto -x -k "craft-anything-cli-$ver-macos-$arch.zip" .
+ditto -x -k "product-craft-cli-$ver-macos-$arch.zip" .
 mkdir -p ~/.local/bin
-mv "craft-anything-cli-$ver-macos-$arch/craft-anything-cli" ~/.local/bin/
-~/.local/bin/craft-anything-cli --version
+mv "product-craft-cli-$ver-macos-$arch/product-craft-cli" ~/.local/bin/
+~/.local/bin/product-craft-cli --version
 ```
 
-To run it as just `craft-anything-cli`, add `~/.local/bin` to your `PATH`.
+To run it as just `product-craft-cli`, add `~/.local/bin` to your `PATH`.
 
 If you already have the blocked copy, press Done (not Move to Bin), then run
-`xattr -d com.apple.quarantine <path to craft-anything-cli>`, or allow it in System Settings →
+`xattr -d com.apple.quarantine <path to product-craft-cli>`, or allow it in System Settings →
 Privacy & Security → Open Anyway.
 
 #### Checking that a Mac download is signed and notarized
@@ -334,17 +334,17 @@ yourself, run these in Terminal (replace `<ver>` with the version and the paths 
 
 ```sh
 # The disk image: "accepted" and "source=Notarized Developer ID" mean it passed
-spctl --assess --type open --context context:primary-signature -v "craft-anything-<ver>-macos-<arch>.dmg"
+spctl --assess --type open --context context:primary-signature -v "product-craft-<ver>-macos-<arch>.dmg"
 # The notarization ticket is attached: prints "The validate action worked!"
-xcrun stapler validate "craft-anything-<ver>-macos-<arch>.dmg"
+xcrun stapler validate "product-craft-<ver>-macos-<arch>.dmg"
 
 # The app, after you open the disk image: the signature must verify
-codesign --verify --deep --strict --verbose=2 "/Volumes/<disk image name>/Craft Anything.app"
-spctl --assess --type execute --verbose "/Volumes/<disk image name>/Craft Anything.app"
+codesign --verify --deep --strict --verbose=2 "/Volumes/<disk image name>/Product Craft.app"
+spctl --assess --type execute --verbose "/Volumes/<disk image name>/Product Craft.app"
 
 # The command-line tool: a bare program can't carry a ticket, so macOS checks it online
-codesign --verify --strict --verbose=2 ~/.local/bin/craft-anything-cli
-codesign -dv --verbose=4 ~/.local/bin/craft-anything-cli 2>&1 | grep Authority
+codesign --verify --strict --verbose=2 ~/.local/bin/product-craft-cli
+codesign -dv --verbose=4 ~/.local/bin/product-craft-cli 2>&1 | grep Authority
 ```
 
 The `Authority` lines should name a "Developer ID Application" certificate. If a check fails, don't
@@ -354,17 +354,17 @@ run the file; report it with the output and the release tag.
 
 | Format | x86_64 | aarch64 (ARM64) | Notes |
 |---|---|---|---|
-| AppImage | `craft-anything-<ver>-linux-x86_64.AppImage` | `craft-anything-<ver>-linux-aarch64.AppImage` | Runs anywhere; updates itself with [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) (`.zsync` files) |
-| Flatpak | `craft-anything-<ver>-linux-x86_64.flatpak` | `craft-anything-<ver>-linux-aarch64.flatpak` | Sandboxed, so it can't start a browser on your computer, which studying websites needs, or use your computer's compilers and toolchains (Rust, a C compiler, Unity or Unreal), which building needs: use another package for those; `flatpak install --user <file>` |
-| Debian/Ubuntu | `craft-anything-<ver>-linux-x86_64.deb` | `craft-anything-<ver>-linux-aarch64.deb` | |
-| Fedora/RHEL/openSUSE | `craft-anything-<ver>-linux-x86_64.rpm` | `craft-anything-<ver>-linux-aarch64.rpm` | |
-| Tarball | `craft-anything-<ver>-linux-x86_64.tar.gz` | `craft-anything-<ver>-linux-aarch64.tar.gz` | Unpack anywhere |
+| AppImage | `product-craft-<ver>-linux-x86_64.AppImage` | `product-craft-<ver>-linux-aarch64.AppImage` | Runs anywhere; updates itself with [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) (`.zsync` files) |
+| Flatpak | `product-craft-<ver>-linux-x86_64.flatpak` | `product-craft-<ver>-linux-aarch64.flatpak` | Sandboxed, so it can't start a browser on your computer, which studying websites needs, or use your computer's compilers and toolchains (Rust, a C compiler, Unity or Unreal), which building needs: use another package for those; `flatpak install --user <file>` |
+| Debian/Ubuntu | `product-craft-<ver>-linux-x86_64.deb` | `product-craft-<ver>-linux-aarch64.deb` | |
+| Fedora/RHEL/openSUSE | `product-craft-<ver>-linux-x86_64.rpm` | `product-craft-<ver>-linux-aarch64.rpm` | |
+| Tarball | `product-craft-<ver>-linux-x86_64.tar.gz` | `product-craft-<ver>-linux-aarch64.tar.gz` | Unpack anywhere |
 
-RISC-V (riscv64) builds are available as `craft-anything-<ver>-linux-riscv64.tar.gz`, `craft-anything-<ver>-linux-riscv64.deb`, and `craft-anything-<ver>-linux-riscv64.rpm`.
+RISC-V (riscv64) builds are available as `product-craft-<ver>-linux-riscv64.tar.gz`, `product-craft-<ver>-linux-riscv64.deb`, and `product-craft-<ver>-linux-riscv64.rpm`.
 
 The AppImage carries the CLI too: run `<AppImage> --cli <command>` (for example
 `<AppImage> --cli mcp` for an MCP client), or make a link to the AppImage named
-`craft-anything-cli` and run that.
+`product-craft-cli` and run that.
 
 ### FreeBSD
 
@@ -373,14 +373,14 @@ are built against FreeBSD 15.1-STABLE; older FreeBSD versions are not supported.
 
 | Build | File |
 |---|---|
-| x86_64 | `craft-anything-<ver>-freebsd-x86_64.tar.gz` |
-| aarch64 (ARM64) | `craft-anything-<ver>-freebsd-aarch64.tar.gz` |
+| x86_64 | `product-craft-<ver>-freebsd-x86_64.tar.gz` |
+| aarch64 (ARM64) | `product-craft-<ver>-freebsd-aarch64.tar.gz` |
 
 ### Web (WebAssembly)
 
 | Build | File | Notes |
 |---|---|---|
-| Browser viewer | `craft-anything-web-<ver>.zip` | Says what a file is, in the browser (the file never leaves it); host the folder on any static web server ([packaging/web/README.md](packaging/web/README.md)) |
+| Browser viewer | `product-craft-web-<ver>.zip` | Says what a file is, in the browser (the file never leaves it); host the folder on any static web server ([packaging/web/README.md](packaging/web/README.md)) |
 
 <br>
 
@@ -401,7 +401,7 @@ are built against FreeBSD 15.1-STABLE; older FreeBSD versions are not supported.
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">The Crafting Apps</a> ·
-  <a href="https://github.com/storytold/craft-anything">Craft Anything</a>
+  <a href="https://github.com/storytold/craft-anything">Product Craft</a>
 </p>
 
 ---
@@ -425,7 +425,7 @@ are built against FreeBSD 15.1-STABLE; older FreeBSD versions are not supported.
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | Spreadsheets and data | [GitHub](https://github.com/storytold/gridcraft) | [Website](https://getartcraft.com/apps/gridcraft) |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | 3D texture painting | [GitHub](https://github.com/storytold/texturecraft) | [Website](https://getartcraft.com/apps/texturecraft) |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | Node-based procedural materials | [GitHub](https://github.com/storytold/materialcraft) | [Website](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Craft Anything** | See how any software works, then build your own | [GitHub](https://github.com/storytold/craft-anything) | [Website](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Product Craft** | See how any software works, then build your own | [GitHub](https://github.com/storytold/craft-anything) | [Website](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | Parametric 3D CAD by Tangency Labs (community app) | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 | <img src="https://raw.githubusercontent.com/storytold/anicraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.anicraft.png" alt="" width="32" height="32"> | **AniCraft** | 2D vector animation | [GitHub: AniCraft](https://github.com/storytold/anicraft) | [Website](https://getartcraft.com/apps/anicraft) |
 |  | **ArtCraft** | AI-assisted image and video creation | [GitHub: ArtCraft](https://github.com/storytold/artcraft) | [Website](https://getartcraft.com/) |
@@ -437,8 +437,8 @@ are built against FreeBSD 15.1-STABLE; older FreeBSD versions are not supported.
 
 ## License and credits
 
-Craft Anything is dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
-Copyright (c) 2026 ArtCraft Team and the Craft Anything contributors ([CONTRIBUTORS.md](CONTRIBUTORS.md)). Required notices are in [NOTICE](NOTICE).
+Product Craft is dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+Copyright (c) 2026 ArtCraft Team and the Product Craft contributors ([CONTRIBUTORS.md](CONTRIBUTORS.md)). Required notices are in [NOTICE](NOTICE).
 
 Bundled fonts, icons, images and other assets keep their own open licenses; each one is listed
 with its author, source and license in [ATTRIBUTION.md](ATTRIBUTION.md).
@@ -448,7 +448,7 @@ calculator program.
 
 The ArtCraft name, wordmark and logos in [`docs/brand/`](docs/brand/) are trademarks of the
 ArtCraft Team and are not covered by this license. They may be used only unmodified, and only as
-part of this repository and Craft Anything, under [`docs/brand/LICENSE-brand.txt`](docs/brand/LICENSE-brand.txt).
+part of this repository and Product Craft, under [`docs/brand/LICENSE-brand.txt`](docs/brand/LICENSE-brand.txt).
 Forks and modified versions must remove them.
 
 <p align="center">

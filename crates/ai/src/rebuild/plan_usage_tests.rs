@@ -3,7 +3,7 @@
 
 use super::empty_turn::{project, say, stand_in};
 use super::*;
-use craft_anything_engine::workspace::LimitStatus;
+use product_craft_engine::workspace::LimitStatus;
 
 /// A Claude Code turn with the `rate_limit_event` it sends when its plan's limits change, in the
 /// shape of Claude Code 2.1.332's message schema.

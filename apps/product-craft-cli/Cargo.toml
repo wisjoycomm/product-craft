@@ -1,0 +1,38 @@
+[package]
+name = "product-craft-cli"
+description = "Product Craft on the command line: every tool, the MCP server, setup and doctor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+product-craft-engine = { workspace = true }
+product-craft-engines = { workspace = true }
+product-craft-evidence = { workspace = true }
+product-craft-platform = { workspace = true }
+product-craft-mcp = { workspace = true }
+product-craft-ai = { workspace = true }
+product-craft-setup = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+clap = { version = "4", features = ["derive", "env"] }
+ctrlc = { version = "3", features = ["termination"] }
+
+[features]
+wasm-plugins = ["product-craft-engine/wasm-plugins"]
+
+[dev-dependencies]
+tempfile = "3"
+# The man-and-completions example (RFC-0018 rule 1.9): not part of the binary.
+clap_complete = "4"
+clap_mangen = "0.2"
+
+[build-dependencies]
+# The DPI-aware manifest for product-craft-cli.exe; build.rs only uses it when targeting Windows.
+winresource = "0.1"

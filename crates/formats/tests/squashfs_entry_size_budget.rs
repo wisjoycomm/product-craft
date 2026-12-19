@@ -1,5 +1,5 @@
-use craft_anything_formats::fsread::{Limits, squashfs};
-use craft_anything_testkit::firmware::{SQUASHFS_README, squashfs_image};
+use product_craft_formats::fsread::{Limits, squashfs};
+use product_craft_testkit::firmware::{SQUASHFS_README, squashfs_image};
 
 #[test]
 fn a_file_skipped_by_its_size_budget_keeps_its_declared_size() {
