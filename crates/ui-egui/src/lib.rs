@@ -1410,6 +1410,18 @@ impl CraftApp {
             ) => self.assets_changed(),
             (product_craft_engine::tools::project_tools::USAGE_RESET_TOOL, r) => self.usage_reset(r),
             ("rebuild_question_ask", r) => self.question_done(r),
+            ("project_study", r) => {
+                if let Some(ws) = self.workspace.as_mut() {
+                    let _ = ws.reload();
+                    let ws = ws.clone();
+                    self.read_conversation(&ws);
+                }
+                self.refresh_side_panel();
+                match r {
+                    Ok(_) => self.toast(tr("The docs are written and reviewed. Read them in the project's docs folder and approve each feature."), false),
+                    Err(e) => self.toast(format!("{} {}", tr("Couldn't study the project."), e.for_people()), true),
+                }
+            }
             ("project_build_finish", Ok(v)) => {
                 if let Some(ws) = self.workspace.as_mut().filter(|w| v["project"].as_str().is_some_and(|p| w.root == std::path::Path::new(p))) {
                     let _ = ws.reload();

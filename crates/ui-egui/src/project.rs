@@ -1161,6 +1161,8 @@ pub struct Facts {
     pub assets: (usize, f64),
     /// The builder's open questions, most important first.
     pub open_questions: Vec<String>,
+    /// A project of the person's own whose docs aren't approved yet: no spec, or one not approved.
+    pub docs_pending: bool,
 }
 
 impl Facts {
@@ -1176,6 +1178,10 @@ impl Facts {
             // A failed generation that may have been charged has a cost but no file.
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
             open_questions: product_craft_ai::rebuild::self_check::open_questions(ws).into_iter().map(|u| u.question).collect(),
+            docs_pending: ws.manifest.target == TargetRef::None && {
+                let specs = product_craft_engine::features::list(&dir);
+                specs.is_empty() || specs.iter().any(|f| f.status != product_craft_engine::features::FeatureStatus::Approved)
+            },
         }
     }
 }
@@ -1189,6 +1195,12 @@ pub struct FactsReader {
 }
 
 impl CraftApp {
+    /// Study the open project: its docs written from its code and reviewed (`project_study`).
+    pub fn study_project(&mut self) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        self.act("project_study", serde_json::json!({"project": root}), tr("Study the project"));
+    }
+
     /// Read the open project's [`Facts`] again soon (on a worker).
     pub fn refresh_side_panel(&mut self) {
         self.facts_reader.wanted = true;
@@ -1497,6 +1509,10 @@ fn asset_line(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
 /// Which step is current, from the feed and the project's status, and whether it's being worked
 /// on now (a paused or interrupted build shows where it stopped, not nothing).
 fn current_step(app: &CraftApp, ws: &Workspace) -> Option<(Step, bool)> {
+    // A project of the person's own stays at Study until every feature's spec is approved.
+    if app.facts.docs_pending && !app.running() {
+        return Some((Step::Study, false));
+    }
     if ws.manifest.status == Status::Ready {
         return Some((Step::Done, false));
     }
@@ -1662,6 +1678,17 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
                 ui.add(egui::Label::new(RichText::new(note).color(t.text_faint).size(theme::CAPTION).line_height(Some(theme::leading(theme::CAPTION)))).wrap());
             });
             ui.add_space(theme::space::XS);
+        }
+        // A project of the person's own: its docs written from the code and reviewed, for them to approve.
+        if m.target == TargetRef::None
+            && !app.running()
+            && widgets::action_row(ui, "book-open", "Study the project", false)
+                .on_hover_text(tr(
+                    "Writes the project's docs and a spec per feature from its code; a second AI checks them against the code. Nothing in the code changes.",
+                ))
+                .clicked()
+        {
+            app.study_project();
         }
         if widgets::action_row(ui, "folder-open", "Open folder", false).clicked() {
             open_folder(app, ws);

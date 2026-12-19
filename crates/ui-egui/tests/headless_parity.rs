@@ -93,7 +93,8 @@ const ACTIONS: &[Action] = &[
     a("set_build_budget",    "set or remove a project's build spending limit",     Tool(&["project_build_budget"])),
     a("set_command_limit",   "set a project's own command time limit, or use the one in Settings", Tool(&["project_command_limit"])),
     a("set_generate_assets", "let a game's builder generate pictures and 3D models, or not", Tool(&["project_assets_allow"])),
-    a("Project › Open folder", "show the project folder in the file manager",  Tool(&["project_open_folder"])),
+    a("study_project",       "write and review a project's own docs from its code", Tool(&["project_study"])),
+    a("Project › Open folder","show the project folder in the file manager",  Tool(&["project_open_folder"])),
     a("Project › Details",   "switch to the Experienced workbench",            UiOnly("a view switch")),
 
     // ---- Engines, Deep mode and assets --------------------------------------------------------
