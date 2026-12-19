@@ -18,6 +18,7 @@ pub const AGENT_APP_PREAPPROVED_TOOLS: &[&str] = &["rebuild_start", ASSETS_SPEND
 /// The tools that spend the person's money on generated assets, within the project's budget.
 pub const ASSETS_SPENDING_TOOLS: [&str; 2] = ["assets_image_generate", "assets_model_generate"];
 pub mod failure_log;
+pub mod features;
 pub mod feed;
 pub mod inbox;
 pub mod journal;
