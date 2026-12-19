@@ -1,0 +1,66 @@
+# Product Craft: how we make our own product
+
+Product Craft started from Craft Anything. Its tools that study other people's software stay, but now
+that software is a **reference**, not the thing we rebuild. We design our own product, write our own
+docs and test it ourselves.
+
+```
+reference ──► spec ──► design (FigCraft) ──► build ──► test ──► report
+ (evidence)   (ours)     (.figcraft)         (Rust)    (cases from the spec)
+```
+
+## Folders
+
+Create each one when it gets its first file.
+
+| Path | Holds |
+|---|---|
+| `docs/product/specs/` | One file per feature: what it does, its acceptance cases, and the reference evidence it came from. |
+| `docs/product/references/` | What we studied (an app, a game or a site): version, where it came from, what we took and how faithful each piece must be. |
+| `docs/product/design/` | `.figcraft` files and the PNGs FigCraft renders from them. |
+| `docs/product/tests/` | Test cases written from the specs, and the reports of each run. |
+
+The in-app chat helps write specs and references. It reads the evidence and proposes text, and a
+person approves it before it is saved.
+
+## Taking from a reference
+
+- **Behaviour** (rules, flows, timings, layout) can be matched exactly. Write it down as a spec, with
+  the evidence that shows it, then write our code from that spec. Code is never copied.
+- **Original assets** (images, sounds, fonts, text) are an option and are **off by default**. When the
+  option is on, they load at run time from the person's own copy of the original. They are never
+  committed to this repository or put in a release.
+- Whatever we take from the original must match it. A spec that says "same as the original" needs
+  an acceptance case that compares the two side by side.
+
+## FigCraft
+
+[FigCraft](https://github.com/storytold/figcraft) is a separate app, so we do not depend on its crates.
+We connect to it through its MCP server as a plugin:
+
+```toml
+# config.toml
+[[plugins.mcp]]
+id = "figcraft"
+name = "FigCraft"
+command = "figcraft-cli"
+args = ["mcp", "--headless", "--automation-read-root", "docs/product/design", "--automation-write-root", "docs/product/design"]
+```
+
+Then run `product-craft-cli plugins-refresh --allow-run`. Its tools show up as `figcraft_*`. To get a
+reference picture for a test, run `figcraft-cli render <file>.figcraft -o <file>.png --scale 2`.
+
+## Testing like a tester
+
+Each spec case has steps, an expected result and a way to check it. These tools already do the
+checking:
+
+| Check | Tools |
+|---|---|
+| A screen matches its design | `web_page_screenshot_take` / `native_window_capture` / `adb_screenshot_take`, then `web_pixels_compare` against the FigCraft PNG |
+| The UI has the right controls and states | `runtime_ui_read`, `runtime_ui_walkthrough_record` |
+| Behaviour matches the reference | `runtime_captures_compare`, `web_snapshots_compare` |
+| An open question is answered | `core_unknown_add`, `core_unknown_verify` |
+
+Still to build: a tool that reads the cases in `docs/product/specs/`, runs them and writes a pass/fail
+report to `docs/product/tests/`.
