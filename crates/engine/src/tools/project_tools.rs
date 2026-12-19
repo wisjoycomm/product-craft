@@ -104,6 +104,50 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_open_folder,
         },
         ToolSpec {
+            id: "project_features_list",
+            title: "List a project's features",
+            summary: "The project's features: one spec each in docs/specs/ of its app folder, with its title and where its study stands (draft, needs_approval, approved) and how many review rounds it had. The state is in each spec's front matter, so it travels with the project's files.",
+            beginner: "Shows the parts of what you're making.",
+            toolset: Toolset::Projects,
+            effects: Effects::READ_ONLY,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<ProjectParams>,
+            run: project_features_list,
+        },
+        ToolSpec {
+            id: "project_feature_add",
+            title: "Add a feature",
+            summary: "Start a feature: a draft spec in docs/specs/<slug>.md with its title and, when given, what the person asked for. Its study then writes, reviews and revises the spec until the person approves it. A feature with the same file name is refused.",
+            beginner: "Adds a new part to what you're making.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<FeatureAddParams>,
+            run: project_feature_add,
+        },
+        ToolSpec {
+            id: "project_feature_study",
+            title: "Study a feature again",
+            summary: "Send a feature back to its study (status draft), keeping its spec: to add to it or change it after it was approved. It is built again only once it's approved again.",
+            beginner: "Goes back to planning one part.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<FeatureParams>,
+            run: project_feature_study,
+        },
+        ToolSpec {
+            id: "project_feature_approve",
+            title: "Approve a feature's spec",
+            summary: "The person approves a feature's spec, so it can be built. Only the person approves: an agent asks with core_person_ask instead.",
+            beginner: "Says the plan for one part is right.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<FeatureParams>,
+            run: project_feature_approve,
+        },
+        ToolSpec {
             id: "project_rename",
             title: "Rename a project",
             summary: "Give a project a new name (its folder stays where it is).",
@@ -433,6 +477,61 @@ pub const COMMAND_LIMIT_TOOL: &str = "project_command_limit";
 /// person allows (approvals, asset spending) is theirs to loosen; such a caller may only tighten it.
 fn agent(ctx: &Ctx<'_>) -> bool {
     matches!(ctx.caller, crate::Caller::Mcp | crate::Caller::Agent)
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FeatureAddParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// The feature's title, in the project's language.
+    pub title: String,
+    /// What the person asked for, kept in the spec for its study.
+    #[serde(default)]
+    pub request: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FeatureParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// The feature's slug (its spec's file name) or title.
+    pub feature: String,
+}
+
+fn project_features_list(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: ProjectParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let features = crate::features::list(&ws.app_dir());
+    Ok(ToolOutput::Value(json!({"project": ws.root, "count": features.len(), "features": features})))
+}
+
+fn project_feature_add(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: FeatureAddParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let feature = crate::features::add(&ws.app_dir(), &p.title, p.request.as_deref())?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature})))
+}
+
+fn project_feature_study(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: FeatureParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let feature = crate::features::find(&ws.app_dir(), &p.feature)?;
+    let feature = crate::features::set_status(&feature, crate::features::FeatureStatus::Draft, false)?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature})))
+}
+
+fn project_feature_approve(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: FeatureParams = parse_params(params)?;
+    if agent(ctx) {
+        return Err(ToolError::new(ErrorCode::NoPermission, "Only the person approves a feature's spec.")
+            .with_remediation("Ask them with core_person_ask, or leave it waiting for approval."));
+    }
+    let ws = open(&p.project)?;
+    let feature = crate::features::find(&ws.app_dir(), &p.feature)?;
+    let feature = crate::features::set_status(&feature, crate::features::FeatureStatus::Approved, false)?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature})))
 }
 
 fn project_assets_budget(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
@@ -1081,6 +1180,21 @@ mod tests {
         let e = Engine::new(crate::testing::session());
         let show = e.call("project_show", json!({"project": ws.root}), CallOptions::new(Caller::Cli)).unwrap().to_json()["result"].clone();
         assert_eq!((show["usage"]["last_run"]["turns"].as_u64(), show["usage"]["last_run"]["input_tokens"].as_u64()), (Some(1), Some(17)), "{show}");
+    }
+
+    #[test]
+    fn only_the_person_approves_a_features_spec() {
+        let d = tempfile::tempdir().unwrap();
+        let ws = Workspace::create(d.path(), "Shop", "A shop", TargetRef::None).unwrap();
+        let e = Engine::new(crate::testing::session());
+        let call = |id: &str, by: Caller, p: Value| e.call(id, p, CallOptions::new(by)).map(|o| o.to_json()["result"].clone());
+        call("project_feature_add", Caller::Agent, json!({"project": ws.root, "title": "Checkout"})).unwrap();
+        let named = json!({"project": ws.root, "feature": "checkout"});
+        assert!(call("project_feature_approve", Caller::Agent, named.clone()).is_err(), "an agent can't approve");
+        assert!(call("project_feature_approve", Caller::Mcp, named.clone()).is_err(), "nor an MCP client");
+        assert_eq!(call("project_feature_approve", Caller::Cli, named.clone()).unwrap()["feature"]["status"], "approved");
+        assert_eq!(call("project_feature_study", Caller::Agent, named).unwrap()["feature"]["status"], "draft");
+        assert_eq!(call("project_features_list", Caller::Cli, json!({"project": ws.root})).unwrap()["count"], 1);
     }
 
     #[test]
