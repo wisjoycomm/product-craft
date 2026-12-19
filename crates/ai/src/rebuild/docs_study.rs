@@ -21,9 +21,22 @@ const TURN: Duration = Duration::from_secs(20 * 60);
 /// Where each review round is kept, under the app folder.
 pub const REVIEWS_DIR: &str = "docs/reviews";
 
-const WRITER: &str = "You're writing the documentation of a project the person is already building, in Product Craft's study step. Read its code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything: return the files you write as text, each exactly like this:\n\n=== FILE: docs/overview.md\n<the whole file>\n=== END\n\nWrite:\n- docs/overview.md: what the product does, for whom, how and where it runs, and its parts.\n- docs/architecture.md: each part (folder), what it holds, how the parts connect, its data, and how each is built and tested.\n- docs/specs/<slug>.md, one per feature the code already has or the person asked for. Start each with this front matter:\n---\nfeature: <title>\nstatus: draft\nreview_rounds: 0\n---\nthen sections for what it does, its source (the files and lines it lives in), fidelity (ours, unless the person said it copies something), acceptance cases (steps, expected result, how it's checked), and open points.\n\nRules: back every claim with the file and line it comes from. What you can't confirm goes under open points, never guessed. Write in the language the project's own docs, README and user-facing text are written in. Return a file only when you write or change it, and keep what's already right in it. Paths are relative to the project folder and stay under docs/.";
+const WRITER: &str = "You're writing the documentation of a project the person is already building, in Product Craft's study step. Read its code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything: return the files you write as text, each exactly like this:\n\n=== FILE: docs/overview.md\n<the whole file>\n=== END\n\nWrite:\n- docs/overview.md: what the product does, for whom, how and where it runs, and its parts.\n- docs/architecture.md: each part (folder), what it holds, how the parts connect, its data, and how each is built and tested.\n- docs/specs/<slug>.md, one per feature the code already has or the person asked for. Start each with this front matter:\n---\nfeature: <title>\nstatus: draft\nreview_rounds: 0\n---\nthen sections for what it does, its source (the files and lines it lives in), fidelity (ours, unless the person said it copies something), acceptance cases (steps, expected result, how it's checked), and open points.\n\nWrite in depth: a reader who has never seen the code should understand what each part does, why, and how it fits the whole. Where the product depends on outside rules (laws, platform policies, how a platform ranks content), research them on the web and cite each source by its URL. Rules: back every claim with the file and line it comes from, or the URL. What you can't confirm goes under open points, never guessed. Write in the language the project's own docs, README and user-facing text are written in. Return a file only when you write or change it, and keep what's already right in it. Paths are relative to the project folder and stay under docs/.";
 
 const REVIEWER: &str = "You're reviewing the draft documentation of a project, in Product Craft's study step, as a critic who checks it against the code. Read the docs and the code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything. For each problem give: where it is (file and section), what's wrong or missing, the evidence (file and line in the code), and a fix you propose. Group them under three headings: Blocking (a wrong claim, a missing feature, an acceptance case that can't be checked), Should fix, and Needs the person (a decision only they can make). Write in the language the docs are written in. End with one line, exactly: BLOCKING: <number of blocking points>";
+
+/// Who studies, and what the person asked of it.
+pub struct StudyPlan<'a> {
+    /// The AI that writes the docs.
+    pub writer: &'a crate::BackendEntry,
+    /// The AI that reviews them (it may be the same).
+    pub reviewer: &'a crate::BackendEntry,
+    pub logs: Option<PathBuf>,
+    /// Most write-and-review rounds, 1 to 5.
+    pub rounds: u32,
+    /// The person's notes on the docs, ahead of the reviewer's.
+    pub notes: Option<String>,
+}
 
 /// What a study did.
 #[derive(Debug, Clone, Serialize)]
@@ -154,7 +167,7 @@ fn turn(
         deep: ws.manifest.target == TargetRef::None,
         logs,
         key: crate::cli_agents::acp::key_for(&hub.keys, &entry.config.model, &entry.config.name, entry.config.kind),
-        ..CliSpec::new(entry.config.clone(), entry.options.clone(), false, Some(ws.app_dir()))
+        ..CliSpec::new(entry.config.clone(), crate::BackendOptions { research: true, ..entry.options.clone() }, false, Some(ws.app_dir()))
     };
     let mut conv = crate::cli_agents::conversation(spec);
     conv.send(prompt);
@@ -167,17 +180,20 @@ fn note(ws: &mut Workspace, status: Status, text: &str) -> Result<(), ToolError>
     product_craft_engine::feed::append(ws, product_craft_engine::feed::FeedItem::Step { step: Step::Study, text: text.to_string() })
 }
 
+/// Study `ws` (see [`study_once`]); a failure leaves the project waiting for the person, not
+/// looking busy.
+pub fn study(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &CancelToken, report: &dyn Fn(&str)) -> Result<StudyOutcome, ToolError> {
+    let r = study_once(hub, plan, ws, cancel, report);
+    if let Err(e) = &r {
+        let _ = note(ws, Status::NeedsYou, &format!("The study stopped: {}", e.message));
+    }
+    r
+}
+
 /// Study `ws`: map it, write and review its docs for up to `rounds` rounds, and leave its specs
 /// waiting for the person. `writer` and `reviewer` are the AIs that write and review.
-pub fn study(
-    hub: &AiHub,
-    (writer, reviewer): (&crate::BackendEntry, &crate::BackendEntry),
-    logs: Option<PathBuf>,
-    ws: &mut Workspace,
-    rounds: u32,
-    cancel: &CancelToken,
-    report: &dyn Fn(&str),
-) -> Result<StudyOutcome, ToolError> {
+fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &CancelToken, report: &dyn Fn(&str)) -> Result<StudyOutcome, ToolError> {
+    let StudyPlan { writer, reviewer, logs, rounds, notes } = plan;
     let app = ws.app_dir();
     note(ws, Status::Inspecting, "Mapping the project…")?;
     let map = project_map(&app);
@@ -191,7 +207,11 @@ pub fn study(
         }
     };
     let mut review = String::new();
-    let rounds = rounds.clamp(1, 5);
+    let rounds = (*rounds).clamp(1, 5);
+    // Reviews are numbered on from an earlier study's, so none is written over.
+    let first = std::fs::read_dir(rel_path(&app, REVIEWS_DIR)).map(|d| d.flatten().count() as u32).unwrap_or(0);
+    let inbox_notes = super::notes::notes_dir(&ws.inbox_dir());
+    let mut asked: Vec<String> = notes.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(String::from).into_iter().collect();
     let mut done = 0;
     for round in 1..=rounds {
         note(ws, Status::Inspecting, &format!("Writing the docs (round {round} of up to {rounds})…"))?;
@@ -204,6 +224,21 @@ pub fn study(
         }
         if !ws.manifest.request.trim().is_empty() {
             let _ = write!(prompt, "\n\nWhat the person asked for: {}", ws.manifest.request.trim());
+        }
+        // What the person wrote, in the call or in the box while it worked: read at this step.
+        asked.extend(super::notes::claim(&inbox_notes));
+        if !asked.is_empty() {
+            let _ = write!(
+                prompt,
+                "
+
+The person's notes on the docs. Follow them; they come before the reviewer's:
+- {}",
+                asked.join(
+                    "
+- "
+                )
+            );
         }
         if !review.is_empty() {
             let _ = write!(
@@ -226,12 +261,12 @@ pub fn study(
         report(&format!("Reviewing, round {round}"));
         let (text, cost) = turn(hub, reviewer, logs.clone(), ws, &format!("{REVIEWER}\n\n{}", project_map(&app)), cancel)?;
         add_cost(cost);
-        let rel = format!("{REVIEWS_DIR}/round-{round}.md");
+        let rel = format!("{REVIEWS_DIR}/round-{}.md", first + round);
         product_craft_platform::write_atomic(&rel_path(&app, &rel), format!("{}\n", text.trim_end()).as_bytes())?;
         out.reviews.push(PathBuf::from(rel));
         out.blocking_left = blocking(&text);
         review = text;
-        done = round;
+        done = first + round;
         if out.blocking_left == Some(0) {
             break;
         }

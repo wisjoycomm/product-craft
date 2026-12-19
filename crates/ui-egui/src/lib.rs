@@ -662,6 +662,9 @@ pub struct CraftApp {
     pub preview: Option<String>,
     /// Questions asked about each project's build this session, and their answers (`just_ask`).
     pub asked: std::collections::HashMap<PathBuf, Vec<just_ask::Asked>>,
+    /// Projects being studied (`project_study`), and when the open one's feed was last read.
+    pub studying: std::collections::HashSet<PathBuf>,
+    pub study_read: Option<std::time::Instant>,
     /// Builds whose activity has a window of its own ([`activity_box::windows`]).
     pub activity_windows: Vec<activity_box::PoppedOut>,
     /// Every project's pinned builds, and whether they're running (read by `refresh_pins`).
@@ -859,6 +862,8 @@ impl CraftApp {
             pins: Vec::new(),
             pinned_copy_bytes: None,
             asked: Default::default(),
+            studying: Default::default(),
+            study_read: None,
             activity_windows: Vec::new(),
             pins_read_at: None,
             open_url: None,
@@ -1411,6 +1416,9 @@ impl CraftApp {
             (product_craft_engine::tools::project_tools::USAGE_RESET_TOOL, r) => self.usage_reset(r),
             ("rebuild_question_ask", r) => self.question_done(r),
             ("project_study", r) => {
+                if let Some(root) = params["project"].as_str() {
+                    self.studying.remove(std::path::Path::new(root));
+                }
                 if let Some(ws) = self.workspace.as_mut() {
                     let _ = ws.reload();
                     let ws = ws.clone();
@@ -2611,6 +2619,7 @@ impl CraftApp {
             self.refresh_side_panel();
         }
         self.read_facts(ctx);
+        self.follow_study(ctx);
         self.flush_settings(ctx);
         // A build asked something while the window is behind others: flash it in the taskbar.
         if std::mem::take(&mut self.attention) && !ctx.input(|i| i.viewport().focused.unwrap_or(true)) {

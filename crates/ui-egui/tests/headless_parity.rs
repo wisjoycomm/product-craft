@@ -182,6 +182,8 @@ const ACTIONS: &[Action] = &[
 #[rustfmt::skip]
 const PLUMBING: &[(&str, &str)] = &[
     ("approval_set", "shows the project_approvals_set result for set_approval"),
+    ("study_with", "starts project_study with the person's notes for study_project and a message sent at Study"),
+    ("follow_study", "reads a studied project's saved feed while project_study runs"),
     ("load_asked", "loads kept questions for open_workspace and ask_about_build"),
     ("question_done", "shows the rebuild_question_ask result for ask_about_build"),
     ("run_tool_with", "dispatches run_tool with the caller's investigation-detachment choice"),
