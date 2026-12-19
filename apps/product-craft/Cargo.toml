@@ -17,7 +17,7 @@ product-craft-ai = { workspace = true }
 product-craft-setup = { workspace = true }
 product-craft-ui-egui = { workspace = true }
 craft-nightly = { workspace = true }
-eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11", "persistence"] }
+eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11", "persistence", "clipboard"] }
 log = { workspace = true }
 # The one dialog the app shows itself: when its window can't open, so a start that shows nothing
 # still says why (#166).
