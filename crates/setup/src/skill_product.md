@@ -54,6 +54,19 @@ the chat.
   <png> --scale 2`): that picture is what a visual test compares against.
 - Each call asks the user first unless they allowed it. Don't work around that.
 
+## Testing: report and evidence
+
+Every test run writes `docs/tests/runs/<date-time>/`, which holds `report.md`, `evidence/` (the
+`core_evidence_export` bundle), `shots/` and `logs/`.
+
+- For each case, record the spec and case, the steps, the expected and actual result, the status
+  (`pass`, `fail` or `unmeasured`), and the evidence: `ev_…` ids plus picture and log paths.
+- **No evidence, no pass.** If you couldn't measure a case, mark it `unmeasured` and say why. Never
+  call it a pass.
+- A `same as original` case shows our picture, the original's picture and how close they are.
+- The run header names the computer, OS, git commit and app version. Keep evidence for passes too,
+  and commit the run.
+
 ## Building on a project
 
 - **Edit in place** (a project already under way): work on the user's files, keep what works, change

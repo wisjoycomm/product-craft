@@ -2,7 +2,7 @@
 name: product-craft
 description: Make your own product with Product Craft. Study shipped software as a reference (programs, apps, games, packages, firmware, web bundles) with evidence-backed answers, then write specs, design in FigCraft, build and test. Keeps a durable brief, plan, findings and handoff in the project.
 metadata:
-  version: "3"
+  version: "4"
 ---
 
 # Product Craft: evidence-first investigation

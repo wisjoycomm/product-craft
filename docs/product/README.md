@@ -66,5 +66,25 @@ checking:
 | Behaviour matches the reference | `runtime_captures_compare`, `web_snapshots_compare` |
 | An open question is answered | `core_unknown_add`, `core_unknown_verify` |
 
-Still to build: a tool that reads the cases in `docs/product/specs/`, runs them and writes a pass/fail
-report to `docs/product/tests/`.
+### Every run leaves a report and evidence
+
+```
+docs/product/tests/runs/<date-time>/
+  report.md     pass / fail / unmeasured for each spec and case
+  evidence/     the run's evidence bundle (core_evidence_export)
+  shots/        our app, the FigCraft design, the original, and the difference
+  logs/         build and test output, UI walkthroughs
+```
+
+For each case the report gives the spec and case, the steps taken, the expected and actual result,
+the status, and the evidence: `ev_…` ids and the paths of its pictures and logs. A `same as
+original` case shows our picture, the original's picture and how close they are. The run header
+names the computer, OS, git commit and app version.
+
+- **No evidence, no pass.** A case that could not be measured is `unmeasured` with its reason, never
+  `pass`.
+- Passes keep their evidence too, not only failures.
+- Reports are committed with the project, so another computer or a reviewer sees the same run.
+
+Still to build: the tool that reads the cases in `docs/product/specs/`, runs them and writes this
+report.
