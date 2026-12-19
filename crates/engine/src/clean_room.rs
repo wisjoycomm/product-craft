@@ -144,9 +144,20 @@ pub const TOOLS: &[&str] = &[
     "adb_app_force_stop",
 ];
 
+/// Plugin tools whose config says they work only on our own files (`clean_room = true`), set when
+/// the plugins are installed.
+static OWN_WORK: product_craft_platform::sync::Mutex<Vec<&'static str>> = product_craft_platform::sync::Mutex::new(Vec::new());
+
+/// Let these plugin tools run in Clean room.
+// ponytail: only adds, so turning `clean_room` off takes effect at the next start; make it
+// per-session if plugins ever reload without a restart.
+pub(crate) fn add_own_work(ids: Vec<&'static str>) {
+    OWN_WORK.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(ids);
+}
+
 /// Whether `id` runs in Clean room.
 pub fn allows(id: &str) -> bool {
-    TOOLS.contains(&id)
+    TOOLS.contains(&id) || OWN_WORK.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&id)
 }
 
 const REASON: &str = "This looks inside the original (its code, files or page source), which Clean room never does.";
