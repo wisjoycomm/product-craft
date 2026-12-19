@@ -34,6 +34,7 @@ name = "Notes"          # shown to people (default: the id)
 command = "notes-mcp"
 args = ["--stdio"]
 consent = true          # ask before each call (the default): it runs someone else's code
+# clean_room = true     # its tools run without Deep mode; only for a server that never touches a target
 # enabled = false       # keep it configured but off
 # env = { NOTES_DIR = "C:/notes" }
 

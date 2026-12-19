@@ -272,6 +272,7 @@ fn mcp_plugin(p: AddPluginParams) -> crate::plugins::McpPlugin {
         headers: p.headers,
         enabled: true,
         consent: true,
+        clean_room: false,
     }
 }
 

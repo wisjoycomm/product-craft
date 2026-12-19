@@ -44,10 +44,14 @@ We connect to it through its MCP server as a plugin:
 id = "figcraft"
 name = "FigCraft"
 command = "figcraft-cli"
-args = ["mcp", "--headless", "--automation-read-root", "docs/product/design", "--automation-write-root", "docs/product/design"]
+args = ["mcp", "--headless", "--automation-read-root", "D:/…/docs/product/design", "--automation-write-root", "D:/…/docs/product/design"]
+clean_room = true   # it only edits our own designs, so it runs without Deep mode
 ```
 
-Then run `product-craft-cli plugins-refresh --allow-run`. Its tools show up as `figcraft_*`. To get a
+Or add it with `product-craft-cli plugins-add`, then set `clean_room = true` by hand. Only
+config.toml can set it, so an agent cannot give itself a way around Clean room. Then run
+`product-craft-cli plugins-refresh --allow-run`. Its tools show up as `figcraft_*`, and each call
+asks first unless you pass `--allow-run`. To get a
 reference picture for a test, run `figcraft-cli render <file>.figcraft -o <file>.png --scale 2`.
 
 ## Testing like a tester

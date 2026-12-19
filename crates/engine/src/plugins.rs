@@ -70,6 +70,10 @@ pub struct McpPlugin {
     /// Ask before each call (it runs someone else's code). Default true.
     #[serde(default = "yes")]
     pub consent: bool,
+    /// Its tools run in Clean room: set only for a server that never touches a target, such as a
+    /// design tool working on our own files. Only config.toml can set it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clean_room: bool,
 }
 
 fn yes() -> bool {
@@ -227,6 +231,7 @@ fn effects_of(t: &RemoteTool, consent: bool, remote: bool) -> Effects {
 pub fn install(session: &mut Session) -> Vec<RuntimeTool> {
     let mut plugins = Plugins::default();
     let mut tools = Vec::new();
+    let mut own_work = Vec::new();
     let config = session.config_dir();
     for p in session.settings.plugins.mcp.iter().filter(|p| p.enabled) {
         if let Some(problem) = p.problem() {
@@ -245,6 +250,9 @@ pub fn install(session: &mut Session) -> Vec<RuntimeTool> {
             let schema = if t.input_schema.is_object() { t.input_schema.clone() } else { json!({"type": "object"}) };
             let leaked: &'static str = Box::leak(id.clone().into_boxed_str());
             plugins.routes.insert(leaked, Route { server: p.id.clone(), remote: t.name.clone() });
+            if p.clean_room {
+                own_work.push(leaked);
+            }
             tools.push(RuntimeTool {
                 id,
                 title: t.title.clone().unwrap_or_else(|| format!("{}: {}", p.display_name(), t.name)),
@@ -260,6 +268,7 @@ pub fn install(session: &mut Session) -> Vec<RuntimeTool> {
         plugins.servers.insert(p.id.clone(), (p.clone(), Mutex::new(None)));
     }
     session.ext.insert(Arc::new(plugins));
+    crate::clean_room::add_own_work(own_work);
     crate::wasm_plugins::install(session, &mut tools);
     tools
 }
@@ -414,7 +423,28 @@ mod tests {
             headers: BTreeMap::new(),
             enabled: true,
             consent: true,
+            clean_room: false,
         }
+    }
+
+    #[test]
+    fn only_a_plugin_marked_clean_room_runs_in_clean_room() {
+        let mut s = crate::testing::session();
+        let config = s.config_dir();
+        for id in ["own_design_for_tests", "other_design_for_tests"] {
+            let p = McpPlugin { id: id.into(), ..plugin("x") };
+            std::fs::create_dir_all(config.join("plugins")).unwrap();
+            std::fs::write(p.cache_path(&config), r#"[{"name": "draw"}]"#).unwrap();
+        }
+        s.settings.plugins.mcp = vec![
+            McpPlugin { id: "own_design_for_tests".into(), clean_room: true, ..plugin("x") },
+            McpPlugin { id: "other_design_for_tests".into(), ..plugin("x") },
+        ];
+        assert_eq!(install(&mut s).len(), 2);
+        assert!(crate::clean_room::allows("own_design_for_tests_draw"));
+        assert!(!crate::clean_room::allows("other_design_for_tests_draw"), "plugins need Deep mode by default");
+        let parsed: PluginSettings = toml::from_str("[[mcp]]\nid = \"notes\"\ncommand = \"notes-mcp\"\n").unwrap();
+        assert!(!parsed.mcp[0].clean_room);
     }
 
     #[test]
