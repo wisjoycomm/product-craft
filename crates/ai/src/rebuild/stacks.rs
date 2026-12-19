@@ -223,6 +223,21 @@ pub fn toolchain_for(stack: &str, chosen: Option<&str>, app: &std::path::Path) -
     own_toolchain(stack, chosen, app).or_else(|| toolchain_in(app))
 }
 
+/// The folders right inside `app` that hold a project of their own, with its toolchain, sorted by
+/// name: the parts of a person's repository that has none at its root (`web/`, `server/`). Hidden
+/// folders, dependency and build output, and our own records are skipped.
+pub fn parts_in(app: &std::path::Path) -> Vec<(std::path::PathBuf, &'static Toolchain)> {
+    let Ok(entries) = std::fs::read_dir(app) else { return Vec::new() };
+    let mut dirs: Vec<std::path::PathBuf> = entries.flatten().take(256).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    let skipped = |n: &str| {
+        n.starts_with('.')
+            || ["node_modules", "target", "dist", "build"].contains(&n)
+            || product_craft_engine::workspace::OWN_NAMES.iter().any(|o| o.trim_end_matches('/') == n)
+    };
+    dirs.into_iter().filter(|d| d.file_name().and_then(|n| n.to_str()).is_some_and(|n| !skipped(n))).filter_map(|d| toolchain_in(&d).map(|t| (d, t))).collect()
+}
+
 /// Each language's files in `app` ([`Toolchain::marker_files`]) with their size and time, to tell
 /// what a builder's turn wrote from what was there before it; None for a language whose folder
 /// was too big to read whole.
