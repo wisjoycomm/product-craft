@@ -327,6 +327,15 @@ pub(crate) fn status_line_w(ui: &mut Ui, choice: &ModelChoice, test: Option<&Tes
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width.max(0.0), STATUS_H), egui::Sense::hover());
     let mut line = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let small = |text: String, color| egui::Label::new(egui::RichText::new(text).size(crate::theme::CAPTION).color(color)).truncate();
+    // A cut-off line can't be selected whole: right-click copies all of it.
+    let copyable = |r: egui::Response, full: &str| {
+        r.on_hover_text(full).context_menu(|ui| {
+            if widgets::menu_item(ui, false, tr("Copy")).clicked() {
+                ui.ctx().copy_text(full.to_owned());
+                ui.close();
+            }
+        });
+    };
     let loading = |ui: &mut Ui, text: &str| {
         ui.add(widgets::Spinner::new().size(crate::theme::CAPTION).color(t.accent));
         ui.add(small(tr(text), t.text_faint));
@@ -334,18 +343,18 @@ pub(crate) fn status_line_w(ui: &mut Ui, choice: &ModelChoice, test: Option<&Tes
     match test {
         Some(TestLine::Running) => loading(&mut line, "Testing… a model that isn't loaded yet can take a minute"),
         Some(TestLine::Said(words)) => {
-            line.add(small(words.clone(), t.success)).on_hover_text(words);
+            copyable(line.add(small(words.clone(), t.success)), words);
         }
         Some(TestLine::Answered(s)) => {
             line.add(small(trf("Answered in {seconds} s", &[("seconds", &format!("{s:.1}"))]), t.success));
         }
         Some(TestLine::Failed(e)) => {
-            line.add(small(e.clone(), t.danger)).on_hover_text(e);
+            copyable(line.add(small(e.clone(), t.danger)), e);
         }
         None if choice.loading() => loading(&mut line, if checkpoints { "Looking for checkpoints…" } else { "Looking for models…" }),
         None => {
             if let Some(e) = &choice.error {
-                line.add(small(e.clone(), t.danger)).on_hover_text(e);
+                copyable(line.add(small(e.clone(), t.danger)), e);
             } else if let Some(note) = choice.chosen_note() {
                 line.add(small(note.clone(), t.text_faint)).on_hover_text(note);
             } else if !checkpoints && choice.models.len() > 1 && choice.free_count() > 0 {
