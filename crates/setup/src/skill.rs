@@ -7,17 +7,18 @@ use std::path::{Path, PathBuf};
 /// Folder name under each skills directory.
 pub const SKILL_DIR: &str = "product-craft";
 /// Bumped whenever the skill text changes.
-pub const SKILL_VERSION: &str = "2";
+pub const SKILL_VERSION: &str = "3";
 /// How an installed SKILL.md identifies itself as ours.
 pub const SKILL_PREFIX: &str = "---\nname: product-craft\n";
 const REFERENCE_MARKER: &str = "<!-- product-craft skill reference -->";
 
 pub const SKILL_MD: &str = include_str!("skill.md");
 pub const RECOVERY_MD: &str = include_str!("skill_recovery.md");
+pub const PRODUCT_MD: &str = include_str!("skill_product.md");
 
 /// The managed files, relative to `<skills dir>/product-craft/`.
-pub fn files() -> [(&'static str, &'static str); 2] {
-    [("SKILL.md", SKILL_MD), ("references/recovery.md", RECOVERY_MD)]
+pub fn files() -> [(&'static str, &'static str); 3] {
+    [("SKILL.md", SKILL_MD), ("references/recovery.md", RECOVERY_MD), ("references/product.md", PRODUCT_MD)]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -149,6 +150,7 @@ mod tests {
     fn content_is_ours_and_teaches_the_loop() {
         assert!(SKILL_MD.starts_with(SKILL_PREFIX));
         assert!(RECOVERY_MD.starts_with(REFERENCE_MARKER));
+        assert!(PRODUCT_MD.starts_with(REFERENCE_MARKER), "uninstall only removes marked references");
         assert!(SKILL_MD.contains(&format!("version: \"{SKILL_VERSION}\"")));
         for t in [
             "core_investigation_show",
@@ -169,7 +171,7 @@ mod tests {
     fn install_update_uninstall() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(inspect(dir.path()), SkillState::Missing);
-        assert_eq!(install(dir.path()).unwrap().len(), 2);
+        assert_eq!(install(dir.path()).unwrap().len(), files().len());
         assert_eq!(inspect(dir.path()), SkillState::Current);
         assert!(install(dir.path()).unwrap().is_empty());
         assert!(plan(dir.path()).iter().all(|a| a.action == "already_current"));
