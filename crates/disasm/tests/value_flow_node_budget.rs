@@ -1,6 +1,6 @@
-use craft_anything_disasm::dataflow::def_use;
-use craft_anything_disasm::{Image, Limits, NoControl, Program};
-use craft_anything_formats::Arch;
+use product_craft_disasm::dataflow::def_use;
+use product_craft_disasm::{Image, Limits, NoControl, Program};
+use product_craft_formats::Arch;
 use std::sync::Arc;
 
 fn program(bytes: Vec<u8>, arch: Arch) -> (Image, Program) {

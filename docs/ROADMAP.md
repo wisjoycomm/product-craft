@@ -139,10 +139,10 @@ nothing below should hold it up for long.
 - [x] A start that dies before its window (a native driver crash leaves no dialog or log, #74, #104,
       #33) is remembered: `starting` beside `desktop.log` is written before the window is asked for
       and removed once it's open, and a start that finds it draws with WARP that once
-- [x] List `craft-anything-cli` in AppStream metainfo `<provides>` so package managers and software
+- [x] List `product-craft-cli` in AppStream metainfo `<provides>` so package managers and software
       centres know the CLI ships with the package (it is inside the AppImage and Flatpak but not on
       the host's PATH)
-      (`apps/craft-anything/src/start_guard.rs`)
+      (`apps/product-craft/src/start_guard.rs`)
 - [x] Live-check the start fallback on Windows: make a start die before its window (kill the
       process at launch), start again, and see `desktop.log` say it drew without the graphics card
       and log `drawing with` an adapter of type `Cpu` (WARP), and that the window opens. Passed on
@@ -158,7 +158,7 @@ nothing below should hold it up for long.
       `CreatePipelineState`) on AMD, Intel and NVIDIA cards and on WARP too (lightcraft#812,
       pdfcraft#1046, wgpu#10771), so the software retry failed the same way every start, and the
       dialog only said to update the driver. Each failed start now moves on to the next renderer
-      (DX12 → WARP → Vulkan → GL, `apps/craft-anything/src/renderer.rs`), keeps the one that worked
+      (DX12 → WARP → Vulkan → GL, `apps/product-craft/src/renderer.rs`), keeps the one that worked
       for this app version, and starts again by itself after a wgpu error. Checked with a build
       that failed every DX12 start; the real failure wasn't reproduced (STATUS.md)
       — claimed: 00xJS, branch bugfix/r5.1-renderer-fallback
@@ -190,7 +190,7 @@ Owner: maintainers · Status: in progress
       — claimed: Codex, branch bugfix/r5.2-watched-launch-tests
 - [x] Run PR #1030's shell-free parent/descendant fixture and startup-timeout cleanup test
       on Windows; the contributor reproduced startup failure and leaked processes on 07671fe.
-      Verified on Windows 11: `cargo test -p craft-anything-platform --lib process::launch_tests`
+      Verified on Windows 11: `cargo test -p product-craft-platform --lib process::launch_tests`
       passed five runs (11 passed, 6 ignored, the six being the stand-ins),
       `stopping_a_watched_program_stops_its_descendant` and
       `a_descendant_startup_timeout_stops_the_watched_launch` among them; after the runs and a 35 s
@@ -314,7 +314,7 @@ only when it's green and a maintainer has fully reviewed it, code as well as wor
 - [x] `process::launch_tests::a_watched_program_can_be_stopped` leaves its `sleep 30` (Windows:
       `ping -n 30`) running, on `main` too: `stop` ends the shell but not what the shell started
       (#1027). Verified on Windows 11: after the test (5 runs) and after the whole
-      `craft-anything-platform` suite plus a 35 s wait, `tasklist` showed no `PING.EXE`. Not
+      `product-craft-platform` suite plus a 35 s wait, `tasklist` showed no `PING.EXE`. Not
       checked: a panic before `stop`, dropping the handle without `stop`, Windows 10 or Server
       — claimed: yashpatadiya1724-cmyk, branch docs/r5.2-watched-stop-windows-check
 - [x] `a_helper_is_judged_by_whether_it_runs` (ai crate) sometimes failed when several crates'
@@ -369,7 +369,7 @@ only when it's green and a maintainer has fully reviewed it, code as well as wor
 - [x] Let people choose how the window draws without an environment variable (owner's decision
       on the Radeon line above): Settings › General › "Draw the window with" on Windows
       (Automatic, DirectX 12, Windows' software renderer, Vulkan, OpenGL; `settings_set renderer
-      gl` without the app). `WGPU_BACKEND` and `CRAFT_ANYTHING_RENDERER` still win; a chosen
+      gl` without the app). `WGPU_BACKEND` and `PRODUCT_CRAFT_RENDERER` still win; a chosen
       renderer whose start never opens the window is set aside for the Automatic chain until a
       start happens with another choice (or the app updates): choosing another and then the
       failed one again before restarting leaves it set aside. Each start writes what it draws with
@@ -387,7 +387,7 @@ only when it's green and a maintainer has fully reviewed it, code as well as wor
 - [ ] Report WARP's sampling cost upstream (egui-wgpu: leave the sampler out of the pipeline when it
       filters by hand; wgpu: why WARP samples slowly, the sampler heap being the suspect). Drop
       `vendor/egui-wgpu` only once an upstream fix ships and the before/after WARP measurement in
-      `vendor/egui-wgpu/CRAFT_ANYTHING.md` shows no regression
+      `vendor/egui-wgpu/PRODUCT_CRAFT.md` shows no regression
 - [x] STATUS.md has rows twice, kept by squash merges of PRs that edited the same row: OpenCode
       models and thinking (three copies that disagree about SSH), Claude desktop app without Claude
       Code, Websites as targets, Desktop app and CLI; `docs/opencode.md` has a paragraph twice.
@@ -512,7 +512,7 @@ Every round spends the person's money or quota. One that can't do anything shoul
       bytes as `usage.json`. Unit test of the retry (#2212 review)
       — #2493; claimed: rmsff, branch bugfix/r5.3-usage-reset-follow-up
 - [x] On a drive without hard links, a reset checked that no record was set aside and then
-      renamed `usage.json` over the name, so a second Craft Anything resetting in between could
+      renamed `usage.json` over the name, so a second Product Craft resetting in between could
       replace the set-aside record. It now creates `usage.unreadable.json` only where nothing is
       (`create_new`), copies the record into it and then replaces `usage.json`. Unit test with
       linking made to fail (#2212 review)
@@ -636,7 +636,7 @@ Every round spends the person's money or quota. One that can't do anything shoul
 - [x] An OpenCode builder wrote its own progress notes (`{"step":"done",…}`) to
       `inbox/build-progress.json`, so every run after it stopped at "Couldn't read
       inbox/build-progress.json: unknown field `step`", with no way forward given. Only a build
-      started in the person's own folder is told to leave Craft Anything's records alone: tell every
+      started in the person's own folder is told to leave Product Craft's records alone: tell every
       builder, and say in the error that something else wrote the file and how to go on
       — claimed: youkaicountry, branch bugfix/r5.3-builder-wrote-progress-record
 - [x] A builder turn that did nothing no longer uses up the request without a word (#2431: a
@@ -717,7 +717,7 @@ Every round spends the person's money or quota. One that can't do anything shoul
 - [ ] Watch a real long build step (a Claude Code subagent's `find /` on Windows, as in #2429) and
       check the note appears once, names the command, and stops after Pause
 - [x] The command limit's note on a builder that has our tools (Codex, OpenCode) says the limit
-      reaches the commands it runs through Craft Anything, as Codex builds do since #2864, and not
+      reaches the commands it runs through Product Craft, as Codex builds do since #2864, and not
       its own shell commands; it said the limit reached none of them (#2973) — claimed:
       justinjohn0306, branch bugfix/r5.3-codex-limit-note
 
@@ -875,7 +875,7 @@ been run live.
       — claimed: youkaicountry, branch bugfix/r5.4-blind-builder-prompts
 - [x] The carry-on and follow-up prompts (`continue_prompt`, `follow_up`) ask an API-loop builder
       to check its work with rebuild_check, which the loop refuses while it builds; only its first
-      message says so. Say "Craft Anything checks it after your turn" there instead
+      message says so. Say "Product Craft checks it after your turn" there instead
       — claimed: Afloat16, branch bugfix/r5.4-api-follow-up-check
 - [x] When a server refuses a request for its context window and says the size (Ollama, llama.cpp,
       OpenAI-style), fit the conversation to that window and ask once more, else say how to raise it (#962)
@@ -1104,7 +1104,7 @@ Owner: open · Status: todo
       a moment for the exit. The wait after a failed write has no test of its own (it's a race)
 - [x] An API backend's failure log leaves out what the service said: `write_failure_log` wrote
       the error's message, where a service or a proxy in front of it can repeat the key or words
-      from the request (raised in review of #1049). It keeps Craft Anything's code, the HTTP
+      from the request (raised in review of #1049). It keeps Product Craft's code, the HTTP
       status, the context window and request size, and the service's error code only when it is
       one of `failure::KNOWN_PROVIDER_ERRORS`
       — claimed: scks1, branch bugfix/r5.5-api-failure-log-service-text
@@ -1238,7 +1238,7 @@ yet, and the quick start is how every new person begins.
       Deep mode)
       — claimed: Fadlalla-ai, branch test/ghidra-setup-linux
 - [ ] Ghidra setup tried for real on macOS (the Java pins were checked by tests only)
-- [x] Ghidra 12.2 is the release Craft Anything installs, with Temurin 25, which 12.2 needs (12.1.4 is no
+- [x] Ghidra 12.2 is the release Product Craft installs, with Temurin 25, which 12.2 needs (12.1.4 is no
       longer an install target, but a kept one: it still works and its listing says a newer version exists;
       its Java floor is 21). Homebrew's Ghidra formula is found with no setting —
       `opt/ghidra/libexec/support/analyzeHeadless` under `/opt/homebrew` and `/usr/local`, with a
@@ -1464,7 +1464,7 @@ Owner: maintainers · Status: in progress
       requirements summary now name Xcode, matching the guided step.
 - [x] Find Visual Studio's C++ tools on Windows when Visual Studio is installed outside Program
       Files (through the Visual Studio Installer's `ProgramData` instance state or developer
-      environment variables, #669, [PR #726](https://github.com/storytold/craft-anything/pull/726))
+      environment variables, #669, [PR #726](https://github.com/wisjoycomm/product-craft/pull/726))
       — claimed: riyaz, branch `bugfix/r1.6-windows-vs-cpp-tools`
 - [x] Find Unreal Engine and the Epic Games Launcher when a newer launcher installed them (#2980):
       read its per-install records and the rebuilt launcher's list, not only `LauncherInstalled.dat`
@@ -1503,7 +1503,7 @@ Owner: open · Status: in progress
       is a symlink to another (`/bin` -> `/usr/bin`, so both spell the same program, #1550):
       compare where the copies really are before counting them
       — claimed: muraa-p, branch bugfix/1550-doctor-symlink
-- [x] `doctor` looks a registration's bare command (`craft-anything-cli`, as a hand-made entry
+- [x] `doctor` looks a registration's bare command (`product-craft-cli`, as a hand-made entry
       names it) up on PATH, as the app starting it does, instead of calling it missing.
       — claimed: Plastic-time, branch bugfix/r2.2-doctor-cli-on-path
 - [x] Follow `QODER_CONFIG_DIR` for Qoder's `skills` directory as well as `settings.json`, and expand leading `~\` backslash home prefixes in setup environment overrides on Windows.
@@ -1524,7 +1524,7 @@ Owner: open · Status: in progress
       only for Grok. Clean room, deep chat, and questions are refused, because Grok can read and
       edit without a permission request. Verified against Grok 1.0.77's ACP handshake and
       `session/set_config_option` (the CLI `--model` flag does not stick after `session/new`). A
-      live deep build on 2026-11-06 (Grok 1.0.77) finished, called the Craft Anything server, and
+      live deep build on 2026-11-06 (Grok 1.0.77) finished, called the Product Craft server, and
       answered one permission request. Clean room and deep chat were not run live; those runs
       are refused.
       See [Grok Build](grok.md).
@@ -1591,12 +1591,12 @@ Owner: open · Status: in progress
       and model-with-variant command forms, and share transport selection between preflight and runs.
 - [x] Rebase after #567 and translate the ten model-selection strings and two agent tool titles
       in the Russian catalogue, restoring coverage and catalogue key parity.
-- [x] Supply and verify the run's Craft Anything MCP server in native OpenCode before enabling
+- [x] Supply and verify the run's Product Craft MCP server in native OpenCode before enabling
       explicit model/thinking execution: a config file in `OPENCODE_CONFIG` with `run --standalone`
       (verified live locally). — claimed: advokat11, branch bugfix/r2.2-opencode-native-mcp
-- [x] Hand native OpenCode runs over SSH the Craft Anything MCP server (the config file is local).
-      One `ssh` run checks `craft-anything-cli` is on the host's PATH and writes the config on the
-      host (`~/.cache/craft-anything/`, mode 600, atomic rename); the builder fails fast with the
+- [x] Hand native OpenCode runs over SSH the Product Craft MCP server (the config file is local).
+      One `ssh` run checks `product-craft-cli` is on the host's PATH and writes the config on the
+      host (`~/.cache/product-craft/`, mode 600, atomic rename); the builder fails fast with the
       fix if the helper is missing. Verified: POSIX-shell regression test (`the_remote_line_runs_on_a_posix_shell`)
       and an SSH round-trip to localhost (probe, byte-exact write, mode, cleanup). Not run with a live
       agent over SSH. — claimed: jelassiaymen94, branch feature/r2.2-opencode-remote-mcp
@@ -1620,15 +1620,15 @@ Owner: open · Status: in progress
       OpenCode 2.2.5 on Windows: a killed `run --standalone` session stays `running` and the
       service resumes it; `session delete --standalone` removes it without resuming it
       — claimed: justinjohn0306, branch bugfix/r2.2-opencode-interrupted-sessions
-- [x] When Craft Anything itself is killed mid-turn (uninstalled, a crash; closing the app during a
+- [x] When Product Craft itself is killed mid-turn (uninstalled, a crash; closing the app during a
       build isn't known to wait for the delete either), no turn is left to delete the OpenCode
       session, and the service still resumes it (#1115): each turn records its session under a
       lock the system drops when the process ends; the next agent turn and
-      `craft-anything-cli uninstall` delete the sessions of records nobody holds. Over SSH, the
+      `product-craft-cli uninstall` delete the sessions of records nobody holds. Over SSH, the
       delete runs on the host too
       — claimed: justinjohn0306, branch bugfix/r2.2-opencode-leftover-sessions
 - [x] Sweep leftover agent sessions when the desktop app starts, not only at the next agent turn
-      or `craft-anything-cli uninstall` (#1115) — a background thread at start-up, so a delete
+      or `product-craft-cli uninstall` (#1115) — a background thread at start-up, so a delete
       over SSH can't hold up the window
       — claimed: AlexJoaquimPereira, branch bugfix/r2.2-startup-session-sweep
 - [ ] A turn stopped before OpenCode's first event leaves no session id to delete: OpenCode names its
@@ -1644,7 +1644,7 @@ Owner: open · Status: in progress
       host still holds a session, rather than forgetting it
       — claimed: Plastic-time, branch bugfix/r2.2-keep-unreachable-ssh-session-record
 - [ ] Removing the app through the system's own uninstaller or a launcher runs none of our
-      clean-up, so recorded OpenCode sessions stay (#1115); only `craft-anything-cli uninstall`
+      clean-up, so recorded OpenCode sessions stay (#1115); only `product-craft-cli uninstall`
       sweeps them. Say so in the uninstall docs, and sweep from each package's removal step
       where the package format has one
 - [x] OpenCode's model discovery (`api model.list`, run before every turn to check the chosen
@@ -1737,7 +1737,7 @@ Owner: open · Status: in progress
       — claimed: FuryNocturn, branch bugfix/r2.2-codex-blocked-tool-hint
 - [ ] Codex (#1867): a Codex build refused `build_command_run`, so it couldn't run `npm install`
       or any build command and stopped with the build unchecked. Approve it on Codex's side for
-      builds only; Craft Anything's own approval still judges each command, as for other builders
+      builds only; Product Craft's own approval still judges each command, as for other builders
       — claimed: justinjohn0306, branch bugfix/r2.2-codex-build-commands
 - [x] Codex's approval guidance now adds the tool inside the inline `tools` table setup writes;
       the dotted-table form failed with "cannot extend value of type inline table with a dotted
@@ -1810,7 +1810,7 @@ Owner: open · Status: in progress
 - [x] A Hermes `config.yaml` that starts with a byte-order mark gets our entry in its own
       `mcp_servers` table, not in a second one that hides the person's servers from Hermes.
       — claimed: Plastic-time, branch bugfix/r2.2-yaml-config-bom
-- [x] Match YAML block mapping keys across optional whitespace before the colon and require a mapping-indicator boundary after it, so `mcp_servers :` is updated in place and plain keys containing colons (`craft-anything:dev`) are left untouched.
+- [x] Match YAML block mapping keys across optional whitespace before the colon and require a mapping-indicator boundary after it, so `mcp_servers :` is updated in place and plain keys containing colons (`product-craft:dev`) are left untouched.
       — claimed: Plastic-time, branch bugfix/r2.2-yaml-mapping-key-boundaries
 - [x] Report dedicated `ActionKind::Invalid` uninstall diagnostics and remediations when a config blocks `setup::uninstall` (unremovable flow/escaped entries, malformed syntax, invalid UTF-8, or I/O errors), and distinguish invalid UTF-8 from permission errors across `plan`, `doctor`, and `uninstall`.
       — claimed: Plastic-time, branch bugfix/r2.2-uninstall-blocking-diagnostics
@@ -2200,26 +2200,26 @@ Owner: open · Status: in progress
 
 ### R2.8 Clean room means clean room
 Owner: maintainers · Status: in progress
-- [x] A remote (SSH) builder needs a craft-anything-cli that knows `--deep` and `--clean-room`.
+- [x] A remote (SSH) builder needs a product-craft-cli that knows `--deep` and `--clean-room`.
       Every release from 0.1.0 declares both as global flags and applies them in `mcp`, and has
       `mcp --all-tools`, the only flags a remote tool server gets; a test fails when `mcp_for`
       gives it another. Claude Code and Codex builds over SSH now check the host has
-      `craft-anything-cli` before starting, as OpenCode's did — PR #1211; claimed: rmsff, branch
+      `product-craft-cli` before starting, as OpenCode's did — PR #1211; claimed: rmsff, branch
       test/r2.8-remote-cli-flags
-- [ ] A remote builder's `craft-anything-cli` should know `CRAFT_ANYTHING_AGENT` (#1022), which no
+- [ ] A remote builder's `product-craft-cli` should know `PRODUCT_CRAFT_AGENT` (#1022), which no
       release up to 0.5.0 reads: there, a CLI the builder starts calls tools as the person. Today
       that loosens nothing of the build's (the remote tool server has no project or inbox). Check
       it before a build once a release has it: version numbers can't tell (`main` says 0.4.0), so
       ask the CLI itself
 - [x] Only the person gives what a build may do. An agent (an MCP client, or a CLI a builder
-      runs with the agent marker `CRAFT_ANYTHING_AGENT` set) can't answer an approval card,
+      runs with the agent marker `PRODUCT_CRAFT_AGENT` set) can't answer an approval card,
       though it may still answer the builder's questions; it may read, lower or turn off an
       existing project's asset spending, never raise the budget or turn generation on; and the
       CLI ignores `--allow-run` while the marker is set, saying so on stderr. The person answers
       and loosens these in the app or with the CLI, as before; the idea came from PR #503. Not
       covered: a builder that clears the marker in its own shell (the open R2.9 item on
       "commands: allow"), and starting a new project with generation on (the next item)
-- [x] An agent's own CLI keeps its run's Clean room. The app sets `CRAFT_ANYTHING_AGENT` to the
+- [x] An agent's own CLI keeps its run's Clean room. The app sets `PRODUCT_CRAFT_AGENT` to the
       run's mode (`deep` or `clean-room`), and a CLI an agent runs takes that mode: `--deep`
       (before or after the tool name, or to `mcp`) and saved Deep mode are ignored in a Clean
       room run, with a note on stderr; any other value (an older app's `1`) counts as Clean room.
@@ -2234,7 +2234,7 @@ Owner: maintainers · Status: in progress
       `set_person` re-read the file to keep the person's fields, and wrote the run's older copy
       anyway when that read failed; they now return the read error and write nothing, as
       `try_set_person` did. A project with no file yet is still written
-- [x] A builder can't save a generated picture or model over Craft Anything's own records or
+- [x] A builder can't save a generated picture or model over Product Craft's own records or
       outside app/ through another spelling of a name (a trailing dot or space, `:`, a short name
       like `NAME~1`), another letter case or a link, nor over a folder; a picture a 3D model is
       made from can't be read through a link out of the project. Ideas from PR #503
@@ -2331,7 +2331,7 @@ Gaps found while using the app for real projects.
 - [ ] While "commands" are allowed (Auto mode's default), a builder can run any program. Commands
       that name `craft.json`, the inbox or the approvals tool count as system changes, and our CLI
       started inside an agent calls tools as an agent, but a script that builds the path, or
-      unsets `CRAFT_ANYTHING_AGENT`, isn't caught. Keep the person's choices where a builder's
+      unsets `PRODUCT_CRAFT_AGENT`, isn't caught. Keep the person's choices where a builder's
       shell can't write them, or say plainly that "commands: allow" trusts the builder
 - [x] When project approvals refuse an action, show the kind and how to ask before trying it
       again in the build feed. Repeat refusals of the same kind share one notice.
@@ -2593,7 +2593,7 @@ Gaps found while using the app for real projects.
       dialog that ends later, so a version made on Make can't edit that project, and an address
       in its request isn't read as an original to recreate (review of #686) — claimed: xerenon, branch bugfix/r2.9-own-project-review; PR #750
 - [x] `build_files_list` lists an edited-in-place project from the project folder itself, not a
-      missing or nested `app/`, and leaves Craft Anything's own records out
+      missing or nested `app/`, and leaves Product Craft's own records out
       — claimed: AlexJoaquimPereira, branch `bugfix/r2.9-build-files-in-place`; commit 1ffeb40
 - [x] `build_file_read` read the whole project file into memory before paging, so a large
       generated file under `app/` could freeze or kill the app; it now refuses a file over 16 MiB
@@ -2792,7 +2792,7 @@ Gaps found while using the app for real projects.
       save isn't recovered over it. The test through a real link skips itself on a Windows account
       that can't create links (as here), so that path ran only from what the system answers
       — claimed: hichang4u, branch bugfix/r2.9-config-link-no-target
-- [x] A website build has no `dev` or `start` script, since Craft Anything serves its built
+- [x] A website build has no `dev` or `start` script, since Product Craft serves its built
       folder itself, so outside the app there was nothing to run (#1590): the builder writes
       app/README.md saying how to build it and which folder to serve
       — claimed: justinjohn0306, branch bugfix/r2.9-site-readme-how-to-run
@@ -2834,7 +2834,7 @@ Gaps found while using the app for real projects.
       came from the person's own browser. A restricted MCP server refuses it. Tested against a
       stand-in endpoint; not run with a real browser
       — PR #2242; claimed: rmsff, branch feature/r2.9-study-running-browser
-- [ ] Offer the person's own running browser in the app and in `craft-anything-cli rebuild`: only
+- [ ] Offer the person's own running browser in the app and in `product-craft-cli rebuild`: only
       `web_site_open` takes `cdp_endpoint`, so Make's study still uses a private browser
 - [ ] A browser that serves only a `ws://` browser address and no `/json` list can't be used for
       a study yet: the tab is found through `/json/list`
@@ -2984,7 +2984,7 @@ Gaps found while using the app for real projects.
 - [ ] One build lock per project across processes: a CLI `rebuild` start must not clear a desktop
       run's saved `last_run` tally, and two processes must not build one project at once. Needed by
       R2.11 and by R5.3's Try again line (review of #2820)
-- [ ] A portable copy (`portable.txt`) or one run with `CRAFT_ANYTHING_CONFIG_DIR` saves its
+- [ ] A portable copy (`portable.txt`) or one run with `PRODUCT_CRAFT_CONFIG_DIR` saves its
       window state (last project, unsent Make request and chat text) to the per-user `app.ron`,
       shared with the installed app and every other copy (#2893). Save it in that config dir
       — claimed: justinjohn0306, branch bugfix/r2.9-portable-ui-state
@@ -3157,7 +3157,7 @@ Owner: open · Status: in progress
       — claimed: Afloat16, branch feature/r3.9-unreal-float-textures-20261109
       Source `75b507c0b96f`; [format checks](https://github.com/Afloat16/claude-mem/actions/runs/42634877637/job/129220281335) and [compatibility gates](https://github.com/Afloat16/claude-mem/actions/runs/42642583301/job/129247271153) passed.
 - [x] Unreal: sounds out, as the WAV or Ogg file a cooked SoundWave stores (so a Deep-mode rebuild needs no outside converter for them)
-      — [#2238](https://github.com/storytold/craft-anything/pull/2238)
+      — [#2238](https://github.com/wisjoycomm/product-craft/pull/2238)
 - [ ] Unreal: meshes out (static meshes in a common format, so a Deep-mode rebuild needs no outside converter for them)
 - [ ] Unreal: sounds stored any other way (Bink Audio, streamed in parts, raw PCM without a WAV header) out
 
@@ -3195,7 +3195,7 @@ Owner: open · Status: in progress
       headers, negative probes and stand-in cancellation on the current main
       — claimed: Afloat16, branch test/loopback-fixture-stability-20261103
       Revision `cd468aca`, synchronized with main `41d2175e`, passed
-      [full Linux CI](https://github.com/storytold/craft-anything/actions/runs/41765850311).
+      [full Linux CI](https://github.com/wisjoycomm/product-craft/actions/runs/41765850311).
       The fragmented-header regression withholds the final byte until the next read and keeps
       the existing request and response assertions. The request-encoding, negative-probe,
       cancellation and builder-discovery smoke checks passed in the same run.
@@ -3286,7 +3286,7 @@ Owner: open · Status: in progress
       At the sample cap, a usable answer can replace an unavailable 304 for the same path, query and request key;
       other requests keep their missing-body evidence. Refused bodies cannot replace that evidence.
       Compare complete samples before charging retained bytes, using #717's retained-budget accounting.
-      Historical revision `f79dc0bd` passed [full Linux CI](https://github.com/storytold/craft-anything/actions/runs/41793241151):
+      Historical revision `f79dc0bd` passed [full Linux CI](https://github.com/wisjoycomm/product-craft/actions/runs/41793241151):
       all five original metadata regressions and nine header and capacity regressions passed.
       All 24 combined replay regressions pass locally on the refresh onto `cf414ff4`.
       See this PR's checks for the refreshed revision's complete gate.
@@ -3320,7 +3320,7 @@ Owner: open · Status: in progress
 - [x] Enforce stand-in per-body and total byte budgets on the text that is actually retained after redaction;
       deduplicate consecutive samples before charging the capture budget.
       — claimed: Afloat16, branch bugfix/r3.11-standin-redacted-budget-20261103b
-      Revision `d601bc4e` passed [full Linux CI](https://github.com/storytold/craft-anything/actions/runs/41788735130):
+      Revision `d601bc4e` passed [full Linux CI](https://github.com/wisjoycomm/product-craft/actions/runs/41788735130):
       all four retained-budget regressions and six deduplication regressions passed.
 - [x] Preserve every observation when comparing evidence bundles, including repeated operation/subject records and identical-record multiplicity.
       — claimed: Afloat16, branch bugfix/r3.11-bundle-record-multiplicity-20261110
@@ -3467,7 +3467,7 @@ Owner: open · Status: in progress
       preserving nested, escaped and negated rule behavior (#2364).
       — claimed: Afloat16, branch bugfix/r3.12-globstar-path-scan
 - [ ] Move an owned keyed archive's object table into the archive and NIB readers without duplicating every parsed payload.
-      — claimed: Afloat16, branch bugfix/r3.12-keyed-archive-object-copy, issue [#2366](https://github.com/storytold/craft-anything/issues/2366)
+      — claimed: Afloat16, branch bugfix/r3.12-keyed-archive-object-copy, issue [#2366](https://github.com/wisjoycomm/product-craft/issues/2366)
 - [x] Keep source-to-bundle comparisons uncertain when source-map inventories are truncated, preserving positive matches and reporting partial tool evidence.
       — claimed: Afloat16, branch bugfix/r3.12-source-map-comparison-uncertainty-20261111
 - [x] Bound expanded source-map inventories by retained path bytes and entries before allocation, preserving bounded prefixes and reporting truncation.
@@ -4437,7 +4437,7 @@ Owner: open · Status: in progress
       their pool with a shared recovery probe limit, and distinguish missing ext indirect
       metadata from sparse holes.
       — claimed: Afloat16, branch bugfix/r3.12-parser-review-followups-main-20261104
-      Shared-budget revision `29c48e03` passed [full Linux CI](https://github.com/storytold/craft-anything/actions/runs/41762780268).
+      Shared-budget revision `29c48e03` passed [full Linux CI](https://github.com/wisjoycomm/product-craft/actions/runs/41762780268).
       The merge with main `41d2175e` awaits a new CI run.
 
 - [x] Recognize HTTP extension method tokens in packet captures, including WebDAV requests.
@@ -4588,7 +4588,7 @@ Owner: open · Status: in progress
 - [x] Calculate GGUF quantized tensor byte ranges from their block layout and diagnose invalid row widths.
       — claimed: Afloat16, branch bugfix/r3.12-gguf-quantized-extents-20261110
 - [x] Recognize GGUF TQ1_0, TQ2_0, MXFP4, NVFP4, Q1_0, Q2_0 and F8_E4M3 weights, their file-type hints and exact payload extents.
-      — claimed: Afloat16, branch feature/r3.12-gguf-current-weight-types ([#2360](https://github.com/storytold/craft-anything/issues/2360))
+      — claimed: Afloat16, branch feature/r3.12-gguf-current-weight-types ([#2360](https://github.com/wisjoycomm/product-craft/issues/2360))
 
 - [x] Require complete sBPF symbol records and their declared string-table links before reporting symbol identities.
       — claimed: Afloat16, branch bugfix/r3.12-sbpf-symbol-framing-20261110

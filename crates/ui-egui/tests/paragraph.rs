@@ -1,7 +1,7 @@
 //! Inline glossary hints survive shaping a whole paragraph, including Unicode before the term.
-use craft_anything_engine::{Mode, feed::FeedItem};
-use craft_anything_ui_egui::{CraftApp, demo};
 use egui_kittest::{Harness, kittest::Queryable};
+use product_craft_engine::{Mode, feed::FeedItem};
+use product_craft_ui_egui::{CraftApp, demo};
 
 #[test]
 fn a_formatted_glossary_word_after_unicode_still_has_its_hover_hint() {

@@ -6,9 +6,9 @@
 //! the build's feed says it instead. Each is told once: the project's `limits_to_tell` is cleared.
 
 use super::spending::{MAX_LIMIT, usd};
-use craft_anything_engine::inbox::Answer;
-use craft_anything_engine::workspace::LimitsToTell;
-use craft_anything_evidence::{ErrorCode, ToolError};
+use product_craft_engine::inbox::Answer;
+use product_craft_engine::workspace::LimitsToTell;
+use product_craft_evidence::{ErrorCode, ToolError};
 
 /// The new-project card's choices. The app keeps its own copy of the settings, so when the person
 /// picks [`START_EVERY`] there it turns the setting off itself too.
@@ -122,7 +122,7 @@ pub(super) fn telling(owed: LimitsToTell, f: &Facts, auto_mode: bool, ask_new: b
     let limits = limits_words(f);
     if limits.is_empty() {
         return Telling::Line(format!(
-            "Craft Anything doesn't bill this builder to an API key or limit its commands, so neither build limit holds it. {WHERE_TO_CHANGE} shows both."
+            "Product Craft doesn't bill this builder to an API key or limit its commands, so neither build limit holds it. {WHERE_TO_CHANGE} shows both."
         ));
     }
     let command_now = format!(

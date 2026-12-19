@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Build and package Craft Anything for FreeBSD:
+# Build and package Product Craft for FreeBSD:
 #
-#   $DIST/craft-anything-<version>-freebsd-x86_64.tar.gz   a /usr/local-style tree:
-#       craft-anything-<version>-freebsd-x86_64/{bin, share/applications, share/icons,
-#       share/metainfo, share/doc/craft-anything}
-#   bin/ holds craft-anything, plus craft-anything-cli once apps/craft-anything-cli exists, which also
+#   $DIST/product-craft-<version>-freebsd-x86_64.tar.gz   a /usr/local-style tree:
+#       product-craft-<version>-freebsd-x86_64/{bin, share/applications, share/icons,
+#       share/metainfo, share/doc/product-craft}
+#   bin/ holds product-craft, plus product-craft-cli once apps/product-craft-cli exists, which also
 #   brings share/man/man1 and the bash, zsh and fish completions.
 #
 # Install by copying the tree's contents into /usr/local:
-#   tar -xzf craft-anything-<version>-freebsd-x86_64.tar.gz --strip-components 1 -C /usr/local
+#   tar -xzf product-craft-<version>-freebsd-x86_64.tar.gz --strip-components 1 -C /usr/local
 #
 # Usage: packaging/freebsd/package.sh [--skip-build] [--dry-run]
 #   --dry-run   stage the tree from stub binaries and list it, without building (works on any OS)
@@ -18,7 +18,7 @@ set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 LINUX="$ROOT/packaging/linux"
-APP_ID=ai.storyteller.craft-anything
+APP_ID=com.wisjoycomm.product-craft
 
 SKIP_BUILD=0
 DRY_RUN=0
@@ -59,9 +59,9 @@ if [[ "$DRY_RUN" = 0 ]] && [[ "$(uname -s)" != FreeBSD ]]; then
   echo "error: build on FreeBSD (or pass --dry-run to check the tree layout)" >&2
   exit 2
 fi
-BASENAME="craft-anything-$VERSION-freebsd-$ARCH"
+BASENAME="product-craft-$VERSION-freebsd-$ARCH"
 
-echo "==> Craft Anything $VERSION for FreeBSD $ARCH"
+echo "==> Product Craft $VERSION for FreeBSD $ARCH"
 
 # The release VM has 12 GB; full parallelism on the biggest crates runs it out of memory.
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
@@ -70,7 +70,7 @@ if [[ "$SKIP_BUILD" = 0 ]]; then
   if [[ "$HAS_CLI" = 1 ]]; then
     # Host-built even in a cross build: the example runs here, on the build VM, so it must not
     # inherit CARGO_BUILD_TARGET (that would put an aarch64 executable under $CARGO_BUILD_TARGET/).
-    (cd "$ROOT" && env -u CARGO_BUILD_TARGET cargo build --release --locked -p craft-anything-cli --example man-and-completions)
+    (cd "$ROOT" && env -u CARGO_BUILD_TARGET cargo build --release --locked -p product-craft-cli --example man-and-completions)
   fi
 fi
 WORK="$CARGO_TARGET_DIR/freebsd-package"
@@ -95,43 +95,43 @@ fi
 # ---- stage a /usr/local-style tree --------------------------------------------------------------
 # FreeBSD's install(1) has no -D: create the directories first.
 mkdir -p "$STAGE/bin" "$STAGE/share/applications" \
-  "$STAGE/share/metainfo" "$STAGE/share/icons" "$STAGE/share/doc/craft-anything"
+  "$STAGE/share/metainfo" "$STAGE/share/icons" "$STAGE/share/doc/product-craft"
 for b in "${BINS[@]}"; do
   install -m 755 "$BIN/$b" "$STAGE/bin/"
   strip "$STAGE/bin/$b" 2>/dev/null || true
 done
-# craft-anything-cli's man pages and bash, zsh and fish completions (RFC-0018 rule 1.9), written from
+# product-craft-cli's man pages and bash, zsh and fish completions (RFC-0018 rule 1.9), written from
 # its clap definition by the man-and-completions example (built apart from the binaries, so its
 # dev-dependencies' features don't reach them; a dry run uses stub files).
 if [[ "$HAS_CLI" = 1 ]]; then
   CLI_DOCS="$WORK/cli-docs"
   mkdir -p "$CLI_DOCS"
   if [[ "$DRY_RUN" = 1 ]]; then
-    for f in craft-anything-cli.1 craft-anything-cli.bash _craft-anything-cli craft-anything-cli.fish; do : >"$CLI_DOCS/$f"; done
+    for f in product-craft-cli.1 product-craft-cli.bash _product-craft-cli product-craft-cli.fish; do : >"$CLI_DOCS/$f"; done
   else
     # Host-built (see the build above), so a cross build finds it in the host's release directory.
     GENERATOR="$CARGO_TARGET_DIR/release/examples/man-and-completions"
-    if [[ ! -x "$GENERATOR" ]]; then echo "error: $GENERATOR is not built (env -u CARGO_BUILD_TARGET cargo build --release -p craft-anything-cli --example man-and-completions)" >&2; exit 1; fi
+    if [[ ! -x "$GENERATOR" ]]; then echo "error: $GENERATOR is not built (env -u CARGO_BUILD_TARGET cargo build --release -p product-craft-cli --example man-and-completions)" >&2; exit 1; fi
     "$GENERATOR" "$CLI_DOCS"
   fi
   mkdir -p "$STAGE/share/man/man1" "$STAGE/share/bash-completion/completions" \
     "$STAGE/share/zsh/site-functions" "$STAGE/share/fish/vendor_completions.d"
   for page in "$CLI_DOCS"/*.1; do install -m 644 "$page" "$STAGE/share/man/man1/"; done
-  install -m 644 "$CLI_DOCS/craft-anything-cli.bash" "$STAGE/share/bash-completion/completions/craft-anything-cli"
-  install -m 644 "$CLI_DOCS/_craft-anything-cli" "$STAGE/share/zsh/site-functions/_craft-anything-cli"
-  install -m 644 "$CLI_DOCS/craft-anything-cli.fish" "$STAGE/share/fish/vendor_completions.d/craft-anything-cli.fish"
+  install -m 644 "$CLI_DOCS/product-craft-cli.bash" "$STAGE/share/bash-completion/completions/product-craft-cli"
+  install -m 644 "$CLI_DOCS/_product-craft-cli" "$STAGE/share/zsh/site-functions/_product-craft-cli"
+  install -m 644 "$CLI_DOCS/product-craft-cli.fish" "$STAGE/share/fish/vendor_completions.d/product-craft-cli.fish"
 fi
 # The desktop entry, metainfo and icons are the freedesktop files Linux ships.
 install -m 644 "$LINUX/$APP_ID.desktop" "$STAGE/share/applications/$APP_ID.desktop"
-sed -e "s/@VERSION@/$VERSION/g" -e "s/@DATE@/$CRAFT_ANYTHING_BUILD_DATE/g" \
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@DATE@/$PRODUCT_CRAFT_BUILD_DATE/g" \
   "$LINUX/$APP_ID.metainfo.xml.in" >"$STAGE/share/metainfo/$APP_ID.metainfo.xml"
 cp -R "$ROOT/assets/app-icon/hicolor" "$STAGE/share/icons/"
-copy_docs "$STAGE/share/doc/craft-anything"
-if [[ -f "$ROOT/ATTRIBUTION.md" ]]; then install -m 644 "$ROOT/ATTRIBUTION.md" "$STAGE/share/doc/craft-anything/"; fi
+copy_docs "$STAGE/share/doc/product-craft"
+if [[ -f "$ROOT/ATTRIBUTION.md" ]]; then install -m 644 "$ROOT/ATTRIBUTION.md" "$STAGE/share/doc/product-craft/"; fi
 
 for f in "${BINS[@]/#/bin/}" "share/applications/$APP_ID.desktop" \
   "share/icons/hicolor/256x256/apps/$APP_ID.png" \
-  share/doc/craft-anything/LICENSE-MIT share/doc/craft-anything/LICENSE-APACHE; do
+  share/doc/product-craft/LICENSE-MIT share/doc/product-craft/LICENSE-APACHE; do
   if [[ ! -e "$STAGE/$f" ]]; then echo "error: $f is missing from the package" >&2; exit 1; fi
 done
 

@@ -1,7 +1,7 @@
 //! A build run that is one stage of the method (#2186).
 
 use super::*;
-use craft_anything_engine::workspace::BuildStage;
+use product_craft_engine::workspace::BuildStage;
 
 fn stage_brief(ws: &Workspace, k: &str, deep: bool, stage: BuildStage) -> String {
     let cx = BriefCx { ws, deep, ghidra: false, editor: None, assets: false, image_model: None, sees_pictures: true, sandboxed: false };

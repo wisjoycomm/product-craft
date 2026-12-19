@@ -6,9 +6,9 @@ use crate::i18n::{tr, trf};
 use crate::state::Modal;
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, Pick, widgets};
-use craft_anything_ai::rebuild::stacks;
-use craft_anything_engine::workspace::{self, ExistingFiles, FolderState, Workspace};
 use egui::{RichText, Ui};
+use product_craft_ai::rebuild::stacks;
+use product_craft_engine::workspace::{self, ExistingFiles, FolderState, Workspace};
 use std::path::PathBuf;
 
 /// The Make screen's "Saved in" line: the folder the project will be in, and a way to pick another.
@@ -119,7 +119,7 @@ fn open_project(app: &mut CraftApp, folder: &std::path::Path) {
     }
 }
 
-/// Use the picked folder's files this way, unless something there is named like Craft Anything's
+/// Use the picked folder's files this way, unless something there is named like Product Craft's
 /// own files: then the folder isn't used (nothing of theirs is ever replaced).
 fn choose(app: &mut CraftApp, choice: ExistingFiles) {
     let Some(folder) = app.state.make.folder.clone() else { return };
@@ -134,7 +134,7 @@ fn choose(app: &mut CraftApp, choice: ExistingFiles) {
         let names = clash.join(", ");
         app.toast(
             trf(
-                "That folder already has {names}, where Craft Anything keeps its own files. Pick another folder, or move those out first.",
+                "That folder already has {names}, where Product Craft keeps its own files. Pick another folder, or move those out first.",
                 &[("names", &names)],
             ),
             true,
@@ -163,7 +163,7 @@ pub fn existing_modal(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
         widgets::Tile {
             icon: "code",
             label: "They're my app: edit them in place",
-            blurb: "The builder works on these files directly and keeps what works. Craft Anything adds a few records of its own beside them.",
+            blurb: "The builder works on these files directly and keeps what works. Product Craft adds a few records of its own beside them.",
             on: current == Some(ExistingFiles::Edit),
         },
         widgets::Tile {
@@ -250,7 +250,7 @@ impl CraftApp {
 mod tests {
     use crate::demo;
     use crate::state::Screen;
-    use craft_anything_engine::workspace::{TargetRef, Workspace};
+    use product_craft_engine::workspace::{TargetRef, Workspace};
 
     struct MemStorage(std::collections::HashMap<String, String>);
     impl eframe::Storage for MemStorage {
@@ -273,7 +273,7 @@ mod tests {
     }
 
     fn make_app(default_projects: &std::path::Path, folders: Vec<std::path::PathBuf>) -> crate::CraftApp {
-        let engine = demo::engine(craft_anything_engine::Mode::Beginner, true);
+        let engine = demo::engine(product_craft_engine::Mode::Beginner, true);
         {
             let mut s = engine.session();
             s.settings.projects_dir = Some(default_projects.to_path_buf());

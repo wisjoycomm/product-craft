@@ -5,8 +5,8 @@ use crate::i18n::tr;
 use crate::state::{Modal, Screen};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, Pick, Route, icons, widgets};
-use craft_anything_engine::Consent;
 use egui::{RichText, Ui, Vec2};
+use product_craft_engine::Consent;
 use serde_json::json;
 
 /// Tools that open a website, best first.
@@ -68,7 +68,7 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
     });
 }
 
-/// One line saying a newer Craft Anything was found, with the way to get it; the person can wave
+/// One line saying a newer Product Craft was found, with the way to get it; the person can wave
 /// it away for this session. The buttons sit on their own row, so the words never run under them.
 #[cfg(not(target_arch = "wasm32"))]
 fn update_notice(app: &mut CraftApp, ui: &mut Ui) {
@@ -79,7 +79,7 @@ fn update_notice(app: &mut CraftApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             icons::show(ui, "download", 20.0, t.accent);
             ui.add_space(theme::space::SM);
-            let said = crate::i18n::trf("Craft Anything {new} is available (you have {now}).", &[("new", &new), ("now", crate::updates::VERSION)]);
+            let said = crate::i18n::trf("Product Craft {new} is available (you have {now}).", &[("new", &new), ("now", crate::updates::VERSION)]);
             ui.add(egui::Label::new(RichText::new(said).color(t.text)).wrap());
         });
         ui.add_space(theme::space::SM);
@@ -250,7 +250,7 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                         Modal::PinDelete(root, id) => crate::pins::delete_modal(app, ui, root, *id, &mut close),
                         Modal::Requests => crate::requests_ui::list(app, ui, &mut close),
                         Modal::About => {
-                            ui.label(theme::heading("Craft Anything", theme::SECTION));
+                            ui.label(theme::heading("Product Craft", theme::SECTION));
                             ui.label(RichText::new(format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION"))).color(t.text_dim));
                             ui.add_space(theme::space::MD);
                             if widgets::primary(ui, "Close").clicked() {

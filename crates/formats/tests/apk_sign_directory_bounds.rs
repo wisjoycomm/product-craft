@@ -1,5 +1,5 @@
-use craft_anything_formats::apk_sign;
-use craft_anything_testkit::{
+use product_craft_formats::apk_sign;
+use product_craft_testkit::{
     android::{certificate_der, notes_apk, signed_apk, signing_block, with_signing_block},
     electron::zip_stored,
 };

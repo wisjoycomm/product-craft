@@ -33,9 +33,9 @@
 
 use super::spending::{LimitRead, Spend};
 use crate::config::Price;
-use craft_anything_engine::workspace::{ProjectUsage, Workspace};
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::sync::Mutex;
+use product_craft_engine::workspace::{ProjectUsage, Workspace};
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -43,9 +43,9 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 /// The ledger of reservations, in the project folder.
-pub const LEDGER_FILE: &str = craft_anything_engine::workspace::SPENDING_HOLDS;
+pub const LEDGER_FILE: &str = product_craft_engine::workspace::SPENDING_HOLDS;
 /// The lock every change to the ledger holds. Never removed.
-pub const LEDGER_LOCK: &str = craft_anything_engine::workspace::SPENDING_LOCK;
+pub const LEDGER_LOCK: &str = product_craft_engine::workspace::SPENDING_LOCK;
 /// The ledger's format version.
 pub const LEDGER_VERSION: u32 = 1;
 /// How long another process's reservation counts after that process last changed the ledger:
@@ -97,7 +97,7 @@ struct Hold {
 static LIVE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 fn now_ms() -> u64 {
-    craft_anything_engine::inbox::now_ms()
+    product_craft_engine::inbox::now_ms()
 }
 
 /// Whether `h` still counts at `now`: this process's while its run is alive here, another's while
@@ -123,9 +123,9 @@ pub(crate) fn worst_case(model: &str, input_tokens: u64, max_tokens: u32, prices
 /// Make `<root>/inbox` as the other inbox records do (never its parents, never through a link),
 /// then hold the ledger's lock, waiting up to [`LOCK_WAIT`].
 fn lock(root: &Path) -> Result<std::fs::File, ToolError> {
-    craft_anything_engine::inbox::ensure_dir(root)?;
+    product_craft_engine::inbox::ensure_dir(root)?;
     let path = root.join(LEDGER_LOCK);
-    let file = craft_anything_platform::fs::open_lock_file(&path, true)?;
+    let file = product_craft_platform::fs::open_lock_file(&path, true)?;
     let started = std::time::Instant::now();
     loop {
         match file.try_lock() {
@@ -140,15 +140,15 @@ fn lock(root: &Path) -> Result<std::fs::File, ToolError> {
 }
 
 /// The ledger as saved; none means no reservations. One that can't be read, or is from a newer
-/// Craft Anything, is an error: what it reserves isn't known, so it isn't written over.
+/// Product Craft, is an error: what it reserves isn't known, so it isn't written over.
 fn read(root: &Path) -> Result<Ledger, ToolError> {
     let path = root.join(LEDGER_FILE);
-    match craft_anything_platform::fs::read_file_capped(&path, MAX_LEDGER_BYTES) {
+    match product_craft_platform::fs::read_file_capped(&path, MAX_LEDGER_BYTES) {
         Err(e) if e.code == ErrorCode::NotFound => Ok(Ledger::default()),
         Err(e) => Err(e),
         Ok(bytes) => match serde_json::from_slice::<Ledger>(&bytes) {
             Ok(l) if l.version <= LEDGER_VERSION => Ok(l),
-            Ok(_) => Err(ToolError::unsupported(format!("{LEDGER_FILE} was written by a newer Craft Anything."))),
+            Ok(_) => Err(ToolError::unsupported(format!("{LEDGER_FILE} was written by a newer Product Craft."))),
             Err(e) => Err(ToolError::invalid(format!("{LEDGER_FILE} couldn't be read: {e}"))),
         },
     }
@@ -156,7 +156,7 @@ fn read(root: &Path) -> Result<Ledger, ToolError> {
 
 fn write(root: &Path, ledger: &Ledger) -> Result<(), ToolError> {
     let json = serde_json::to_vec_pretty(ledger).map_err(|e| ToolError::internal(e.to_string()))?;
-    craft_anything_platform::fs::write_atomic(&root.join(LEDGER_FILE), &json)
+    product_craft_platform::fs::write_atomic(&root.join(LEDGER_FILE), &json)
 }
 
 /// Under the lock: read the ledger, drop what no longer counts, confirm this process's live
@@ -261,7 +261,7 @@ pub(crate) struct HeldBack;
 impl SpendGate {
     /// A gate for a run on the project at `root`.
     pub fn new(root: &Path) -> Arc<SpendGate> {
-        let owner = format!("{}-{}-{}", std::process::id(), now_ms(), craft_anything_engine::inbox::next_counter());
+        let owner = format!("{}-{}-{}", std::process::id(), now_ms(), product_craft_engine::inbox::next_counter());
         LIVE.lock().unwrap_or_else(PoisonError::into_inner).insert(owner.clone());
         Arc::new(SpendGate { root: root.to_path_buf(), owner, state: Mutex::new(GateState::default()) })
     }
@@ -293,7 +293,7 @@ impl SpendGate {
         let Some(next) = worst_case(model, input_tokens, max_tokens, prices) else {
             return if unpriced { Ok(None) } else { Err(self.refuse(Spend::UnknownPrice { limit })) };
         };
-        let id = format!("{}-{}", self.owner, craft_anything_engine::inbox::next_counter());
+        let id = format!("{}-{}", self.owner, product_craft_engine::inbox::next_counter());
         let decided = change(&self.root, |ledger| {
             let Some(usage) = ProjectUsage::read(&self.root).known() else { return Err(Spend::Unreadable { limit }) };
             let billed = usage.api_billed_usd;
@@ -357,7 +357,7 @@ impl SpendGate {
             Ok(ws) => ws.manifest.build_budget()?,
             Err(_) => return Some((0.0, None)),
         };
-        let id = format!("{}-{}", self.owner, craft_anything_engine::inbox::next_counter());
+        let id = format!("{}-{}", self.owner, product_craft_engine::inbox::next_counter());
         let rest = change(&self.root, |ledger| {
             let billed = ProjectUsage::read(&self.root).known()?.api_billed_usd;
             // A turn whose save failed is still held here at its known cost, waiting for a save:
@@ -475,7 +475,7 @@ impl Drop for HoldTicket {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_anything_engine::workspace::TargetRef;
+    use product_craft_engine::workspace::TargetRef;
 
     /// A project with a `limit` and `billed` already billed to keys.
     fn project(dir: &Path, limit: Option<f64>, billed: f64) -> PathBuf {

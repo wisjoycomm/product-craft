@@ -8,24 +8,24 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-APP_ID=ai.storyteller.craft-anything
+APP_ID=com.wisjoycomm.product-craft
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # Fake AppDir with the real AppRun, .desktop template, icons, and a stub binary.
-APPDIR="$TMP/Craft Anything.AppDir"
+APPDIR="$TMP/Product Craft.AppDir"
 mkdir -p "$APPDIR/usr/bin"
 install -Dm755 "$HERE/AppRun" "$APPDIR/AppRun"
 install -Dm644 "$HERE/$APP_ID.desktop" "$APPDIR/usr/share/applications/$APP_ID.desktop"
 mkdir -p "$APPDIR/usr/share/icons"
 cp -R "$ROOT/assets/app-icon/hicolor" "$APPDIR/usr/share/icons/"
-printf '#!/bin/sh\necho "stub: $*"\n' >"$APPDIR/usr/bin/craft-anything"
-chmod +x "$APPDIR/usr/bin/craft-anything"
-printf '#!/bin/sh\necho "cli: $*"\n' >"$APPDIR/usr/bin/craft-anything-cli"
-chmod +x "$APPDIR/usr/bin/craft-anything-cli"
+printf '#!/bin/sh\necho "stub: $*"\n' >"$APPDIR/usr/bin/product-craft"
+chmod +x "$APPDIR/usr/bin/product-craft"
+printf '#!/bin/sh\necho "cli: $*"\n' >"$APPDIR/usr/bin/product-craft-cli"
+chmod +x "$APPDIR/usr/bin/product-craft-cli"
 
-APPIMAGE="$TMP/craft-anything test.AppImage" # spaces on purpose: Exec must stay quoted
+APPIMAGE="$TMP/product-craft test.AppImage" # spaces on purpose: Exec must stay quoted
 : >"$APPIMAGE"
 export APPIMAGE
 export HOME="$TMP/home"
@@ -75,7 +75,7 @@ grep -Fxq "Exec=\"$(readlink -f "$APPIMAGE")\" %F" "$DESKTOP" || fail "Exec not 
 
 # 6. Opt-out installs nothing.
 rm -rf "$XDG_DATA_HOME"
-CRAFT_ANYTHING_NO_DESKTOP_INTEGRATION=1 "$APPDIR/AppRun" >/dev/null || fail "opt-out launch exited non-zero"
+PRODUCT_CRAFT_NO_DESKTOP_INTEGRATION=1 "$APPDIR/AppRun" >/dev/null || fail "opt-out launch exited non-zero"
 [[ ! -e "$XDG_DATA_HOME" ]] || fail "opt-out still integrated"
 
 # 7. An unwritable data dir never blocks the launch.
@@ -103,13 +103,13 @@ out="$("$APPDIR/AppRun" --cli mcp --project "a b.cany")" || fail "--cli exited n
 [[ "$out" = "cli: mcp --project a b.cany" ]] || fail "--cli not routed to the CLI: $out"
 [[ ! -e "$XDG_DATA_HOME" ]] || fail "a CLI run integrated the desktop entry"
 
-# 11. Started through a link named craft-anything-cli ($ARGV0), every argument goes to the CLI.
-out="$(ARGV0="/home/u/.local/bin/craft-anything-cli" "$APPDIR/AppRun" --version)" || fail "ARGV0 route exited non-zero"
+# 11. Started through a link named product-craft-cli ($ARGV0), every argument goes to the CLI.
+out="$(ARGV0="/home/u/.local/bin/product-craft-cli" "$APPDIR/AppRun" --version)" || fail "ARGV0 route exited non-zero"
 [[ "$out" = "cli: --version" ]] || fail "ARGV0 not routed to the CLI: $out"
 [[ ! -e "$XDG_DATA_HOME" ]] || fail "an ARGV0 CLI run integrated the desktop entry"
 
 # 12. Any other name, or --cli later on the line, still starts the app.
-out="$(ARGV0="craft-anything" "$APPDIR/AppRun" open --cli)" || fail "app launch exited non-zero"
+out="$(ARGV0="product-craft" "$APPDIR/AppRun" open --cli)" || fail "app launch exited non-zero"
 [[ "$out" = "stub: open --cli" ]] || fail "app launch routed to the CLI: $out"
 
 # 13. No icon cache is created where there was none (#1877).

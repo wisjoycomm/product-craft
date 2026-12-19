@@ -317,8 +317,8 @@ impl RenderState {
             crate::preferred_framebuffer_format(&surface_formats)?
         };
 
-        // Craft Anything: WARP (DX12 drawn by the CPU) reads a texture through wgpu's sampler heap
-        // about ten times slower than it loads one, so it filters by hand. See CRAFT_ANYTHING.md.
+        // Product Craft: WARP (DX12 drawn by the CPU) reads a texture through wgpu's sampler heap
+        // about ten times slower than it loads one, so it filters by hand. See PRODUCT_CRAFT.md.
         let options = RendererOptions {
             predictable_texture_filtering: options.predictable_texture_filtering
                 || is_warp(&adapter.get_info()),
@@ -525,7 +525,7 @@ fn log_adapter_info(info: &wgpu::AdapterInfo) {
     }
 }
 
-/// Craft Anything: Windows' software renderer, the DX12 adapter that runs on the CPU.
+/// Product Craft: Windows' software renderer, the DX12 adapter that runs on the CPU.
 fn is_warp(info: &wgpu::AdapterInfo) -> bool {
     info.backend == wgpu::Backend::Dx12 && info.device_type == wgpu::DeviceType::Cpu
 }

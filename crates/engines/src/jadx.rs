@@ -1,8 +1,8 @@
 //! Running JADX (the Android/Java decompiler, an external program) on one class.
 
-use craft_anything_evidence::ToolError;
-use craft_anything_platform::cancel::CancelToken;
-use craft_anything_platform::process::{Output, Process};
+use product_craft_evidence::ToolError;
+use product_craft_platform::cancel::CancelToken;
+use product_craft_platform::process::{Output, Process};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

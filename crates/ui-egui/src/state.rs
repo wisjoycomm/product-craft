@@ -1,9 +1,9 @@
 //! UI state. Plain serde data: everything the screens show is derived from this plus the engine.
 
-use craft_anything_engine::TargetKind;
-use craft_anything_engine::evidence::Evidence;
-use craft_anything_engine::project::Purpose;
-use craft_anything_engine::workspace::TargetRef;
+use product_craft_engine::TargetKind;
+use product_craft_engine::evidence::Evidence;
+use product_craft_engine::project::Purpose;
+use product_craft_engine::workspace::TargetRef;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -39,10 +39,10 @@ pub struct MakeDraft {
     pub pictures: Vec<PathBuf>,
     /// The engine the chosen game was made with (looked up when it's picked).
     #[serde(default)]
-    pub found: Option<craft_anything_engines::game::Found>,
+    pub found: Option<product_craft_engines::game::Found>,
     /// The engine the person picked to build with (else the original's own, or Unity).
     #[serde(default)]
-    pub builder: Option<craft_anything_engines::game::Builder>,
+    pub builder: Option<product_craft_engines::game::Builder>,
     /// The builder may generate pictures and 3D models for this game (saved with the project).
     #[serde(default)]
     pub generate_assets: bool,
@@ -66,7 +66,7 @@ pub struct MakeDraft {
     pub folder_stack: Option<String>,
     /// What those files are to the project.
     #[serde(default)]
-    pub existing: Option<craft_anything_engine::workspace::ExistingFiles>,
+    pub existing: Option<product_craft_engine::workspace::ExistingFiles>,
     /// "Don't ask again" is ticked in the question about them.
     #[serde(default)]
     pub remember_existing: bool,
@@ -104,7 +104,7 @@ impl Default for MakeDraft {
     }
 }
 
-pub use craft_anything_ai::rebuild::feed::{FeedItem, PlanStatus, PlanStep, UserItem};
+pub use product_craft_ai::rebuild::feed::{FeedItem, PlanStatus, PlanStep, UserItem};
 
 /// The first-run steps. Never more than five.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -198,7 +198,7 @@ pub struct ChatAttachment {
 impl ChatAttachment {
     /// What the AI is sent with the message.
     pub fn for_ai(&self) -> String {
-        craft_anything_engine::tools::evidence_groups::attachment_text(&self.evidence_id, &self.operation, self.item.as_deref())
+        product_craft_engine::tools::evidence_groups::attachment_text(&self.evidence_id, &self.operation, self.item.as_deref())
     }
 }
 
@@ -276,7 +276,7 @@ impl RailKind {
             },
             RailKind::Modules => &["js_app_map"],
             RailKind::Resources => &["native_pe_resources_list"],
-            RailKind::Saved => &[craft_anything_engine::tools::evidence_groups::GROUPS_TOOL],
+            RailKind::Saved => &[product_craft_engine::tools::evidence_groups::GROUPS_TOOL],
         }
     }
 }
@@ -399,7 +399,7 @@ pub enum Modal {
     Tutorial(usize),
     About,
     /// Getting a game engine (Unity, Unreal, Godot, Rust), step by step.
-    Engine(craft_anything_engines::game::Builder),
+    Engine(product_craft_engines::game::Builder),
     /// Asking for a fal.ai key when generated assets are turned on without one.
     Assets,
     /// Getting Ghidra for Deep mode.
@@ -464,7 +464,7 @@ pub struct UiState {
     pub selected_evidence: Option<String>,
     /// Which kind of saved findings the Saved findings list shows.
     #[serde(default)]
-    pub saved_group: craft_anything_engine::tools::evidence_groups::Group,
+    pub saved_group: product_craft_engine::tools::evidence_groups::Group,
     /// The saved item the next message to the AI is about (from "Ask about this").
     #[serde(default)]
     pub chat_attachment: Option<ChatAttachment>,
@@ -529,7 +529,7 @@ pub struct UiState {
     pub show_raw: bool,
     /// The Raw tab's kinds of entry the person turned off.
     #[serde(default)]
-    pub raw_hidden: std::collections::BTreeSet<craft_anything_ai::raw::RawFilter>,
+    pub raw_hidden: std::collections::BTreeSet<product_craft_ai::raw::RawFilter>,
     /// The agent whose raw stream is showing; `None`: the newest.
     #[serde(skip)]
     pub raw_agent: Option<String>,

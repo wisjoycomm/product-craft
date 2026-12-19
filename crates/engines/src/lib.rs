@@ -239,7 +239,7 @@ fn newest_versioned_file(dir: &Path, rel: &str) -> Option<PathBuf> {
 }
 
 pub(crate) fn find_on_path(exes: &[&str]) -> Option<PathBuf> {
-    let path = craft_anything_platform::which::search_path()?;
+    let path = product_craft_platform::which::search_path()?;
     for dir in std::env::split_paths(&path) {
         for exe in exes {
             let p = dir.join(exe);
@@ -407,7 +407,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_edgecore_msedge_is_located_at_newest_version() {
-        const INNER_STORE: &str = "CRAFT_ANYTHING_TEST_EDGECORE_STORE";
+        const INNER_STORE: &str = "PRODUCT_CRAFT_TEST_EDGECORE_STORE";
         if let Some(store) = std::env::var_os(INNER_STORE) {
             let found = locate("chromium", &NoOverrides, Path::new(&store));
             match found {

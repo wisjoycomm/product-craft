@@ -7,10 +7,10 @@ use super::artifact_tools::{fresh_temp_dir, rel_to};
 use super::native_common::{page, spec};
 use super::static_input::{self, Input, builder, format_err};
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
-use craft_anything_evidence::{
+use product_craft_evidence::{
     Authority, Confidence, Coverage, CoverageStatus, Environment, ErrorCode, EvidenceBuilder, Limitation, Location, Subject, ToolError, sha256_hex,
 };
-use craft_anything_formats::{apk_sign, arsc, axml, der, dex, dex_ops, verify, zip};
+use product_craft_formats::{apk_sign, arsc, axml, der, dex, dex_ops, verify, zip};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -106,7 +106,7 @@ pub fn specs() -> Vec<ToolSpec> {
         spec(
             "engines_apktool_check",
             "Is Apktool available?",
-            "Report whether Apktool is installed (Settings path, managed engine store, then PATH) and its version. Craft Anything's built-in resource and manifest decoders need nothing installed; Apktool is optional.",
+            "Report whether Apktool is installed (Settings path, managed engine store, then PATH) and its version. Product Craft's built-in resource and manifest decoders need nothing installed; Apktool is optional.",
             "Check whether the optional Apktool helper is installed.",
             Android,
             e.union(Effects::LAUNCHES_PROCESS),
@@ -872,7 +872,7 @@ fn jadx_source(ctx: &Ctx<'_>, input: &Path, class_java: &str) -> (Value, Option<
             )),
         );
     };
-    let out = match fresh_temp_dir("craft-anything-jadx") {
+    let out = match fresh_temp_dir("product-craft-jadx") {
         Ok(o) => o,
         Err(e) => {
             return (json!({"status": "failed", "error": e.message}), Some(Limitation::new("jadx_failed", "Could not create a temporary folder for JADX.")));
@@ -881,8 +881,8 @@ fn jadx_source(ctx: &Ctx<'_>, input: &Path, class_java: &str) -> (Value, Option<
     // The Java runtime engine the settings or the engine store hold (the Java Ghidra's setup
     // brings, say), which JADX's launcher wouldn't find on its own.
     let java =
-        settings.java_set_for_ghidra().or_else(|| craft_anything_engines::locate_configured("java", &settings.engines.tools, &settings.engine_store_dir()));
-    let run = craft_anything_engines::jadx::run_single_class(&jadx, java.as_deref(), input, class_java, &out, ctx.cancel.clone());
+        settings.java_set_for_ghidra().or_else(|| product_craft_engines::locate_configured("java", &settings.engines.tools, &settings.engine_store_dir()));
+    let run = product_craft_engines::jadx::run_single_class(&jadx, java.as_deref(), input, class_java, &out, ctx.cancel.clone());
     let result = match run {
         Ok(o) if o.success => {
             let simple = class_java.rsplit('.').next().unwrap_or(class_java);
@@ -1008,7 +1008,7 @@ fn android_method_show(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, T
                 clean_room: false,
                 engine: "builtin+jadx".into(),
                 engine_version: None,
-                host: craft_anything_evidence::host_triple(),
+                host: product_craft_evidence::host_triple(),
                 language_id: None,
             };
             lims.push(Limitation::new(
@@ -1247,7 +1247,7 @@ fn engines_apktool_check(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
             Err(e) => (None, Some(format!("{} (Apktool's jar runs on Java)", e.message))),
             Ok((exe, pre)) => {
                 let cancel = ctx.cancel.clone();
-                match craft_anything_platform::Process::new(&exe)
+                match product_craft_platform::Process::new(&exe)
                     .args(&pre)
                     .arg("--version")
                     .timeout(Duration::from_secs(20))
@@ -1273,7 +1273,7 @@ fn engines_apktool_check(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
         (Some(p), Some(v)) => format!("Apktool {v} is available at {}. The built-in decoder is used by default and needs nothing installed.", p.display()),
         (Some(p), None) => format!("Apktool was found at {} but did not report a version. The built-in decoder works without it.", p.display()),
         (None, _) => format!(
-            "{} That's fine: android_resources_read and android_package_show use Craft Anything's built-in decoders.",
+            "{} That's fine: android_resources_read and android_package_show use Product Craft's built-in decoders.",
             super::external_disasm_tools::set_path_problem(ctx, "apktool").unwrap_or_else(|| "Apktool is not installed.".into())
         ),
     };
@@ -1295,13 +1295,13 @@ fn engines_apktool_check(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
 mod tests {
     use super::super::native_common::test_support::{call, call_err};
     use crate::Engine;
-    use craft_anything_testkit::android as fx;
+    use product_craft_testkit::android as fx;
     use serde_json::json;
 
     #[test]
     fn certificate_json_keeps_non_minimal_length_notes_and_identity() {
         let canonical = fx::certificate_der("Length Signer", "Fixture Org");
-        let value = craft_anything_formats::der::read(&canonical, 0).unwrap();
+        let value = product_craft_formats::der::read(&canonical, 0).unwrap();
         let mut changed = vec![value.tag, 0x83, 0, (value.len >> 8) as u8, value.len as u8];
         changed.extend_from_slice(value.bytes(&canonical).unwrap());
         let certificate = super::cert_json(&changed);
@@ -1313,7 +1313,7 @@ mod tests {
     }
 
     fn apk() -> String {
-        craft_anything_testkit::temp_file("notes.apk", &fx::notes_apk()).to_string_lossy().into_owned()
+        product_craft_testkit::temp_file("notes.apk", &fx::notes_apk()).to_string_lossy().into_owned()
     }
 
     /// An APK whose manifest targets `target`, with one component for each export rule.
@@ -1364,8 +1364,8 @@ mod tests {
             End("application"),
             End("manifest"),
         ]);
-        let zip = craft_anything_testkit::electron::zip_stored(&[("AndroidManifest.xml", &manifest)]);
-        craft_anything_testkit::temp_file("c.apk", &zip).to_string_lossy().into_owned()
+        let zip = product_craft_testkit::electron::zip_stored(&[("AndroidManifest.xml", &manifest)]);
+        product_craft_testkit::temp_file("c.apk", &zip).to_string_lossy().into_owned()
     }
 
     fn component<'a>(v: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
@@ -1389,8 +1389,8 @@ mod tests {
             End("application"),
             End("manifest"),
         ]);
-        let zip = craft_anything_testkit::electron::zip_stored(&[("AndroidManifest.xml", &manifest)]);
-        let path = craft_anything_testkit::temp_file("guarded.apk", &zip);
+        let zip = product_craft_testkit::electron::zip_stored(&[("AndroidManifest.xml", &manifest)]);
+        let path = product_craft_testkit::temp_file("guarded.apk", &zip);
         let e = Engine::new(crate::testing::session());
         let v = call(&e, "android_components_list", json!({"path": path}));
         let plain = component(&v, "com.example.c.Plain");
@@ -1456,13 +1456,13 @@ mod tests {
         // The shared sample app works too; a bare DEX and an APK with no manifest don't.
         let v = call(&e, "android_components_list", json!({"path": apk()}));
         assert_eq!(v["result"]["total"], 3);
-        let dex = craft_anything_testkit::temp_file("c.dex", &fx::notes_dex());
+        let dex = product_craft_testkit::temp_file("c.dex", &fx::notes_dex());
         assert!(call_err(&e, "android_components_list", json!({"path": dex})).message.contains("no manifest"));
-        let zip = craft_anything_testkit::electron::zip_stored(&[("readme.txt", b"hi")]);
-        let empty = craft_anything_testkit::temp_file("e.apk", &zip);
+        let zip = product_craft_testkit::electron::zip_stored(&[("readme.txt", b"hi")]);
+        let empty = product_craft_testkit::temp_file("e.apk", &zip);
         assert!(call_err(&e, "android_components_list", json!({"path": empty})).message.contains("no AndroidManifest"));
-        let zip = craft_anything_testkit::electron::zip_stored(&[("AndroidManifest.xml", b"junk")]);
-        let bad = craft_anything_testkit::temp_file("b.apk", &zip);
+        let zip = product_craft_testkit::electron::zip_stored(&[("AndroidManifest.xml", b"junk")]);
+        let bad = product_craft_testkit::temp_file("b.apk", &zip);
         assert!(!call_err(&e, "android_components_list", json!({"path": bad})).message.is_empty());
     }
 
@@ -1493,7 +1493,7 @@ mod tests {
     #[test]
     fn signed_apk_signatures_verify() {
         let e = Engine::new(crate::testing::session());
-        let p = craft_anything_testkit::temp_file("signed.apk", &fx::signed_apk(false));
+        let p = product_craft_testkit::temp_file("signed.apk", &fx::signed_apk(false));
         let v = call(&e, "android_package_show", json!({"path": p}));
         let r = &v["result"];
         assert_eq!(r["signing"]["schemes"], json!(["v1", "v2", "v3"]));
@@ -1513,7 +1513,7 @@ mod tests {
         assert!(v["summary"].as_str().unwrap().contains("cryptographically VERIFIED"), "{}", v["summary"]);
 
         // A tampered APK: signatures stay well-formed but every content digest must fail.
-        let bad = craft_anything_testkit::temp_file("bad.apk", &fx::signed_apk(true));
+        let bad = product_craft_testkit::temp_file("bad.apk", &fx::signed_apk(true));
         let vb = call(&e, "android_package_show", json!({"path": bad}));
         let rb = &vb["result"];
         assert_eq!(rb["signing"]["signing_block"]["signers"][0]["verification"]["digest_matches"], false);
@@ -1551,11 +1551,11 @@ mod tests {
         );
         assert_eq!(r["result"]["defined_in"], "classes.dex");
         let err = call_err(&e, "android_class_show", json!({"path": path, "class_name": "com.example.Missing"}));
-        assert_eq!(err.code, craft_anything_evidence::ErrorCode::BadInput);
+        assert_eq!(err.code, product_craft_evidence::ErrorCode::BadInput);
         let err = call_err(&e, "android_method_show", json!({"path": path, "class_name": "com.example.notes.Util", "method_name": "log", "overload_index": 5}));
         assert!(err.message.contains("out of range"));
         // A bare DEX works too.
-        let dex = craft_anything_testkit::temp_file("classes.dex", &fx::notes_dex());
+        let dex = product_craft_testkit::temp_file("classes.dex", &fx::notes_dex());
         let d = call(&e, "android_classes_find", json!({"path": dex}));
         assert_eq!(d["result"]["matches"], 2);
     }
@@ -1626,7 +1626,7 @@ mod tests {
         assert_eq!(some["result"]["strings"].as_object().unwrap().keys().collect::<Vec<_>>(), vec!["fr"]);
         assert_eq!(some["result"]["locales_not_found"], json!(["de"]));
         assert!(some["limitations"].as_array().unwrap().iter().any(|l| l["code"] == "locales_not_found"));
-        let arsc = craft_anything_testkit::temp_file("resources.arsc", &fx::resources_arsc());
+        let arsc = product_craft_testkit::temp_file("resources.arsc", &fx::resources_arsc());
         let a = call(&e, "android_resources_read", json!({"path": arsc, "type_name": "style"}));
         assert_eq!(a["result"]["entries"][0]["bag"][0]["value"], "#ff336699");
     }
@@ -1639,7 +1639,7 @@ mod tests {
         let mut cfg = [0u8; 64];
         cfg[0] = 68;
         cfg[8..10].copy_from_slice(b"fr");
-        let arsc = craft_anything_testkit::temp_file("resources.arsc", &fx::resources_arsc_with_config(&cfg));
+        let arsc = product_craft_testkit::temp_file("resources.arsc", &fx::resources_arsc_with_config(&cfg));
         let r = call(&e, "android_resources_read", json!({"path": arsc, "locale": "fr"}));
         let codes: Vec<&str> = r["limitations"].as_array().unwrap().iter().filter_map(|l| l["code"].as_str()).collect();
         assert!(codes.contains(&"locales_unconfirmed"), "{codes:?}");
@@ -1661,8 +1661,8 @@ mod tests {
     fn hostile_packages_do_not_panic() {
         let e = Engine::new(crate::testing::session());
         let apk_bytes = fx::notes_apk();
-        for (i, m) in craft_anything_testkit::mutations(&apk_bytes).into_iter().enumerate().step_by(3) {
-            let p = craft_anything_testkit::temp_file(&format!("m{i}.apk"), &m);
+        for (i, m) in product_craft_testkit::mutations(&apk_bytes).into_iter().enumerate().step_by(3) {
+            let p = product_craft_testkit::temp_file(&format!("m{i}.apk"), &m);
             for (tool, params) in [
                 ("android_package_show", json!({"path": p})),
                 ("android_classes_find", json!({"path": p})),

@@ -1,8 +1,8 @@
 //! Finding Ghidra and the Java it runs on, and getting both for the person once they agree:
 //! pinned releases, each checked against its publisher's SHA-256 before anything is unpacked.
 
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::process::Cancel;
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::process::Cancel;
 use std::path::{Path, PathBuf};
 
 use super::{Config, GhidraError};
@@ -14,7 +14,7 @@ pub const ID: &str = "ghidra";
 /// The engine store folder the Java for Ghidra is unpacked into; the Java runtime engine is found
 /// there too (the engine table's `Install::Guided::folder`).
 pub const JAVA_FOLDER: &str = "jdk";
-/// The Ghidra release Craft Anything installs (it needs Java 25).
+/// The Ghidra release Product Craft installs (it needs Java 25).
 pub const VERSION: &str = "12.2";
 /// What the person downloads, for the question we ask first (Ghidra 543 MB + Java 120–140 MB,
 /// rounded up to the next 10 MB).
@@ -717,7 +717,7 @@ mod tests {
 
     #[test]
     fn a_macos_jdk_unpacks_to_a_java_home_we_find() {
-        use craft_anything_testkit::firmware as fx;
+        use product_craft_testkit::firmware as fx;
         let pin = crate::engine("java").and_then(|e| e.pin_for("macos", "aarch64")).unwrap();
         let java = if cfg!(windows) { "java.exe" } else { "java" };
         let top = format!("jdk-{JDK_PINNED}/");

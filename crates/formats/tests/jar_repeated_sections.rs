@@ -1,5 +1,5 @@
-use craft_anything_formats::verify::{self, Digest};
-use craft_anything_testkit::crypto;
+use product_craft_formats::verify::{self, Digest};
+use product_craft_testkit::crypto;
 
 fn digest(data: &[u8]) -> String {
     verify::base64(&Digest::Sha256.hash(data))

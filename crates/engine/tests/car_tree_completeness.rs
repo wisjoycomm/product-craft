@@ -1,13 +1,13 @@
-use craft_anything_engine::{CallOptions, Caller, Engine};
-use craft_anything_formats::car;
-use craft_anything_testkit::apple::{BomWriter, assets_car};
+use product_craft_engine::{CallOptions, Caller, Engine};
+use product_craft_formats::car;
+use product_craft_testkit::apple::{BomWriter, assets_car};
 use serde_json::{Value, json};
 
 fn output(data: &[u8]) -> Value {
-    let directory = craft_anything_engine::testing::temp_dir();
+    let directory = product_craft_engine::testing::temp_dir();
     let path = directory.join("Assets.car");
     std::fs::write(&path, data).unwrap();
-    let engine = Engine::new(craft_anything_engine::testing::session());
+    let engine = Engine::new(product_craft_engine::testing::session());
     let output = engine.call("apple_assets_list", json!({"path": path, "limit": 100}), CallOptions::new(Caller::Cli)).unwrap().to_json();
     std::fs::remove_dir_all(directory).unwrap();
     output

@@ -8,10 +8,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.craft-anything.png" width="128" height="128" alt="Craft Anything 圖示：藍色方塊上一隻版畫風格的渡鴉">
+  <img src="assets/app-icon/hicolor/256x256/apps/com.wisjoycomm.product-craft.png" width="128" height="128" alt="Product Craft 圖示：藍色方塊上一隻版畫風格的渡鴉">
 </p>
 
-<h1 align="center">Craft Anything</h1>
+<h1 align="center">Product Craft</h1>
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">简体中文</a> · <b>繁體中文</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.it.md">Italiano</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.pt.md">Português</a> · <a href="README.th.md">ไทย</a> · <a href="README.tr.md">Türkçe</a>
@@ -35,7 +35,7 @@
 </p>
 
 <p align="center">
-  <a href="#downloads"><b>下載 Craft Anything</b></a> ·
+  <a href="#downloads"><b>下載 Product Craft</b></a> ·
   <a href="https://getartcraft.com/">ArtCraft</a> ·
   <a href="https://getartcraft.com/apps">所有 Crafting Apps</a>
 </p>
@@ -43,7 +43,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/project-website.png" alt="Craft Anything 中的網站專案：檢查結果列出還有哪些地方不一致、每個頁面有多相似，建置助手表示它的版本已就緒，一張核准卡在執行指令前先詢問，計畫顯示四個步驟已完成兩個" width="100%">
+  <img src="docs/images/project-website.png" alt="Product Craft 中的網站專案：檢查結果列出還有哪些地方不一致、每個頁面有多相似，建置助手表示它的版本已就緒，一張核准卡在執行指令前先詢問，計畫顯示四個步驟已完成兩個" width="100%">
   <br>
   <sub>網站專案：每次檢查都會說明成果有多相似，規則以外的動作都要經過你核准，計畫則顯示還剩下什麼。</sub>
 </p>
@@ -92,7 +92,7 @@
 
 ## <a id="how-it-works"></a>運作方式
 
-把 Craft Anything 指向一個目標、說出你想要什麼，然後按「開始」。它分成四個步驟進行，
+把 Product Craft 指向一個目標、說出你想要什麼，然後按「開始」。它分成四個步驟進行，
 遇到該由你決定的事，會用白話問你：
 
 1. **研究：** 檢查原作：它在各種寬度下的頁面、程式碼、檔案，以及它如何執行。
@@ -128,7 +128,7 @@
 ## <a id="clean-room-or-deep"></a>淨室或深度
 
 - **淨室**（Clean room，預設）：完全不讀取原作的內部，不讀程式碼、檔案，也不讀網頁原始碼。
-  Craft Anything 只根據你看得到的東西運作：你加入的圖片、訪客所看到的網站樣貌
+  Product Craft 只根據你看得到的東西運作：你加入的圖片、訪客所看到的網站樣貌
   （螢幕截圖、可見文字、量測出的版面、顏色、字型與間距、展開後的選單），
   以及在你允許時，應用程式視窗的畫面。會查看內部的工具一律拒絕執行，
   並告訴你如何開啟深度模式。
@@ -136,9 +136,9 @@
   （已安裝 Ghidra 時也會用上），網站的 JavaScript 會被讀取、起始頁面會被監看，
   建置助手也可以使用以上全部。
 
-淨室是一條規則，規範 Craft Anything 會提供什麼、拒絕什麼。它不是作業系統層級的沙盒：
+淨室是一條規則，規範 Product Craft 會提供什麼、拒絕什麼。它不是作業系統層級的沙盒：
 它不會隔離你的電腦。你執行的程式設計代理仍然以你的身分行動，
-它能讀取、寫入或執行什麼，取決於它自己的權限。Craft Anything 能拒絕代理自身的哪些工具，
+它能讀取、寫入或執行什麼，取決於它自己的權限。Product Craft 能拒絕代理自身的哪些工具，
 因代理而異；關於 Claude Code 在聊天與提問中的工具，請參閱
 [`docs/claude-code.md`](docs/claude-code.md)。
 
@@ -153,8 +153,8 @@
 
 ## <a id="ai"></a>AI
 
-建置需要你的電腦上有程式設計代理。目前優先支援 **Claude Code**：Craft Anything
-執行的是你自己那份未經修改的 `claude` 程式，使用你自己的登入；Craft Anything
+建置需要你的電腦上有程式設計代理。目前優先支援 **Claude Code**：Product Craft
+執行的是你自己那份未經修改的 `claude` 程式，使用你自己的登入；Product Craft
 從不會看到或經手你的帳號。你的使用受你自己與 Anthropic 之間的協議規範。
 原因與做法請見 [docs/claude-code.md](docs/claude-code.md)。
 Codex 轉接器已經存在，但還沒在實際安裝上驗證過。**GitHub Copilot** 可以透過 ACP 使用你已安裝的
@@ -169,14 +169,14 @@ OpenAI 相容伺服器可用於提問與分析（設定 → AI）。
 就能研究目標或執行完整的重建流程：
 
 ```sh
-craft-anything-cli commands                                   # every tool, by toolset
-craft-anything-cli mcp                                        # serve them to any MCP client
-craft-anything-cli rebuild https://example.com "Recreate this website"
+product-craft-cli commands                                   # every tool, by toolset
+product-craft-cli mcp                                        # serve them to any MCP client
+product-craft-cli rebuild https://example.com "Recreate this website"
 ```
 
 結果是附有信心度、涵蓋範圍與限制的證據紀錄；較大的結果會先回傳摘要，
-再用 `core_evidence_browse` 分頁瀏覽。`craft-anything-cli setup`
-會把 Craft Anything 連接到程式設計代理的應用程式。
+再用 `core_evidence_browse` 分頁瀏覽。`product-craft-cli setup`
+會把 Product Craft 連接到程式設計代理的應用程式。
 
 ## <a id="under-the-hood"></a>底層技術
 
@@ -199,23 +199,23 @@ sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayl
 接著：
 
 ```sh
-git clone https://github.com/storytold/craft-anything && cd craft-anything
-cargo run --release -p craft-anything                # the desktop app
-cargo install --path apps/craft-anything-cli         # the CLI, as `craft-anything-cli`
-craft-anything-cli doctor                            # checks the install, coding agents and engines
+git clone https://github.com/wisjoycomm/product-craft && cd product-craft
+cargo run --release -p product-craft                # the desktop app
+cargo install --path apps/product-craft-cli         # the CLI, as `product-craft-cli`
+product-craft-cli doctor                            # checks the install, coding agents and engines
 ```
 
 建置需要你的電腦上有已登入的程式設計代理（見 [AI](#ai)）；`doctor` 會告訴你還缺什麼。
 從命令列重建的方式如下（問題會在終端機中詢問）：
 
 ```sh
-craft-anything-cli rebuild https://example.com "Recreate this website"
-craft-anything-cli rebuild - "A snake game in Rust" --rounds 1
-craft-anything-cli rebuild https://example.com "Make the header blue" --continue-in "<project folder>"
-craft-anything-cli rebuild - "Add a contact form" --project-folder "<your folder>" --existing edit
+product-craft-cli rebuild https://example.com "Recreate this website"
+product-craft-cli rebuild - "A snake game in Rust" --rounds 1
+product-craft-cli rebuild https://example.com "Make the header blue" --continue-in "<project folder>"
+product-craft-cli rebuild - "Add a contact form" --project-folder "<your folder>" --existing edit
 ```
 
-新專案會放在 `Documents/Craft Anything`（可在「設定 → 一般」中更改）。每個專案資料夾裡有
+新專案會放在 `Documents/Product Craft`（可在「設定 → 一般」中更改）。每個專案資料夾裡有
 `craft.json`（需求、目標、狀態與歷史紀錄）、`capture/`（從目標記錄下來的內容）、
 `app/`（產生的專案）、`checks/`（每一次與原作的比對）、
 `investigation.cany/`（證據）與 `inbox/`（尚未回答的問題）。
@@ -228,7 +228,7 @@ craft-anything-cli rebuild - "Add a contact form" --project-folder "<your folder
 ## <a id="status"></a>現況
 
 > [!IMPORTANT]
-> **現況：** Craft Anything 正處於早期 alpha 階段。目前可用的、只完成一部分的，以及接下來要做的：
+> **現況：** Product Craft 正處於早期 alpha 階段。目前可用的、只完成一部分的，以及接下來要做的：
 >
 > - **目前可用：** 桌面應用程式（簡易與進階）、CLI 與 MCP 伺服器；以 Claude Code 為建置助手、
 >   適用於網站、應用程式與遊戲的研究 → 建置 → 檢查 → 改進流程；在三種螢幕寬度下檢查網站；
@@ -238,7 +238,7 @@ craft-anything-cli rebuild - "Add a contact form" --project-folder "<your folder
 > - **部分完成：** 使用 API 金鑰與其他程式設計代理進行建置（已實作，尚未實際執行過）、
 >   應用程式與遊戲的行為檢查，以及少數只用替代品測試過的引擎工具。
 > - **已發布：** 附有 Windows、macOS、Linux 與 FreeBSD 安裝程式的公開版本，
->   已發布在 [Releases 頁面](https://github.com/storytold/craft-anything/releases)；
+>   已發布在 [Releases 頁面](https://github.com/wisjoycomm/product-craft/releases)；
 >   這些版本仍屬 alpha。
 >
 > [docs/STATUS.md](docs/STATUS.md) 有詳細說明以及每個部分的檢查方式，
@@ -246,29 +246,29 @@ craft-anything-cli rebuild - "Add a contact form" --project-folder "<your folder
 > [docs/ROADMAP.md](docs/ROADMAP.md) 則是逐項列出的計畫。歡迎提出 issue，
 > 或到 [Discord](https://discord.gg/artcraft) 告訴我們哪裡壞了。
 
-**負責任地使用。** 請只在你擁有或獲准檢查的軟體上使用 Craft Anything。它絕不會繞過 DRM、
+**負責任地使用。** 請只在你擁有或獲准檢查的軟體上使用 Product Craft。它絕不會繞過 DRM、
 登入機制或反作弊系統。重建是根據證據重現版面、風格與行為；
 代理會被告知不要複製標誌、照片或文字，除非你確認自己擁有它們或已取得許可。
 
 **安裝相依套件會執行程式碼。** 建置助手安裝專案的相依套件時，
 那些指令會在你的電腦上執行，而套件在安裝期間也可能執行程式碼。
 npm 預設會執行每個套件的安裝腳本，Rust 的建置腳本與 Python 原始碼套件也會執行它們自己的設定程式碼。
-遇到這個專案中還沒出現過的指令類型（`npm`、`cargo`…），Craft Anything 會先詢問。
+遇到這個專案中還沒出現過的指令類型（`npm`、`cargo`…），Product Craft 會先詢問。
 對 `npm` 選擇「一律允許」（always allow）後，之後每個 npm 指令都會直接執行、不再詢問，
 所以只對你信任其相依套件的專案這麼做。若要安裝 npm 套件但不執行它們的安裝腳本，
 請執行 `npm install --ignore-scripts`。
 
 ## <a id="downloads"></a>下載
 
-在 GitHub 上，[最新版本](https://github.com/storytold/craft-anything/releases/latest)包含下列所有建置，[所有版本](https://github.com/storytold/craft-anything/releases)則有更早的版本與其版本說明。檔名中的 `<ver>` 是版本號，`SHA256SUMS.txt` 列出每個檔案的校驗碼。
+在 GitHub 上，[最新版本](https://github.com/wisjoycomm/product-craft/releases/latest)包含下列所有建置，[所有版本](https://github.com/wisjoycomm/product-craft/releases)則有更早的版本與其版本說明。檔名中的 `<ver>` 是版本號，`SHA256SUMS.txt` 列出每個檔案的校驗碼。
 
 ### <a id="windows"></a>Windows
 
 | 建置 | 安裝程式 | 免安裝版 |
 |---|---|---|
-| x64（64 位元 Intel/AMD） | `craft-anything-<ver>-windows-x64.msi` | `craft-anything-<ver>-windows-x64-portable.zip` |
-| arm64（Snapdragon 與其他 ARM 電腦） | `craft-anything-<ver>-windows-arm64.msi` | `craft-anything-<ver>-windows-arm64-portable.zip` |
-| x86（32 位元） | `craft-anything-<ver>-windows-x86.msi` | `craft-anything-<ver>-windows-x86-portable.zip` |
+| x64（64 位元 Intel/AMD） | `product-craft-<ver>-windows-x64.msi` | `product-craft-<ver>-windows-x64-portable.zip` |
+| arm64（Snapdragon 與其他 ARM 電腦） | `product-craft-<ver>-windows-arm64.msi` | `product-craft-<ver>-windows-arm64-portable.zip` |
+| x86（32 位元） | `product-craft-<ver>-windows-x86.msi` | `product-craft-<ver>-windows-x86-portable.zip` |
 
 安裝程式與執行檔都有程式碼簽章。免安裝版 zip 會把設定存放在應用程式旁邊。
 
@@ -276,29 +276,29 @@ npm 預設會執行每個套件的安裝腳本，Rust 的建置腳本與 Python 
 
 | 建置 | 檔案 | 說明 |
 |---|---|---|
-| 應用程式，通用版（Apple 晶片 + Intel） | `craft-anything-<ver>-macos-universal.dmg` | 已簽章並經過公證 |
-| 命令列工具，通用版 | `craft-anything-cli-<ver>-macos-universal.zip` | 已簽章並經過公證；若 macOS 擋下它，請見下方 |
+| 應用程式，通用版（Apple 晶片 + Intel） | `product-craft-<ver>-macos-universal.dmg` | 已簽章並經過公證 |
+| 命令列工具，通用版 | `product-craft-cli-<ver>-macos-universal.zip` | 已簽章並經過公證；若 macOS 擋下它，請見下方 |
 
 0.2.0 之後的版本已在應用程式中附上命令列工具，所以這些版本不需要另外下載 zip。
 只有在不透過應用程式、單獨使用命令列時才需要它。
 
-用瀏覽器下載 zip 時，可能會被 macOS 擋下，顯示 Apple 無法驗證 craft-anything-cli 的訊息
-（英文為 "Apple could not verify craft-anything-cli"；單一程式無法隨身攜帶公證資料，所以 macOS 必須上網查詢）。
+用瀏覽器下載 zip 時，可能會被 macOS 擋下，顯示 Apple 無法驗證 product-craft-cli 的訊息
+（英文為 "Apple could not verify product-craft-cli"；單一程式無法隨身攜帶公證資料，所以 macOS 必須上網查詢）。
 從終端機下載不會經過這種檢查，所以請改用以下方式：
 
 ```sh
 ver=0.2.0   # change this to the version you want
-curl -fLO "https://github.com/storytold/craft-anything/releases/download/v$ver/craft-anything-cli-$ver-macos-universal.zip"
-ditto -x -k "craft-anything-cli-$ver-macos-universal.zip" .
+curl -fLO "https://github.com/wisjoycomm/product-craft/releases/download/v$ver/product-craft-cli-$ver-macos-universal.zip"
+ditto -x -k "product-craft-cli-$ver-macos-universal.zip" .
 mkdir -p ~/.local/bin
-mv "craft-anything-cli-$ver-macos-universal/craft-anything-cli" ~/.local/bin/
-~/.local/bin/craft-anything-cli --version
+mv "product-craft-cli-$ver-macos-universal/product-craft-cli" ~/.local/bin/
+~/.local/bin/product-craft-cli --version
 ```
 
-若要直接以 `craft-anything-cli` 執行，請把 `~/.local/bin` 加進你的 `PATH`。
+若要直接以 `product-craft-cli` 執行，請把 `~/.local/bin` 加進你的 `PATH`。
 
 如果你已經有被擋下的那一份，請按「完成」（Done，不要按「丟到垃圾桶」Move to Bin），然後執行
-`xattr -d com.apple.quarantine <path to craft-anything-cli>`，或到「系統設定 →
+`xattr -d com.apple.quarantine <path to product-craft-cli>`，或到「系統設定 →
 隱私權與安全性」按下「強制打開」（Open Anyway）允許它。
 
 #### <a id="checking-that-a-mac-download-is-signed-and-notarized"></a>檢查 Mac 下載檔是否已簽章並經過公證
@@ -308,17 +308,17 @@ mv "craft-anything-cli-$ver-macos-universal/craft-anything-cli" ~/.local/bin/
 
 ```sh
 # The disk image: "accepted" and "source=Notarized Developer ID" mean it passed
-spctl --assess --type open --context context:primary-signature -v "craft-anything-<ver>-macos-universal.dmg"
+spctl --assess --type open --context context:primary-signature -v "product-craft-<ver>-macos-universal.dmg"
 # The notarization ticket is attached: prints "The validate action worked!"
-xcrun stapler validate "craft-anything-<ver>-macos-universal.dmg"
+xcrun stapler validate "product-craft-<ver>-macos-universal.dmg"
 
 # The app, after you open the disk image: the signature must verify
-codesign --verify --deep --strict --verbose=2 "/Volumes/<disk image name>/Craft Anything.app"
-spctl --assess --type execute --verbose "/Volumes/<disk image name>/Craft Anything.app"
+codesign --verify --deep --strict --verbose=2 "/Volumes/<disk image name>/Product Craft.app"
+spctl --assess --type execute --verbose "/Volumes/<disk image name>/Product Craft.app"
 
 # The command-line tool: a bare program can't carry a ticket, so macOS checks it online
-codesign --verify --strict --verbose=2 ~/.local/bin/craft-anything-cli
-codesign -dv --verbose=4 ~/.local/bin/craft-anything-cli 2>&1 | grep Authority
+codesign --verify --strict --verbose=2 ~/.local/bin/product-craft-cli
+codesign -dv --verbose=4 ~/.local/bin/product-craft-cli 2>&1 | grep Authority
 ```
 
 `Authority` 那幾行應該是「Developer ID Application」憑證。如果有任何一項檢查失敗，
@@ -328,29 +328,29 @@ codesign -dv --verbose=4 ~/.local/bin/craft-anything-cli 2>&1 | grep Authority
 
 | 格式 | x86_64 | aarch64（ARM64） | 說明 |
 |---|---|---|---|
-| AppImage | `craft-anything-<ver>-linux-x86_64.AppImage` | `craft-anything-<ver>-linux-aarch64.AppImage` | 可在任何地方執行；可透過 [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) 自行更新（`.zsync` 檔） |
-| Flatpak | `craft-anything-<ver>-linux-x86_64.flatpak` | `craft-anything-<ver>-linux-aarch64.flatpak` | 在沙盒中執行； `flatpak install --user <file>` |
-| Debian/Ubuntu | `craft-anything-<ver>-linux-x86_64.deb` | `craft-anything-<ver>-linux-aarch64.deb` | |
-| Fedora/RHEL/openSUSE | `craft-anything-<ver>-linux-x86_64.rpm` | `craft-anything-<ver>-linux-aarch64.rpm` | |
-| Tarball | `craft-anything-<ver>-linux-x86_64.tar.gz` | `craft-anything-<ver>-linux-aarch64.tar.gz` | 解壓縮到任何位置即可 |
+| AppImage | `product-craft-<ver>-linux-x86_64.AppImage` | `product-craft-<ver>-linux-aarch64.AppImage` | 可在任何地方執行；可透過 [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) 自行更新（`.zsync` 檔） |
+| Flatpak | `product-craft-<ver>-linux-x86_64.flatpak` | `product-craft-<ver>-linux-aarch64.flatpak` | 在沙盒中執行； `flatpak install --user <file>` |
+| Debian/Ubuntu | `product-craft-<ver>-linux-x86_64.deb` | `product-craft-<ver>-linux-aarch64.deb` | |
+| Fedora/RHEL/openSUSE | `product-craft-<ver>-linux-x86_64.rpm` | `product-craft-<ver>-linux-aarch64.rpm` | |
+| Tarball | `product-craft-<ver>-linux-x86_64.tar.gz` | `product-craft-<ver>-linux-aarch64.tar.gz` | 解壓縮到任何位置即可 |
 
-RISC-V（riscv64）：`craft-anything-<ver>-linux-riscv64.tar.gz`，只提供 tarball。
+RISC-V（riscv64）：`product-craft-<ver>-linux-riscv64.tar.gz`，只提供 tarball。
 
 AppImage 也內含 CLI：執行 `<AppImage> --cli <command>`（例如 MCP 用戶端可用
-`<AppImage> --cli mcp`），或建立一個名為 `craft-anything-cli` 的連結指向 AppImage，
+`<AppImage> --cli mcp`），或建立一個名為 `product-craft-cli` 的連結指向 AppImage，
 然後執行它。
 
 ### <a id="freebsd"></a>FreeBSD
 
 | 建置 | 檔案 |
 |---|---|
-| x86_64 | `craft-anything-<ver>-freebsd-x86_64.tar.gz` |
+| x86_64 | `product-craft-<ver>-freebsd-x86_64.tar.gz` |
 
 ### <a id="web-webassembly"></a>Web（WebAssembly）
 
 | 建置 | 檔案 | 說明 |
 |---|---|---|
-| 瀏覽器檢視器 | `craft-anything-web-<ver>.zip` | 在瀏覽器裡告訴你一個檔案是什麼（檔案不會離開瀏覽器）；可把資料夾放到任何靜態網頁伺服器上（[packaging/web/README.md](packaging/web/README.md)） |
+| 瀏覽器檢視器 | `product-craft-web-<ver>.zip` | 在瀏覽器裡告訴你一個檔案是什麼（檔案不會離開瀏覽器）；可把資料夾放到任何靜態網頁伺服器上（[packaging/web/README.md](packaging/web/README.md)） |
 
 <br>
 
@@ -371,7 +371,7 @@ AppImage 也內含 CLI：執行 `<AppImage> --cli <command>`（例如 MCP 用戶
   <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
   <a href="https://getartcraft.com/">getartcraft.com</a> ·
   <a href="https://getartcraft.com/apps">Crafting Apps</a> ·
-  <a href="https://github.com/storytold/craft-anything">Craft Anything</a>
+  <a href="https://github.com/wisjoycomm/product-craft">Product Craft</a>
 </p>
 
 ---
@@ -395,21 +395,21 @@ AppImage 也內含 CLI：執行 `<AppImage> --cli <command>`（例如 MCP 用戶
 | <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | 試算表與資料 | [GitHub](https://github.com/storytold/gridcraft) | [網站](https://getartcraft.com/apps/gridcraft) |
 | <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | 3D 材質繪製 | [GitHub](https://github.com/storytold/texturecraft) | [網站](https://getartcraft.com/apps/texturecraft) |
 | <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | 基於節點的程式化材質 | [GitHub](https://github.com/storytold/materialcraft) | [網站](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Craft Anything** | 看懂任何軟體如何運作，再打造你自己的版本 | [GitHub](https://github.com/storytold/craft-anything) | [網站](https://getartcraft.com/apps/craft-anything) |
+| <img src="https://raw.githubusercontent.com/wisjoycomm/product-craft/main/assets/app-icon/hicolor/64x64/apps/com.wisjoycomm.product-craft.png" alt="" width="32" height="32"> | **Product Craft** | 看懂任何軟體如何運作，再打造你自己的版本 | [GitHub](https://github.com/wisjoycomm/product-craft) | [網站](https://getartcraft.com/apps/craft-anything) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | Tangency Labs 出品的參數式 3D CAD（社群應用程式） | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 
 
 ## <a id="license-and-credits"></a>授權與致謝
 
-Craft Anything 採用 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 雙重授權，由你擇一適用。
-Copyright (c) 2026 ArtCraft Team and the Craft Anything contributors. 必要的聲明請見 [NOTICE](NOTICE)。
+Product Craft 採用 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 雙重授權，由你擇一適用。
+Copyright (c) 2026 ArtCraft Team and the Product Craft contributors. 必要的聲明請見 [NOTICE](NOTICE)。
 
 隨附的字型、圖示、圖片與其他素材各自保有其開放授權；每一項的作者、來源與授權都列在 [ATTRIBUTION.md](ATTRIBUTION.md) 中。
 
 截圖中展示的是為截圖製作的範例專案：example.com、一個貪食蛇遊戲，以及一個小型計算機程式。
 
 [`docs/brand/`](docs/brand/) 中的 ArtCraft 名稱、文字標誌與標誌圖案是 ArtCraft Team 的商標，
-不在本授權範圍內。它們只能在未經修改的情況下，作為本儲存庫與 Craft Anything 的一部分使用，
+不在本授權範圍內。它們只能在未經修改的情況下，作為本儲存庫與 Product Craft 的一部分使用，
 並須遵守 [`docs/brand/LICENSE-brand.txt`](docs/brand/LICENSE-brand.txt)。
 分支（fork）與修改版本必須移除它們。
 

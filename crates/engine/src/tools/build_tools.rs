@@ -9,8 +9,8 @@
 use super::interaction_tools::{CommandShell, approve, approve_in, command_deletes_outside, inbox, inside, really_inside, resolve, workspace_of};
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
 use crate::workspace::Workspace;
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::process::Process;
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::process::Process;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -298,7 +298,7 @@ fn build_files_list(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Tool
                 break;
             }
             let path = e.path();
-            // Craft Anything's own records are not the app, even when the app is the project
+            // Product Craft's own records are not the app, even when the app is the project
             // folder; the brief names them and the builder must leave them alone.
             if !listing_own && ws.is_own_record(&path) {
                 continue;
@@ -373,7 +373,7 @@ fn build_files_search(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, To
             continue;
         }
         // Too big for a builder to read, or binary: not text it can edit.
-        let Ok(bytes) = craft_anything_platform::fs::read_file_capped(&path, MAX_READ_FILE) else { continue };
+        let Ok(bytes) = product_craft_platform::fs::read_file_capped(&path, MAX_READ_FILE) else { continue };
         if bytes.iter().take(8000).any(|b| *b == 0) {
             continue;
         }
@@ -432,7 +432,7 @@ fn read_text_for_edit(path: &Path, shown: &str) -> Result<String, ToolError> {
 
 /// Read a whole project file with the builder's memory cap, so no path loads an oversized file.
 fn capped_for_builder(path: &Path, shown: &str, action: &str, remedy: &str) -> Result<Vec<u8>, ToolError> {
-    craft_anything_platform::fs::read_file_capped(path, MAX_READ_FILE).map_err(|e| {
+    product_craft_platform::fs::read_file_capped(path, MAX_READ_FILE).map_err(|e| {
         if e.code == ErrorCode::OverLimit {
             ToolError::new(ErrorCode::OverLimit, format!("{shown} is larger than the {} MB a builder can {action} at once.", MAX_READ_FILE / (1024 * 1024)))
                 .with_remediation(remedy)
@@ -742,7 +742,7 @@ mod tests {
     }
 
     /// "Work on my project" keeps the app in the project root: the default listing must be that
-    /// root, not a missing or nested `app/`, and not Craft Anything's own records.
+    /// root, not a missing or nested `app/`, and not Product Craft's own records.
     #[test]
     fn a_project_edited_in_place_is_listed_from_its_own_folder() {
         let d = tempfile::tempdir().unwrap();
@@ -754,7 +754,7 @@ mod tests {
         std::fs::write(d.path().join("app/other.txt"), "not the app\n").unwrap();
         let mut s = crate::testing::session();
         let ws = Workspace::create_at(d.path(), "Mine", "Add a page", TargetRef::None, Some(ExistingFiles::Edit)).unwrap();
-        // checks/ isn't a Craft Anything record the builder must avoid: it keeps its own notes there.
+        // checks/ isn't a Product Craft record the builder must avoid: it keeps its own notes there.
         std::fs::create_dir_all(d.path().join("checks")).unwrap();
         std::fs::write(d.path().join("checks/notes.md"), "note\n").unwrap();
         // capture/ is an own record in the root listing, but the brief tells the builder to read it.
@@ -775,7 +775,7 @@ mod tests {
         assert!(entries.contains("main.py") && entries.contains("src/app.py"), "{list}");
         assert!(entries.contains("app/other.txt"), "a real nested folder is still part of the root: {list}");
         assert!(entries.contains("checks/notes.md"), "the builder's own check notes stay visible: {list}");
-        assert!(!entries.contains("craft.json"), "Craft Anything's own records are not app files: {list}");
+        assert!(!entries.contains("craft.json"), "Product Craft's own records are not app files: {list}");
         assert!(!entries.contains("capture/"), "capture stays out of the default root listing: {list}");
         assert!(entries.contains("vendor/"), "the dependency folder is listed but not walked: {list}");
         assert_eq!(list["truncated"], false, "vendor must not consume the entry cap: {list}");

@@ -1,5 +1,5 @@
 //! The person's installed Kimi Code CLI (`kimi`), driven over ACP (`kimi acp`). Sign-in stays in
-//! `kimi login`; Craft Anything checks that a saved credential file exists and does not read it.
+//! `kimi login`; Product Craft checks that a saved credential file exists and does not read it.
 //!
 //! Why ACP and not `kimi -p`: the print mode takes the message only as the value of `-p/--prompt`
 //! (it reads nothing from stdin and has no file option), so a long brief would pass Windows'
@@ -19,7 +19,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// Kimi Code's ACP-only adapter. `acp = false` or an SSH host fails closed: the plain runner would
-/// open the interactive terminal interface, which has no approval channel back to Craft Anything.
+/// open the interactive terminal interface, which has no approval channel back to Product Craft.
 pub struct KimiCode;
 
 impl AgentAdapter for KimiCode {
@@ -79,7 +79,7 @@ impl AgentAdapter for KimiCode {
     }
 
     fn check_tool_server(&self, stop: &CancelToken) -> Result<(), ToolError> {
-        cli_can_start(craft_anything_platform::self_cli_path().as_deref(), stop)
+        cli_can_start(product_craft_platform::self_cli_path().as_deref(), stop)
     }
 
     /// Extra arguments would land before `acp`, and `--yolo`/`--auto` there would approve
@@ -92,7 +92,7 @@ impl AgentAdapter for KimiCode {
         if options.args.is_empty() {
             Ok(())
         } else {
-            Err(ToolError::invalid("Extra Kimi Code arguments could bypass Craft Anything's approval checks.")
+            Err(ToolError::invalid("Extra Kimi Code arguments could bypass Product Craft's approval checks.")
                 .with_remediation("Remove this backend's extra arguments. Set its program and model through the backend options instead."))
         }
     }
@@ -116,7 +116,7 @@ impl AgentAdapter for KimiCode {
     }
 
     fn sign_in_fix(&self) -> Option<String> {
-        Some("Sign in with `kimi login` in a terminal, then try again. Kimi Code keeps the sign-in; Craft Anything never sees it.".into())
+        Some("Sign in with `kimi login` in a terminal, then try again. Kimi Code keeps the sign-in; Product Craft never sees it.".into())
     }
 
     fn signed_in(&self, _program: &str) -> Option<bool> {

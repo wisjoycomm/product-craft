@@ -6,9 +6,9 @@
 use super::ledger::LEDGER_FILE;
 use crate::cli_agents::NO_SPENDING_CAP;
 use crate::{AgentEvent, BackendConfig, Billing, billing_of};
-use craft_anything_engine::tools::project_tools::{BUILD_BUDGET_TOOL, USAGE_RESET_TOOL};
-use craft_anything_engine::workspace::{MANIFEST, USAGE_FILE, UsageRead};
-use craft_anything_evidence::{ErrorCode, ToolError};
+use product_craft_engine::tools::project_tools::{BUILD_BUDGET_TOOL, USAGE_RESET_TOOL};
+use product_craft_engine::workspace::{MANIFEST, USAGE_FILE, UsageRead};
+use product_craft_evidence::{ErrorCode, ToolError};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -116,7 +116,7 @@ impl SpendWatch {
         if !self.agent_on_key {
             return None;
         }
-        let limit = craft_anything_engine::workspace::Workspace::open(root).ok()?.manifest.build_budget()?;
+        let limit = product_craft_engine::workspace::Workspace::open(root).ok()?.manifest.build_budget()?;
         // A capped agent was given what is left (and it is held for it): that is what it has.
         let left = match self.cap.as_ref().map(|c| c.load(Ordering::SeqCst)) {
             Some(NO_SPENDING_CAP) => return None,
@@ -150,8 +150,8 @@ impl SpendWatch {
         if !(error.to_lowercase().contains("budget") || spent_it) {
             return None;
         }
-        let limit = craft_anything_engine::workspace::Workspace::open(root).ok()?.manifest.build_budget()?;
-        let billed = craft_anything_engine::workspace::ProjectUsage::read(root).known().map_or(limit, |u| u.api_billed_usd);
+        let limit = product_craft_engine::workspace::Workspace::open(root).ok()?.manifest.build_budget()?;
+        let billed = product_craft_engine::workspace::ProjectUsage::read(root).known().map_or(limit, |u| u.api_billed_usd);
         Some(Spend::AgentCap { limit, billed, cap })
     }
 }
@@ -414,11 +414,11 @@ impl Spend {
         let cli = BUILD_BUDGET_TOOL.replace('_', "-");
         let raise = |to: Option<f64>| match to {
             Some(to) => format!(
-                "To raise the limit: craft-anything-cli {cli} --project \"{}\" --budget-usd {to}, then press Try again. Builds on a subscription or a model on your own computer don't count against it.",
+                "To raise the limit: product-craft-cli {cli} --project \"{}\" --budget-usd {to}, then press Try again. Builds on a subscription or a model on your own computer don't count against it.",
                 project.display()
             ),
             None => format!(
-                "The limit can't be raised further. To remove it: craft-anything-cli {cli} --project \"{}\" --no-limit, then press Try again. Builds on a subscription or a model on your own computer don't count against it.",
+                "The limit can't be raised further. To remove it: product-craft-cli {cli} --project \"{}\" --no-limit, then press Try again. Builds on a subscription or a model on your own computer don't count against it.",
                 project.display()
             ),
         };
@@ -436,7 +436,7 @@ impl Spend {
                     usd(limit)
                 ),
             )
-            .with_remediation("Press Try again to carry on anyway (that turn isn't counted), or choose an AI whose price Craft Anything knows."),
+            .with_remediation("Press Try again to carry on anyway (that turn isn't counted), or choose an AI whose price Product Craft knows."),
             Spend::ProjectUnreadable => ToolError::new(
                 ErrorCode::OverLimit,
                 format!("The build stopped: {MANIFEST} can't be read, so this project's spending limit isn't known."),
@@ -475,7 +475,7 @@ impl Spend {
                 ErrorCode::OverLimit,
                 format!("The build stopped: no price is known for the builder's AI, so its requests can't be held to this project's {} spending limit.", usd(limit)),
             )
-            .with_remediation("Set the model's price under [ai.prices] in config.toml, choose an AI whose price Craft Anything knows, or press Try again to carry on anyway."),
+            .with_remediation("Set the model's price under [ai.prices] in config.toml, choose an AI whose price Product Craft knows, or press Try again to carry on anyway."),
             Spend::AgentCap { limit, billed, cap } => ToolError::new(
                 ErrorCode::OverLimit,
                 format!(
@@ -512,7 +512,7 @@ fn held_words(held: f64, unsure: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_anything_engine::workspace::ProjectUsage;
+    use product_craft_engine::workspace::ProjectUsage;
 
     fn billed(usd: f64) -> UsageRead {
         UsageRead::Known(ProjectUsage { api_billed_usd: usd, cost_usd: usd, priced: true, ..ProjectUsage::default() })
@@ -592,7 +592,7 @@ mod tests {
     fn a_turn_that_ends_at_its_cap_is_told_from_other_failures() {
         let dir = tempfile::tempdir().unwrap();
         let mut ws =
-            craft_anything_engine::workspace::Workspace::create(dir.path(), "Capped", "Build", craft_anything_engine::workspace::TargetRef::None).unwrap();
+            product_craft_engine::workspace::Workspace::create(dir.path(), "Capped", "Build", product_craft_engine::workspace::TargetRef::None).unwrap();
         ws.set_person(|m| m.build_budget_usd = Some(10.0)).unwrap();
         let mut watch = SpendWatch { agent_on_key: true, ..SpendWatch::default() };
         assert_eq!(watch.ended_at_cap(&ws.root, 5.0, "stopped"), None, "no cap was given");
@@ -618,7 +618,7 @@ mod tests {
     fn an_agent_with_less_than_a_cent_left_is_not_started() {
         let dir = tempfile::tempdir().unwrap();
         let mut ws =
-            craft_anything_engine::workspace::Workspace::create(dir.path(), "Spent", "Build", craft_anything_engine::workspace::TargetRef::None).unwrap();
+            product_craft_engine::workspace::Workspace::create(dir.path(), "Spent", "Build", product_craft_engine::workspace::TargetRef::None).unwrap();
         ws.set_person(|m| m.build_budget_usd = Some(10.0)).unwrap();
         ProjectUsage::update(&ws.root, |u| u.add_turn(1, 1, Some(4.0), false)).unwrap();
         let mut agent = SpendWatch { agent_on_key: true, cap: Some(Arc::new(AtomicU64::new(NO_SPENDING_CAP))), ..SpendWatch::default() };

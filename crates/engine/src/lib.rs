@@ -1,4 +1,4 @@
-//! The Craft Anything engine: one session, one registry of tools, one way in.
+//! The Product Craft engine: one session, one registry of tools, one way in.
 //!
 //! The desktop UI, the CLI, the MCP server and the built-in AI agent all call [`Engine::call`]
 //! with a tool id and JSON params. The engine checks availability and consent, runs the tool,
@@ -42,15 +42,15 @@ pub mod versioned;
 pub mod wasm_plugins;
 pub mod workspace;
 
-pub use craft_anything_evidence as evidence;
+pub use product_craft_evidence as evidence;
 pub use registry::Registry;
 pub use session::Session;
 pub use settings::{Mode, Settings};
 pub use target::{Target, TargetKind};
 pub use tool::{AGENT_ENV, Caller, CancelToken, CliRunMode, Ctx, Effects, Progress, Requires, ToolOutput, ToolSpec, Toolset, agent_env_value, cli_run_mode};
 
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::sync::{Mutex, MutexGuard};
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::sync::{Mutex, MutexGuard};
 use serde_json::Value;
 use std::sync::PoisonError;
 
@@ -121,7 +121,7 @@ pub struct Engine {
     /// Sign-in evidence that couldn't reach the ledger because Stop came while another tool held
     /// the session, with the project root it belongs to. Taken in whenever the session is next
     /// locked (see [`Engine::settle`]). Locked only briefly, and never while waiting for the session.
-    pending: Mutex<Vec<(Option<std::path::PathBuf>, craft_anything_evidence::Evidence)>>,
+    pending: Mutex<Vec<(Option<std::path::PathBuf>, product_craft_evidence::Evidence)>>,
     /// The project root the session showed the last time it was locked. Read when the session is busy
     /// (see [`Engine::shown_project_root`]).
     shown_root: Mutex<Option<std::path::PathBuf>>,
@@ -330,7 +330,7 @@ impl Engine {
                     });
                     let names = names.collect::<Vec<_>>().join(" or ");
                     Availability::no(
-                        format!("This needs {names} and is not available on this host ({}).", craft_anything_evidence::host_triple()),
+                        format!("This needs {names} and is not available on this host ({}).", product_craft_evidence::host_triple()),
                         format!("Run it on {names}."),
                     )
                 }
@@ -373,7 +373,7 @@ impl Engine {
 
     fn call_inner(&self, id: &str, params: Value, opts: CallOptions<'_>, journal_at: &mut JournalAt) -> Result<ToolOutput, ToolError> {
         let spec = *self.registry.get(id).ok_or_else(|| {
-            ToolError::invalid(format!("No tool named {id}")).with_remediation("List tools with `craft-anything-cli commands` or the command palette.")
+            ToolError::invalid(format!("No tool named {id}")).with_remediation("List tools with `product-craft-cli commands` or the command palette.")
         })?;
         // Stop works while waiting for the session, and a holder that looks stuck is an error here,
         // not a wait forever. Tools are long jobs: the label says so (they have their own deadlines).
@@ -384,8 +384,8 @@ impl Engine {
                 self.settle(&mut g);
                 g
             }
-            Err(craft_anything_platform::sync::GaveUp::Stopped) => return Err(ToolError::cancelled()),
-            Err(craft_anything_platform::sync::GaveUp::Stuck(why)) => {
+            Err(product_craft_platform::sync::GaveUp::Stopped) => return Err(ToolError::cancelled()),
+            Err(product_craft_platform::sync::GaveUp::Stuck(why)) => {
                 return Err(ToolError::new(ErrorCode::TimedOut, format!("{} couldn't start because another part of the app is stuck.", spec.title))
                     .with_remediation("Restart the app; your work is kept.")
                     .with_details(serde_json::json!({"lock": why})));
@@ -853,7 +853,7 @@ mod tests {
         let e = Engine::new(crate::testing::session());
         for spec in e.registry().all() {
             if let Requires::Engine(id) = spec.requires {
-                assert!(craft_anything_engines::engine(id).is_some(), "{} needs unknown engine {id:?}", spec.id);
+                assert!(product_craft_engines::engine(id).is_some(), "{} needs unknown engine {id:?}", spec.id);
             }
         }
     }

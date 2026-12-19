@@ -1,11 +1,11 @@
 //! The project page's side panel keeps what it shows inside it, in every UI language (#2943). A
 //! program of its own: the UI language is process-wide.
 
-use craft_anything_engine::Mode;
-use craft_anything_engine::workspace::{TargetRef, Workspace};
-use craft_anything_ui_egui::state::Screen;
-use craft_anything_ui_egui::{CraftApp, demo, i18n, theme};
 use egui_kittest::Harness;
+use product_craft_engine::Mode;
+use product_craft_engine::workspace::{TargetRef, Workspace};
+use product_craft_ui_egui::state::Screen;
+use product_craft_ui_egui::{CraftApp, demo, i18n, theme};
 
 /// Anything in the panel wider than it (a limit's drop-down, an action's long translation) made
 /// egui trim the panel from its left edge, and the feed was drawn over it. A project with no

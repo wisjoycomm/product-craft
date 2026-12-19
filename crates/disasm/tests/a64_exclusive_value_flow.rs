@@ -1,6 +1,6 @@
-use craft_anything_disasm::{Image, Insn, Kind, Limits, Mode, NoControl, Program, dataflow, decode, pseudo};
-use craft_anything_formats::Arch;
-use craft_anything_testkit as tk;
+use product_craft_disasm::{Image, Insn, Kind, Limits, Mode, NoControl, Program, dataflow, decode, pseudo};
+use product_craft_formats::Arch;
+use product_craft_testkit as tk;
 
 fn instruction(word: u32) -> Insn {
     decode(Mode::A64, &word.to_le_bytes(), 0x1000, true).unwrap()

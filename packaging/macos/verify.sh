@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Check the macOS release artifacts exactly as users download them:
 #
-#   $DIST/craft-anything-<version>-macos-<arch>.dmg       signed, notarized, ticket stapled
-#   $DIST/craft-anything-cli-<version>-macos-<arch>.zip   (when apps/craft-anything-cli exists) unpacked here; the binary inside must be
+#   $DIST/product-craft-<version>-macos-<arch>.dmg       signed, notarized, ticket stapled
+#   $DIST/product-craft-cli-<version>-macos-<arch>.zip   (when apps/product-craft-cli exists) unpacked here; the binary inside must be
 #                                                    Developer ID signed with the hardened runtime,
 #                                                    timestamped and notarized
 #
@@ -37,8 +37,8 @@ case "$ARCH" in
   *) echo "unknown --arch $ARCH" >&2; exit 2 ;;
 esac
 
-DMG="$DIST/craft-anything-$VERSION-macos-$ARCH.dmg"
-CLI_ZIP="$DIST/craft-anything-cli-$VERSION-macos-$ARCH.zip"
+DMG="$DIST/product-craft-$VERSION-macos-$ARCH.dmg"
+CLI_ZIP="$DIST/product-craft-cli-$VERSION-macos-$ARCH.zip"
 IDENTITY="${MACOS_SIGN_IDENTITY:--}"
 STRICT=0
 if [[ "$IDENTITY" != "-" ]] && [[ -n "${APPLE_ID:-}" ]] && [[ -n "${APPLE_PASSWORD:-}" ]] && [[ -n "${APPLE_TEAM_ID:-}" ]]; then
@@ -79,7 +79,7 @@ for f in "${FILES[@]}"; do
   fi
 done
 
-WORK="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/craft-anything-verify.XXXXXX")"
+WORK="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/product-craft-verify.XXXXXX")"
 MOUNTED_DMG=0
 cleanup() {
   if [[ "$MOUNTED_DMG" = 1 ]]; then
@@ -89,20 +89,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# ---- CLI zip (when apps/craft-anything-cli exists) ----------------------------------------------------
+# ---- CLI zip (when apps/product-craft-cli exists) ----------------------------------------------------
 if [[ "$HAS_CLI" = 1 ]]; then
   echo "==> $(basename "$CLI_ZIP")"
   ditto -x -k "$CLI_ZIP" "$WORK/cli"
-  CLI="$WORK/cli/craft-anything-cli-$VERSION-macos-$ARCH/craft-anything-cli"
+  CLI="$WORK/cli/product-craft-cli-$VERSION-macos-$ARCH/product-craft-cli"
   if [[ ! -x "$CLI" ]]; then
-    echo "error: $(basename "$CLI_ZIP") has no executable craft-anything-cli-$VERSION-macos-$ARCH/craft-anything-cli" >&2
+    echo "error: $(basename "$CLI_ZIP") has no executable product-craft-cli-$VERSION-macos-$ARCH/product-craft-cli" >&2
     exit 1
   fi
 
   have_archs="$(lipo -archs "$CLI" | tr ' ' '\n' | awk 'NF' | sort | paste -sd ' ' -)"
   want_archs="$(printf '%s\n' "$WANT_ARCHS" | tr ' ' '\n' | awk 'NF' | sort | paste -sd ' ' -)"
   if [[ "$have_archs" != "$want_archs" ]]; then
-    echo "error: craft-anything-cli architectures mismatch (want: $want_archs, has: $have_archs)" >&2
+    echo "error: product-craft-cli architectures mismatch (want: $want_archs, has: $have_archs)" >&2
     exit 1
   fi
 
@@ -112,22 +112,22 @@ if [[ "$HAS_CLI" = 1 ]]; then
   printf '%s\n' "$details" | grep -E '^(Identifier|Format|CodeDirectory|Authority|Timestamp|TeamIdentifier)[= ]' || true
 
   printf '%s\n' "$details" | grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' \
-    || fail "craft-anything-cli is not signed with the hardened runtime"
+    || fail "product-craft-cli is not signed with the hardened runtime"
   printf '%s\n' "$details" | grep -q '^Authority=Developer ID Application:' \
-    || fail "craft-anything-cli is not signed with a Developer ID Application identity"
+    || fail "product-craft-cli is not signed with a Developer ID Application identity"
   printf '%s\n' "$details" | grep -q '^Timestamp=' \
-    || fail "craft-anything-cli signature has no secure timestamp"
+    || fail "product-craft-cli signature has no secure timestamp"
   if [[ -n "${APPLE_TEAM_ID:-}" ]]; then
     printf '%s\n' "$details" | grep -qx "TeamIdentifier=$APPLE_TEAM_ID" \
-      || fail "craft-anything-cli is signed by a different team"
+      || fail "product-craft-cli is signed by a different team"
   fi
   if gk="$(assess --assess --type install -vv "$CLI")"; then
     printf '%s\n' "$gk"
     printf '%s\n' "$gk" | grep -q 'source=Notarized Developer ID' \
-      || fail "Gatekeeper accepts craft-anything-cli but not as notarized"
+      || fail "Gatekeeper accepts product-craft-cli but not as notarized"
   else
     printf '%s\n' "$gk"
-    fail "Gatekeeper rejects craft-anything-cli (not notarized?)"
+    fail "Gatekeeper rejects product-craft-cli (not notarized?)"
   fi
   HOST_ARCH="$(uname -m)"
   if [[ "$ARCH" = universal || ( "$ARCH" = aarch64 && "$HOST_ARCH" = arm64 ) || ( "$ARCH" = x86_64 && "$HOST_ARCH" = x86_64 ) ]]; then
@@ -135,7 +135,7 @@ if [[ "$HAS_CLI" = 1 ]]; then
   elif [[ "$ARCH" = x86_64 ]] && arch -x86_64 /usr/bin/true 2>/dev/null; then
     arch -x86_64 "$CLI" --version
   else
-    warn "macOS: skipped craft-anything-cli --version (cannot execute $ARCH binary on $HOST_ARCH host without Rosetta)"
+    warn "macOS: skipped product-craft-cli --version (cannot execute $ARCH binary on $HOST_ARCH host without Rosetta)"
   fi
 fi
 

@@ -1,10 +1,10 @@
 //! One record for each HTTP call to an API backend. Recording never fails the call.
 
 use crate::model::{Stop, Usage};
-use craft_anything_engine::ai_requests::{self, AiRequest, RequestResult, RequestType};
-use craft_anything_engine::journal;
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::sync::Mutex;
+use product_craft_engine::ai_requests::{self, AiRequest, RequestResult, RequestType};
+use product_craft_engine::journal;
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::sync::Mutex;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::PoisonError;
@@ -45,7 +45,7 @@ pub enum Progress {
     Held,
     NoReply,
     Receiving,
-    /// It failed, and Craft Anything sends it again at this time. `refused`: with HTTP 429.
+    /// It failed, and Product Craft sends it again at this time. `refused`: with HTTP 429.
     Retry {
         at: Instant,
         refused: bool,
@@ -93,7 +93,7 @@ pub(crate) fn retry_at(backend: &str, at: Instant, refused: bool) -> Shown {
     table().show(backend, Progress::Retry { at, refused }, Instant::now(), None)
 }
 
-fn table() -> craft_anything_platform::sync::MutexGuard<'static, Table> {
+fn table() -> product_craft_platform::sync::MutexGuard<'static, Table> {
     TABLE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

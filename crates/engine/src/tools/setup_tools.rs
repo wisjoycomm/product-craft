@@ -4,8 +4,8 @@
 
 use crate::settings::Settings;
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
-use craft_anything_engines::game::{self, Builder};
-use craft_anything_evidence::{ErrorCode, ToolError};
+use product_craft_engines::game::{self, Builder};
+use product_craft_evidence::{ErrorCode, ToolError};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "engines_install",
             title: "Install an engine",
-            summary: "Download and install an engine into Craft Anything's own folder: `ghidra` (Deep mode, with its Java), `godot`, or any engine with a pinned download (`adb`, `jadx`…). Every download is checked against its published SHA-256. Unity and Unreal need their vendors' installers and accounts: on Windows the installer (Unity Hub, the Epic Games Launcher) is downloaded, its publisher checked, and opened for the person; elsewhere they get the download page.",
+            summary: "Download and install an engine into Product Craft's own folder: `ghidra` (Deep mode, with its Java), `godot`, or any engine with a pinned download (`adb`, `jadx`…). Every download is checked against its published SHA-256. Unity and Unreal need their vendors' installers and accounts: on Windows the installer (Unity Hub, the Epic Games Launcher) is downloaded, its publisher checked, and opened for the person; elsewhere they get the download page.",
             beginner: "Installs a helper program for you.",
             toolset: Toolset::Setup,
             effects: Effects::ACCESSES_NETWORK.union(Effects::WRITES_FILESYSTEM).union(Effects::LAUNCHES_PROCESS),
@@ -83,7 +83,7 @@ pub fn specs() -> Vec<ToolSpec> {
             id: "plugins_add",
             title: "Add a plugin",
             summary: "Add an external MCP server as a plugin ([[plugins.mcp]] in config.toml): an id, and either a command (a local server, with args, env and cwd) or a url (a remote https server, with headers). A command's program must be on this computer (on PATH, or a path, relative to cwd if given), or nothing is saved. A plugin added here always asks before each call. replace overwrites a plugin with the same id. plugins_test checks that it answers first; run plugins_refresh next to read its tools.",
-            beginner: "Adds an add-on: another program or server whose tools Craft Anything can use.",
+            beginner: "Adds an add-on: another program or server whose tools Product Craft can use.",
             toolset: Toolset::Setup,
             effects: Effects::WRITES_FILESYSTEM.union(Effects::MUTATES_SESSION),
             requires: Requires::Nothing,
@@ -171,9 +171,9 @@ fn engines_app_open(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Tool
             .with_remediation("Install it first (engines_install unity or unreal)."));
     };
     let launch = if path.extension().is_some_and(|e| e == "app") {
-        craft_anything_platform::Launch::new("open").arg(&path)
+        product_craft_platform::Launch::new("open").arg(&path)
     } else {
-        craft_anything_platform::Launch::new(&path)
+        product_craft_platform::Launch::new(&path)
     };
     launch.label(p.app.clone()).start()?;
     Ok(ToolOutput::Value(json!({"opened": path.display().to_string()})))
@@ -444,8 +444,8 @@ pub struct SetParams {
 }
 
 /// The state of the Ghidra engine, as `engines_list` shows it.
-fn ghidra_state_name(s: &craft_anything_engines::ghidra::get::GhidraState) -> &'static str {
-    use craft_anything_engines::ghidra::get::GhidraState as S;
+fn ghidra_state_name(s: &product_craft_engines::ghidra::get::GhidraState) -> &'static str {
+    use product_craft_engines::ghidra::get::GhidraState as S;
     match s {
         S::Ready => "ready",
         S::Legacy => "legacy",
@@ -458,8 +458,8 @@ fn ghidra_state_name(s: &craft_anything_engines::ghidra::get::GhidraState) -> &'
 
 /// The Java Ghidra will run on, as `engines_list` shows it (`kind` names the branch; `found`/`needed`
 /// carry the versions when the Java is known to be too old).
-fn ghidra_java_json(j: &craft_anything_engines::ghidra::get::GhidraJava) -> Value {
-    use craft_anything_engines::ghidra::get::GhidraJava as J;
+fn ghidra_java_json(j: &product_craft_engines::ghidra::get::GhidraJava) -> Value {
+    use product_craft_engines::ghidra::get::GhidraJava as J;
     match j {
         J::Override(d) => json!({"kind": "override", "dir": d.display().to_string()}),
         J::Home { dir, configured } => json!({"kind": if *configured { "set" } else { "inherited" }, "dir": dir.display().to_string()}),
@@ -472,14 +472,14 @@ fn ghidra_java_json(j: &craft_anything_engines::ghidra::get::GhidraJava) -> Valu
 }
 
 fn engines_list(ctx: &mut Ctx<'_>, _params: Value) -> Result<ToolOutput, ToolError> {
-    use craft_anything_engines::ghidra::get::{self as ghidra_get, GhidraState};
+    use product_craft_engines::ghidra::get::{self as ghidra_get, GhidraState};
     let s = &ctx.session.settings;
     let store = s.engine_store_dir();
     let ghidra_st = s.ghidra_status();
     // Ghidra's path comes from the verdict, not a second lookup: a release that appears in the
     // store between the two would otherwise be named beside the other one's version and state.
     let ghidra_launcher = ghidra_st.install.as_ref().map(|i| i.launcher.display().to_string());
-    let engines: Vec<Value> = craft_anything_engines::ENGINES
+    let engines: Vec<Value> = product_craft_engines::ENGINES
         .iter()
         .map(|e| {
             let found = if e.id == ghidra_get::ID { ghidra_launcher.clone() } else { s.engine_path(e.id).map(|p| p.display().to_string()) };
@@ -538,7 +538,7 @@ fn engines_install(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolE
     // it is, and the setting that selects it stays (#2524).
     let install_dir = ctx.session.settings.engines.ghidra.install_dir.clone();
     let c = ctx.cancel.clone();
-    let cancel: craft_anything_platform::process::Cancel = Arc::new(move || c.is_cancelled());
+    let cancel: product_craft_platform::process::Cancel = Arc::new(move || c.is_cancelled());
     let mb = |n: u64| n / (1024 * 1024);
     let path = match id.as_str() {
         "ghidra" => {
@@ -546,7 +546,7 @@ fn engines_install(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolE
                 let fraction = total.filter(|t| *t > 0).map(|t| got as f32 / t as f32);
                 ctx.report(fraction, format!("{what}: {} of {} MB", mb(got), total.map_or("?".into(), |t| mb(t).to_string())));
             };
-            craft_anything_engines::ghidra::get::install(&store, install_dir.as_deref(), explicit_java.as_deref(), Some(cancel), &progress)?
+            product_craft_engines::ghidra::get::install(&store, install_dir.as_deref(), explicit_java.as_deref(), Some(cancel), &progress)?
         }
         "godot" => {
             let progress = |got: u64, total: Option<u64>| {
@@ -575,7 +575,7 @@ fn engines_install(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolE
         }
         other => {
             let report = |m: &str| ctx.report(None, m.to_string());
-            craft_anything_engines::install::install(other, &store, None, Some(cancel), &report)?.install_dir
+            product_craft_engines::install::install(other, &store, None, Some(cancel), &report)?.install_dir
         }
     };
     // The release just set up is the one to use now: a folder saved in Settings that selects
@@ -703,7 +703,7 @@ mod tests {
             [("settings_set", json!({"key": "auto_mode", "value": false})), ("plugins_add", json!({"id": "docs", "url": "https://mcp.example.com/mcp"}))]
         {
             let err = call(tool, params).unwrap_err();
-            assert_eq!(err.code, craft_anything_evidence::ErrorCode::BadSettings, "{tool}: {err:?}");
+            assert_eq!(err.code, product_craft_evidence::ErrorCode::BadSettings, "{tool}: {err:?}");
         }
         assert!(config.is_dir(), "what was in config.toml's place is still there");
         let session = e.session();
@@ -728,9 +728,9 @@ mod tests {
         let program = std::env::current_exe().unwrap().display().to_string();
         assert!(call("plugins_add", json!({"id": "docs", "command": program})).unwrap_err().message.contains("already"));
         // #2153: a program that isn't on this computer is refused, and nothing is saved.
-        let missing = call("plugins_add", json!({"id": "docs", "command": "craft-anything-no-such-plugin-server", "replace": true})).unwrap_err();
+        let missing = call("plugins_add", json!({"id": "docs", "command": "product-craft-no-such-plugin-server", "replace": true})).unwrap_err();
         assert!(missing.message.contains("isn't on this computer"), "{missing:?}");
-        assert!(!std::fs::read_to_string(&config).unwrap().contains("craft-anything-no-such-plugin-server"));
+        assert!(!std::fs::read_to_string(&config).unwrap().contains("product-craft-no-such-plugin-server"));
         assert!(call("plugins_add", json!({"id": "docs", "command": program, "replace": true})).is_ok());
         assert!(call("plugins_add", json!({"id": "Bad-Id", "command": "x"})).is_err());
         assert!(call("plugins_add", json!({"id": "both", "command": "x", "url": "https://a.example.com"})).is_err());
@@ -750,7 +750,7 @@ mod tests {
         let e = Engine::new(s);
         let call =
             |p: Value| e.call("plugins_test", p, CallOptions::new(Caller::Cli).with_consent(crate::Consent::Granted)).map(|o| o.to_json()["result"].clone());
-        let missing = call(json!({"id": "docs", "command": "craft-anything-no-such-plugin-server"})).unwrap_err();
+        let missing = call(json!({"id": "docs", "command": "product-craft-no-such-plugin-server"})).unwrap_err();
         assert_eq!(missing.code, ErrorCode::NotFound, "{missing:?}");
         assert!(call(json!({"id": "words", "wasm": "/plugins/words.wasm"})).unwrap_err().message.contains("Only an MCP server"));
         #[cfg(unix)]

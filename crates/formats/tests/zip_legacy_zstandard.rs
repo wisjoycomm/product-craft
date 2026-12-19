@@ -1,5 +1,5 @@
-use craft_anything_formats::{firmware, zip};
-use craft_anything_testkit::electron::zip_stored;
+use product_craft_formats::{firmware, zip};
+use product_craft_testkit::electron::zip_stored;
 
 const BODY: &[u8] = b"zstandard payload";
 

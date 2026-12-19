@@ -1,5 +1,5 @@
 //! Frida instrumentation, driven through the Frida command-line tools (`frida`, `frida-ps`,
-//! `frida-ls-devices`) located via [`craft_anything_engines::locate`] — never a native binding.
+//! `frida-ls-devices`) located via [`product_craft_engines::locate`] — never a native binding.
 //!
 //! A session is one live Frida console (`frida` with its stdin a pipe we own) attached to a running
 //! process or holding a program it spawned paused, kept by a generated id for this run (at most
@@ -18,12 +18,12 @@
 use super::artifact_tools::{abs_path, fresh_temp_dir, read_capped};
 use super::native_common::spec;
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
-use craft_anything_engines::frida::{Attach, Frida, Remote, Selector};
-use craft_anything_evidence::{
+use product_craft_engines::frida::{Attach, Frida, Remote, Selector};
+use product_craft_evidence::{
     Authority, Confidence, Coverage, CoverageStatus, Environment, ErrorCode, Evidence, EvidenceBuilder, Limitation, Subject, ToolError, sha256_hex,
 };
-use craft_anything_platform::process::{Cancel, Output, RunningProcess};
-use craft_anything_platform::sync::{GaveUp, Mutex, MutexGuard};
+use product_craft_platform::process::{Cancel, Output, RunningProcess};
+use product_craft_platform::sync::{GaveUp, Mutex, MutexGuard};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -549,7 +549,7 @@ fn write_scripts(dir: &std::path::Path, scripts: &[(String, Vec<u8>)], loaded: O
     if let Some(token) = loaded {
         all.extend_from_slice(format!("console.log({token:?});\n").as_bytes());
     }
-    craft_anything_platform::fs::write_atomic(&dir.join("scripts.js"), &all)
+    product_craft_platform::fs::write_atomic(&dir.join("scripts.js"), &all)
 }
 
 /// The session table lives in the engine session's shared extension slot. The second field
@@ -746,7 +746,7 @@ fn frida_env(ctx: &Ctx<'_>) -> Environment {
         clean_room: ctx.session.clean_room(),
         engine: "frida".into(),
         engine_version: None,
-        host: craft_anything_evidence::host_triple(),
+        host: product_craft_evidence::host_triple(),
         language_id: None,
     }
 }
@@ -768,7 +768,7 @@ fn validate_argv(argv: &[String]) -> Result<(), ToolError> {
             return Err(ToolError::invalid("an argv entry is too long or contains a NUL byte"));
         }
         // Frida reads these as a file of its own options wherever they stand, even after "--".
-        if craft_anything_engines::frida::reads_options_file(std::ffi::OsStr::new(a)) {
+        if product_craft_engines::frida::reads_options_file(std::ffi::OsStr::new(a)) {
             return Err(ToolError::invalid(format!("the argv entry {a:?} would make Frida read a file of options instead of passing it to the program")));
         }
     }
@@ -807,9 +807,9 @@ fn run_and_collect(
     script: &[u8],
     duration_ms: u32,
 ) -> Result<(Vec<String>, bool, Option<i32>), ToolError> {
-    let dir = fresh_temp_dir("craft-anything-frida")?;
+    let dir = fresh_temp_dir("product-craft-frida")?;
     let script_file = dir.join("script.js");
-    let write = craft_anything_platform::fs::write_atomic(&script_file, script);
+    let write = product_craft_platform::fs::write_atomic(&script_file, script);
     let result = (|| {
         write?;
         let wall = Duration::from_millis(u64::from(duration_ms.clamp(1, 60_000))).saturating_add(Duration::from_secs(10));
@@ -910,7 +910,7 @@ fn frida_session_begin(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, T
         Place(&st)
     };
     let frida = Frida::new(frida_for(ctx)?.path()).timeout(SESSION_LIMIT);
-    let dir = TempDir(fresh_temp_dir("craft-anything-frida")?);
+    let dir = TempDir(fresh_temp_dir("product-craft-frida")?);
     write_scripts(&dir.0, &[], None)?;
     let feed = Arc::new(Mutex::new(Feed::default()));
     let sink = {
@@ -1412,7 +1412,7 @@ mod tests {
 
     fn frida_locatable(e: &Engine) -> bool {
         let s = e.session();
-        craft_anything_engines::locate("frida", &s.settings.engines.tools, &s.settings.engine_store_dir()).is_some()
+        product_craft_engines::locate("frida", &s.settings.engines.tools, &s.settings.engine_store_dir()).is_some()
     }
 
     #[test]

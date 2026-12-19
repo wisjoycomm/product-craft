@@ -454,7 +454,7 @@ impl Renderer {
                         }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
-                    // Craft Anything: see `HARDWARE_FILTERING` in egui.wgsl.
+                    // Product Craft: see `HARDWARE_FILTERING` in egui.wgsl.
                     compilation_options: wgpu::PipelineCompilationOptions {
                         constants: &[("HARDWARE_FILTERING", if options.predictable_texture_filtering { 0.0 } else { 1.0 })],
                         ..Default::default()

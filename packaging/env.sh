@@ -3,15 +3,15 @@
 #
 # Exports:
 #   ROOT                  workspace root
-#   VERSION               [workspace.package] version from Cargo.toml (override: CRAFT_ANYTHING_VERSION)
+#   VERSION               [workspace.package] version from Cargo.toml (override: PRODUCT_CRAFT_VERSION)
 #   DIST                  output directory for release artifacts (default: $ROOT/dist/release)
-#   CRAFT_ANYTHING_BUILD_SHA    git commit baked into the binaries (apps/craft-anything/build.rs)
-#   CRAFT_ANYTHING_BUILD_DATE   UTC build date, YYYY-MM-DD
+#   PRODUCT_CRAFT_BUILD_SHA    git commit baked into the binaries (apps/product-craft/build.rs)
+#   PRODUCT_CRAFT_BUILD_DATE   UTC build date, YYYY-MM-DD
 #   CARGO_TARGET_DIR      cargo's target dir (default: $ROOT/target)
 # Sets (not exported):
-#   BINS                  the binaries to build and ship: craft-anything, plus craft-anything-cli when the
-#                         workspace has apps/craft-anything-cli
-#   HAS_CLI               1 when craft-anything-cli is part of the build, else 0
+#   BINS                  the binaries to build and ship: product-craft, plus product-craft-cli when the
+#                         workspace has apps/product-craft-cli
+#   HAS_CLI               1 when product-craft-cli is part of the build, else 0
 #   CARGO_PKGS            `-p <bin>` arguments for cargo build
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,7 +26,7 @@ workspace_version() {
   ' "$ROOT/Cargo.toml"
 }
 
-VERSION="${CRAFT_ANYTHING_VERSION:-$(workspace_version)}"
+VERSION="${PRODUCT_CRAFT_VERSION:-$(workspace_version)}"
 if [ -z "$VERSION" ]; then
   echo "error: could not read [workspace.package] version from $ROOT/Cargo.toml" >&2
   exit 1
@@ -37,18 +37,18 @@ DIST="${DIST:-$ROOT/dist/release}"
 mkdir -p "$DIST"
 export DIST
 
-if [ -z "${CRAFT_ANYTHING_BUILD_SHA:-}" ]; then
-  CRAFT_ANYTHING_BUILD_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
+if [ -z "${PRODUCT_CRAFT_BUILD_SHA:-}" ]; then
+  PRODUCT_CRAFT_BUILD_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
 fi
-export CRAFT_ANYTHING_BUILD_SHA
-export CRAFT_ANYTHING_BUILD_DATE="${CRAFT_ANYTHING_BUILD_DATE:-$(date -u +%Y-%m-%d)}"
+export PRODUCT_CRAFT_BUILD_SHA
+export PRODUCT_CRAFT_BUILD_DATE="${PRODUCT_CRAFT_BUILD_DATE:-$(date -u +%Y-%m-%d)}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 
-# The headless CLI ships next to the app once apps/craft-anything-cli exists.
-BINS=(craft-anything)
+# The headless CLI ships next to the app once apps/product-craft-cli exists.
+BINS=(product-craft)
 HAS_CLI=0
-if [ -f "$ROOT/apps/craft-anything-cli/Cargo.toml" ]; then
-  BINS+=(craft-anything-cli)
+if [ -f "$ROOT/apps/product-craft-cli/Cargo.toml" ]; then
+  BINS+=(product-craft-cli)
   HAS_CLI=1
 fi
 CARGO_PKGS=()
@@ -58,7 +58,7 @@ unset _bin
 # The binary used for a `--version` smoke test: the CLI when shipped, else the app (which answers
 # --version before opening a window).
 smoke_bin() {
-  if [ "$HAS_CLI" = 1 ]; then echo craft-anything-cli; else echo craft-anything; fi
+  if [ "$HAS_CLI" = 1 ]; then echo product-craft-cli; else echo product-craft; fi
 }
 
 # Emit a GitHub Actions warning (plain stderr outside Actions).

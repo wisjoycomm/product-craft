@@ -1,14 +1,14 @@
 //! Native release checks and verified installation through craft-update's platform helpers.
 use crate::i18n::{tr, trf};
 use crate::widgets::{Button, ButtonKind};
-use craft_anything_engine::settings::{CachedUpdateOffer, StartupUpdateCache};
 use craft_update::pins::{Choice, Pins};
 use craft_update::{App, Http, Paths, Platform, Release, Stop, self_update};
+use product_craft_engine::settings::{CachedUpdateOffer, StartupUpdateCache};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const APP: App = App::new("craft-anything", "Craft Anything", "Build and investigate apps", "storytold/craft-anything");
+pub const APP: App = App::new("product-craft", "Product Craft", "Build and investigate apps", "storytold/product-craft");
 /// The version running, as the window and Home's notice name it.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -28,7 +28,7 @@ fn release_check() -> (Result<Option<Release>, String>, bool) {
 }
 
 fn fetch_release() -> Result<Option<Release>, String> {
-    Http::new(concat!("Craft Anything/", env!("CARGO_PKG_VERSION")))
+    Http::new(concat!("Product Craft/", env!("CARGO_PKG_VERSION")))
         .and_then(|http| craft_update::check_for_update(&APP, &http, VERSION).map_err(|error| error.to_string()))
 }
 
@@ -152,7 +152,7 @@ impl Updates {
             let install =
                 self_update::current(&APP).ok_or(tr("This installation is managed externally. Update it with its package manager or open Releases."))?;
             let platform = Platform::current().ok_or(tr("No installer is available for this platform."))?;
-            let http = Http::new(concat!("Craft Anything/", env!("CARGO_PKG_VERSION")))?;
+            let http = Http::new(concat!("Product Craft/", env!("CARGO_PKG_VERSION")))?;
             let paths = Paths::for_app(&APP)?;
             self_update::prepare_update(&APP, &install, &release, platform, &http, &paths, &Stop::default(), &mut |_| {}, &stable_choice, Some(VERSION))
         });
@@ -231,7 +231,7 @@ impl Updates {
                 .default_width(440.0)
                 .max_width((ctx.content_rect().width() - 32.0).max(160.0))
                 .show(ctx, |ui| {
-                    ui.label(format!("Craft Anything {VERSION}"));
+                    ui.label(format!("Product Craft {VERSION}"));
                     ui.label(&self.message);
                     if !safe_to_install && self.release.is_some() {
                         ui.label(tr("Save your work and stop running tasks before installing an update."));
@@ -539,7 +539,7 @@ mod tests {
             .env("XDG_CACHE_HOME", &cache)
             .env("XDG_DATA_HOME", dir.path().join("data"))
             .env(craft_update::pins::PATH_ENV, dir.path().join("versions.json"))
-            .env("CRAFT_ANYTHING_PRETEND_VERSION", VERSION)
+            .env("PRODUCT_CRAFT_PRETEND_VERSION", VERSION)
             .env("https_proxy", "http://127.0.0.1:1")
             .env("HTTPS_PROXY", "http://127.0.0.1:1")
             .env_remove("no_proxy")
@@ -619,7 +619,7 @@ mod tests {
         use egui_kittest::kittest::Queryable as _;
         let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(1280.0, 900.0)).with_max_steps(32).build_eframe(|cc| {
             crate::CraftApp::setup_context(&cc.egui_ctx);
-            let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+            let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
             crate::demo::fill_project(&mut app);
             app.state.screen = crate::state::Screen::Home;
             app
@@ -629,7 +629,7 @@ mod tests {
 
         harness.state_mut().updates.checked(Ok(Some(newer_release())));
         harness.run_steps(3);
-        harness.get_by_label_contains(&format!("Craft Anything 99.0.0 is available (you have {VERSION})"));
+        harness.get_by_label_contains(&format!("Product Craft 99.0.0 is available (you have {VERSION})"));
         harness.get_by_label("Get it").click();
         harness.run_steps(3);
         assert!(harness.state().updates.open, "Get it opens the window that installs the release");
@@ -645,7 +645,7 @@ mod tests {
     fn esc_closes_the_update_window_after_settings_over_it_but_not_while_installing() {
         let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(1280.0, 900.0)).with_max_steps(32).build_eframe(|cc| {
             crate::CraftApp::setup_context(&cc.egui_ctx);
-            let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+            let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
             app.state.settings_open = true;
             app.updates.checked(Ok(None));
             app.updates.open = true;

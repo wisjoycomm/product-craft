@@ -1,4 +1,4 @@
-use craft_anything_formats::{
+use product_craft_formats::{
     FormatError,
     pixels::{self, Layout},
 };

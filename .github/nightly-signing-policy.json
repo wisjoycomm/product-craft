@@ -1,6 +1,6 @@
 {
   "schema": "craft-nightly-release-policy/v3",
-  "repository": "storytold/craft-anything",
+  "repository": "storytold/product-craft",
   "repository_id": 1440956372,
   "producer_workflow_id": 434269888,
   "producer_workflow_path": ".github/workflows/nightly.yml",
@@ -19,8 +19,8 @@
   "max_age_seconds": 86400,
   "candidate_policy": {
     "schema": "craft-nightly-candidate-policy/v3",
-    "epoch": "craft-anything-nightly-20261128-initial",
-    "repository": "storytold/craft-anything",
+    "epoch": "product-craft-nightly-20261128-initial",
+    "repository": "storytold/product-craft",
     "branch": "main",
     "required_workflows": [
       {
@@ -37,7 +37,7 @@
     ],
     "sonar": {
       "organization": "storytold",
-      "project": "storytold_craft-anything",
+      "project": "storytold_product-craft",
       "app_id": 12526,
       "check_name": "SonarCloud Code Analysis",
       "details_url": "https://sonarcloud.io/dashboard?id=storytold_craft-anything&branch=main",

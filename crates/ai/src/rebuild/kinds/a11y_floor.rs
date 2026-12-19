@@ -2,8 +2,8 @@
 //! the build's own capture, so a barrier the original shares still counts. Passing it is a floor,
 //! not an accessibility audit.
 
-use craft_anything_engine::settings::BuildSettings;
-use craft_anything_engine::workspace::Claim;
+use product_craft_engine::settings::BuildSettings;
+use product_craft_engine::workspace::Claim;
 use serde_json::Value;
 
 /// Whether `page` of the build meets the floor: every shown control has a name, every shown

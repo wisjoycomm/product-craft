@@ -98,8 +98,8 @@ fn vs_main(
 @group(1) @binding(0) var r_tex_color: texture_2d<f32>;
 @group(1) @binding(1) var r_tex_sampler: sampler;
 
-// Craft Anything: `false` leaves hardware filtering out of the pipeline, so the shader never reads a
-// sampler. Set from `RendererOptions::predictable_texture_filtering`; see CRAFT_ANYTHING.md.
+// Product Craft: `false` leaves hardware filtering out of the pipeline, so the shader never reads a
+// sampler. Set from `RendererOptions::predictable_texture_filtering`; see PRODUCT_CRAFT.md.
 override HARDWARE_FILTERING: bool = true;
 
 

@@ -2,7 +2,7 @@
 //! Godot" dialog, the engines list in Settings, and the download progress shown everywhere. Also a
 //! game's generated-assets switch and the fal.ai key it needs.
 //!
-//! Craft Anything downloads only what it can check (Godot against its official checksums; Unity
+//! Product Craft downloads only what it can check (Godot against its official checksums; Unity
 //! Hub and the Epic Games Launcher against their vendors' signatures). Sign-in, licences and the
 //! engines themselves stay in the vendors' own apps, with the person.
 
@@ -10,12 +10,12 @@ use crate::i18n::{tr, trf};
 use crate::state::{MakeDraft, Modal, Screen};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, Done, icons, widgets};
-use craft_anything_ai::rebuild::KindRegistry;
-use craft_anything_engine::{CallOptions, Caller, ToolOutput};
-use craft_anything_engines::assets::{AssetProvider, AssetProviders, fal};
-use craft_anything_engines::game::{self, Builder, Inventory};
-use craft_anything_engines::ghidra::{self, get};
 use egui::{RichText, Ui, Vec2};
+use product_craft_ai::rebuild::KindRegistry;
+use product_craft_engine::{CallOptions, Caller, ToolOutput};
+use product_craft_engines::assets::{AssetProvider, AssetProviders, fal};
+use product_craft_engines::game::{self, Builder, Inventory};
+use product_craft_engines::ghidra::{self, get};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -56,7 +56,7 @@ impl CraftApp {
     pub fn detect_game_engine(&mut self, path: PathBuf) {
         self.state.make.found = None;
         self.jobs.spawn("Look at the game", false, move |_| {
-            let folder = craft_anything_ai::rebuild::game_folder(&path);
+            let folder = product_craft_ai::rebuild::game_folder(&path);
             Ok(Done::GameFound { found: folder.as_deref().and_then(game::detect), path })
         });
     }
@@ -67,7 +67,7 @@ impl CraftApp {
             return;
         }
         // Installs go through the engines_install tool, as they do from the CLI or an agent.
-        let install = |engine: &Arc<craft_anything_engine::Engine>, id: &'static str, j: &crate::jobs::JobCtx| {
+        let install = |engine: &Arc<product_craft_engine::Engine>, id: &'static str, j: &crate::jobs::JobCtx| {
             let progress = j.reporter();
             let opts = CallOptions::new(Caller::Ui).with_cancel(j.cancel.clone()).with_progress(&progress);
             engine.call("engines_install", serde_json::json!({"engine": id}), opts).map(|_| ()).map_err(|e| e.for_people())
@@ -121,7 +121,7 @@ pub struct GhidraFlow {
     /// The one status verdict on Ghidra (`None` until looked for again, after a settings change
     /// or install). Looking searches folders and reads a JDK's release file, so it isn't done
     /// while drawing.
-    pub status: Option<craft_anything_engines::ghidra::get::GhidraStatus>,
+    pub status: Option<product_craft_engines::ghidra::get::GhidraStatus>,
     /// The person asked to bring this release in beside a working older Ghidra (Settings →
     /// Engines, "Get Ghidra 12.2"): the dialog offers the download instead of "Ghidra is ready".
     pub upgrade: bool,
@@ -135,7 +135,7 @@ pub struct GhidraFlow {
 impl CraftApp {
     /// The one status verdict on Ghidra, looked up once and remembered (looking searches folders,
     /// so it isn't done while drawing).
-    pub fn ghidra_status_cached(&mut self) -> Option<&craft_anything_engines::ghidra::get::GhidraStatus> {
+    pub fn ghidra_status_cached(&mut self) -> Option<&product_craft_engines::ghidra::get::GhidraStatus> {
         let settings = &self.settings;
         Some(self.ghidra.status.get_or_insert_with(|| settings.ghidra_status()))
     }
@@ -211,7 +211,7 @@ pub fn deep_needed(app: &mut CraftApp, ui: &mut Ui) {
         ui,
         "shield-check",
         "Looking inside needs Deep mode",
-        "Clean room never reads the original's code, files or page source. Deep mode reads them with every tool Craft Anything has.",
+        "Clean room never reads the original's code, files or page source. Deep mode reads them with every tool Product Craft has.",
     );
     ui.vertical_centered(|ui| {
         if widgets::primary_icon(ui, Some("microscope"), "Turn on Deep mode", true).clicked() {
@@ -277,7 +277,7 @@ pub fn ghidra_modal(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
             body(
                 ui,
                 trf(
-                    "An older Ghidra is installed and still works. Craft Anything can bring Ghidra {version} and the Java runtime it needs (about {mb} MB) in beside it, in its own folder. Nothing else on your computer changes.",
+                    "An older Ghidra is installed and still works. Product Craft can bring Ghidra {version} and the Java runtime it needs (about {mb} MB) in beside it, in its own folder. Nothing else on your computer changes.",
                     &[("version", get::VERSION), ("mb", &get::DOWNLOAD_MB.to_string())],
                 ),
             );
@@ -285,7 +285,7 @@ pub fn ghidra_modal(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
             body(
                 ui,
                 trf(
-                    "It isn't on this computer yet. Craft Anything can download Ghidra {version} and the Java runtime it needs (about {mb} MB), check both against their publishers' checksums, and set them up in its own folder. Nothing else on your computer changes.",
+                    "It isn't on this computer yet. Product Craft can download Ghidra {version} and the Java runtime it needs (about {mb} MB), check both against their publishers' checksums, and set them up in its own folder. Nothing else on your computer changes.",
                     &[("version", get::VERSION), ("mb", &get::DOWNLOAD_MB.to_string())],
                 ),
             );
@@ -297,7 +297,7 @@ pub fn ghidra_modal(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
         }
     }
     if !ready && downloading.is_none() {
-        body(ui, tr("Without it, Deep mode uses Craft Anything's own decompiler, which is rougher."));
+        body(ui, tr("Without it, Deep mode uses Product Craft's own decompiler, which is rougher."));
     }
     ui.add_space(theme::space::LG);
     ui.horizontal(|ui| {
@@ -408,14 +408,14 @@ pub fn ghidra_memory_setting(app: &mut CraftApp, ui: &mut Ui) {
 /// one verdict shared with `engines_list`, the doctor and Deep mode, looked up once and
 /// remembered (looking searches folders, so it isn't done while drawing).
 pub fn ghidra_status(app: &mut CraftApp, ui: &mut Ui) {
-    use craft_anything_engines::ghidra::get::{GhidraSource, GhidraState};
+    use product_craft_engines::ghidra::get::{GhidraSource, GhidraState};
     let t = Tokens::get(ui.ctx());
     if let Some((fraction, message)) = app.ghidra_download() {
         progress_bar(ui, fraction, &message);
         return;
     }
     let st = app.ghidra_status_cached();
-    let detail = |st: Option<&craft_anything_engines::ghidra::get::GhidraStatus>| {
+    let detail = |st: Option<&product_craft_engines::ghidra::get::GhidraStatus>| {
         st.and_then(|s| s.install.as_ref()).map(|i| {
             // Said in the person's language; a proper name (PATH, Homebrew) stays itself.
             let source = match &i.source {
@@ -466,7 +466,7 @@ pub fn ghidra_status(app: &mut CraftApp, ui: &mut Ui) {
 }
 
 /// Which asset providers have a key stored, by id.
-fn stored_keys(hub: &craft_anything_ai::AiHub) -> BTreeMap<String, bool> {
+fn stored_keys(hub: &product_craft_ai::AiHub) -> BTreeMap<String, bool> {
     let all = AssetProviders::built_in();
     all.ids().into_iter().map(|id| (id.to_string(), hub.has_asset_key(&all, id))).collect()
 }
@@ -649,7 +649,7 @@ struct AssetPrices {
 impl AssetPrices {
     fn of(app: &CraftApp) -> AssetPrices {
         use crate::usage::asset_cost_words;
-        use craft_anything_engines::assets::{Catalogue, Shape, usd};
+        use product_craft_engines::assets::{Catalogue, Shape, usd};
         let table = Catalogue::built_in();
         let picture =
             table.image_model(app.settings.assets.image_model.as_deref()).or_else(|_| table.image_model(None)).map(|m| m.cost(Shape::Square)).unwrap_or(0.0);
@@ -735,7 +735,7 @@ pub fn build_with(app: &mut CraftApp, ui: &mut Ui) {
         });
         if !matches!(f.engine, game::Made::Unity | game::Made::Unreal | game::Made::Godot) {
             ui.label(
-                RichText::new(trf("Craft Anything can't build with {engine}, so Unity is the closest match.", &[("engine", f.engine.name())]))
+                RichText::new(trf("Product Craft can't build with {engine}, so Unity is the closest match.", &[("engine", f.engine.name())]))
                     .color(t.text_dim)
                     .size(theme::SMALL),
             );

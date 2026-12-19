@@ -1,6 +1,6 @@
 [package]
-name = "craft-anything-ai"
-description = "AI backends, the agent loop and crews for Craft Anything"
+name = "product-craft-ai"
+description = "AI backends, the agent loop and crews for Product Craft"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,11 +11,11 @@ workspace = true
 
 [dependencies]
 schemars = { workspace = true }
-craft-anything-evidence = { workspace = true }
-craft-anything-engine = { workspace = true }
-craft-anything-engines = { workspace = true }
-craft-anything-formats = { workspace = true }
-craft-anything-platform = { workspace = true }
+product-craft-evidence = { workspace = true }
+product-craft-engine = { workspace = true }
+product-craft-engines = { workspace = true }
+product-craft-formats = { workspace = true }
+product-craft-platform = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
@@ -42,4 +42,4 @@ keyring = { version = "3", default-features = false, features = ["windows-native
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "3"
-craft-anything-testkit = { workspace = true }
+product-craft-testkit = { workspace = true }

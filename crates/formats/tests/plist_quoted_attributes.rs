@@ -1,4 +1,4 @@
-use craft_anything_formats::plist::{self, Value};
+use product_craft_formats::plist::{self, Value};
 
 /// Quoted delimiters belong to attributes, including on empty elements.
 #[test]

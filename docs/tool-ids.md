@@ -18,7 +18,7 @@ Examples: `native_functions_list`, `native_function_pseudocode`, `web_site_captu
 `project_inbox_answer`, `rebuild_start`, `engines_install`.
 
 Ids can't contain dots or spaces: MCP clients and model APIs accept only letters, digits, `_` and
-`-` in tool names. The CLI spelling swaps `_` for `-` (`craft-anything-cli web-site-capture`).
+`-` in tool names. The CLI spelling swaps `_` for `-` (`product-craft-cli web-site-capture`).
 
 ## Rules
 

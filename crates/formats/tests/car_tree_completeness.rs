@@ -1,5 +1,5 @@
-use craft_anything_formats::car;
-use craft_anything_testkit::apple::{BomWriter, assets_car};
+use product_craft_formats::car;
+use product_craft_testkit::apple::{BomWriter, assets_car};
 
 fn u32_be(data: &[u8], at: usize) -> u32 {
     u32::from_be_bytes(data[at..at + 4].try_into().unwrap())

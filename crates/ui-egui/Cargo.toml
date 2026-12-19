@@ -1,6 +1,6 @@
 [package]
-name = "craft-anything-ui-egui"
-description = "The Craft Anything egui interface: Beginner and Experienced modes"
+name = "product-craft-ui-egui"
+description = "The Product Craft egui interface: Beginner and Experienced modes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,11 +12,11 @@ build = "build.rs"
 workspace = true
 
 [dependencies]
-craft-anything-engine = { workspace = true }
-craft-anything-engines = { workspace = true }
-craft-anything-ai = { workspace = true }
-craft-anything-setup = { workspace = true }
-craft-anything-platform = { workspace = true }
+product-craft-engine = { workspace = true }
+product-craft-engines = { workspace = true }
+product-craft-ai = { workspace = true }
+product-craft-setup = { workspace = true }
+product-craft-platform = { workspace = true }
 craft-ui = { workspace = true }
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 # SVG icons (Lucide) rasterised at the exact on-screen size with resvg (pure Rust).
@@ -44,7 +44,7 @@ sys-locale = "0.3.2"
 muda = { version = "0.21.2", default-features = false }
 
 [dev-dependencies]
-craft-anything-testkit = { workspace = true }
+product-craft-testkit = { workspace = true }
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot", "eframe"] }
 tempfile = "3"
 

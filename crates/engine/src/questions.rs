@@ -5,8 +5,8 @@
 
 use crate::inbox::now_ms;
 use crate::workspace::Workspace;
-use craft_anything_evidence::ToolError;
-use craft_anything_platform::sync::Mutex;
+use product_craft_evidence::ToolError;
+use product_craft_platform::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::PoisonError;
 

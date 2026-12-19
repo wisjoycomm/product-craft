@@ -24,10 +24,10 @@ pub use adapters::{AgentAdapter, AgentAdapters, ArgsCx};
 use crate::config::BackendOptions;
 use crate::model::Stop;
 use crate::{AgentEvent, BackendConfig, Conversation, FailureKind, TurnFailure};
-use craft_anything_engine::CancelToken;
-use craft_anything_evidence::{ErrorCode, ToolError};
-use craft_anything_platform::process::Process;
-use craft_anything_platform::sync::Mutex;
+use product_craft_engine::CancelToken;
+use product_craft_evidence::{ErrorCode, ToolError};
+use product_craft_platform::process::Process;
+use product_craft_platform::sync::Mutex;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -38,7 +38,7 @@ use std::sync::{Arc, OnceLock, PoisonError};
 use std::time::Duration;
 
 /// Name our MCP server is registered under.
-pub const MCP_NAME: &str = "craft-anything";
+pub const MCP_NAME: &str = "product-craft";
 
 /// Known agent CLIs: (agent id, program, display name).
 pub const KNOWN: &[(&str, &str, &str)] = &[
@@ -71,7 +71,7 @@ pub fn program_for(agent: &str) -> String {
 /// computer (ssh) the chosen command is used as it is. Fails when the usual name would start only
 /// the Claude desktop app, which can't build.
 pub fn program_of(config: &BackendConfig, options: &BackendOptions) -> Result<String, ToolError> {
-    program_in(config, options, craft_anything_platform::which::search_path())
+    program_in(config, options, product_craft_platform::which::search_path())
 }
 
 /// The saved program path `program` stands in for, when [`program_of`] chose another one (#721).
@@ -114,7 +114,7 @@ fn program_in_with_desktop(
     if local && usual == "claude" && (named_claude || leads_to_claude_desktop(path)) {
         // A name saved on purpose (`claude.cmd`, a wrapper) is kept when it starts Claude Code itself.
         if named_claude
-            && let Some(found) = craft_anything_platform::which::which_in(chosen, search.clone()).into_iter().next()
+            && let Some(found) = product_craft_platform::which::which_in(chosen, search.clone()).into_iter().next()
             && !leads_to_claude_desktop(&found)
         {
             return Ok(chosen.to_string());
@@ -148,7 +148,7 @@ fn desktop_candidate(program: &str) -> Option<PathBuf> {
 /// `claude.exe`, or an OpenCode 1.x binary before an OpenCode 2 installation). `None` when nothing
 /// has that name; an error when only the Claude desktop app does.
 fn usual_program_with_desktop(usual: &str, search: Option<std::ffi::OsString>, desktop: Option<PathBuf>) -> Result<Option<String>, ToolError> {
-    let first = craft_anything_platform::which::which_in(usual, search.clone()).into_iter().next();
+    let first = product_craft_platform::which::which_in(usual, search.clone()).into_iter().next();
     match (first, find_program_with_desktop(usual, search, desktop, OPENCODE_PROBE_BUDGET)) {
         (None, chosen) => Ok(chosen.map(|cli| cli.display().to_string())),
         (Some(first), Some(real)) => Ok(Some(if first == real { usual.to_string() } else { real.display().to_string() })),
@@ -175,14 +175,14 @@ pub fn find_program(program: &str) -> Option<PathBuf> {
 /// [`find_program`] with a caller-supplied total budget for multi-candidate OpenCode version
 /// probes.
 pub(crate) fn find_program_within(program: &str, probe_budget: Duration) -> Option<PathBuf> {
-    find_program_with_desktop(program, craft_anything_platform::which::search_path(), desktop_candidate(program), probe_budget)
+    find_program_with_desktop(program, product_craft_platform::which::search_path(), desktop_candidate(program), probe_budget)
 }
 
 /// [`find_program`] for a scan of several programs: `lookup` lists each folder of its search path
 /// once for all of them. `probe_budget` bounds the OpenCode version probes, so that detection can
 /// keep them inside its own wait.
-pub(crate) fn find_program_scan(program: &str, lookup: &mut craft_anything_platform::which::Lookup, probe_budget: Duration) -> Option<PathBuf> {
-    pick_program(program, desktop_candidate(program), probe_budget, |name| craft_anything_platform::which::which_in_scan(name, lookup))
+pub(crate) fn find_program_scan(program: &str, lookup: &mut product_craft_platform::which::Lookup, probe_budget: Duration) -> Option<PathBuf> {
+    pick_program(program, desktop_candidate(program), probe_budget, |name| product_craft_platform::which::which_in_scan(name, lookup))
 }
 
 /// Off-PATH desktop CLI locations stay here, not in backend tests or command selection.
@@ -300,7 +300,7 @@ fn opencode_candidates(program: &str, matches_of: &mut impl FnMut(&str) -> Vec<P
 /// Search `path` and an optional off-PATH `desktop` CLI for `program`: [`pick_program`] over
 /// what `which_in` finds there.
 fn find_program_with_desktop(program: &str, path: Option<std::ffi::OsString>, desktop: Option<PathBuf>, probe_budget: Duration) -> Option<PathBuf> {
-    pick_program(program, desktop, probe_budget, |name| craft_anything_platform::which::which_in(name, path.clone()))
+    pick_program(program, desktop, probe_budget, |name| product_craft_platform::which::which_in(name, path.clone()))
 }
 
 /// Which of the files `matches_of` finds for a name, or the off-PATH `desktop` CLI, is
@@ -445,13 +445,13 @@ pub struct McpCommand {
 }
 
 impl McpCommand {
-    /// Our installed CLI (`craft-anything-cli mcp [--project <dir>] [--inbox <dir>]`). Remote runs
+    /// Our installed CLI (`product-craft-cli mcp [--project <dir>] [--inbox <dir>]`). Remote runs
     /// use the name on the remote PATH and have no local project or inbox.
     pub fn local_or_remote(remote: bool, project: Option<PathBuf>, inbox: Option<PathBuf>) -> McpCommand {
         let command = if remote {
-            "craft-anything-cli".to_string()
+            "product-craft-cli".to_string()
         } else {
-            craft_anything_platform::self_cli_path().map(|p| p.display().to_string()).unwrap_or_else(|| "craft-anything-cli".to_string())
+            product_craft_platform::self_cli_path().map(|p| p.display().to_string()).unwrap_or_else(|| "product-craft-cli".to_string())
         };
         let mut args = vec!["mcp".to_string()];
         if let Some(p) = project.filter(|_| !remote) {
@@ -467,18 +467,18 @@ impl McpCommand {
     }
 }
 
-/// Whether the `craft-anything-cli` a builder's tool server runs from (None: there isn't one) can
+/// Whether the `product-craft-cli` a builder's tool server runs from (None: there isn't one) can
 /// start. Without it Claude Code stops at its first approval with a stack trace (#91). A check
 /// that ran out of time says nothing about the program, so the build goes ahead. Stopping the
 /// build ends the check, as `ErrorCode::Cancelled`.
 pub fn cli_can_start(cli: Option<&Path>, stop: &CancelToken) -> Result<(), ToolError> {
-    const REINSTALL: &str = "Install the latest Craft Anything again: it keeps this helper next to the app. If you built the app yourself, run `cargo build -p craft-anything-cli` too.";
+    const REINSTALL: &str = "Install the latest Product Craft again: it keeps this helper next to the app. If you built the app yourself, run `cargo build -p product-craft-cli` too.";
     let Some(cli) = cli else {
-        return Err(ToolError::new(ErrorCode::EngineMissing, "Craft Anything's helper program (craft-anything-cli) is missing, so the builder can't start.")
+        return Err(ToolError::new(ErrorCode::EngineMissing, "Product Craft's helper program (product-craft-cli) is missing, so the builder can't start.")
             .with_remediation(REINSTALL));
     };
     let failed = |why: String| {
-        ToolError::new(ErrorCode::EngineMissing, format!("Craft Anything's helper program at {} wouldn't start: {why}", cli.display()))
+        ToolError::new(ErrorCode::EngineMissing, format!("Product Craft's helper program at {} wouldn't start: {why}", cli.display()))
             .with_remediation(REINSTALL)
     };
     let stop = stop.clone();
@@ -495,7 +495,7 @@ pub fn cli_can_start(cli: Option<&Path>, stop: &CancelToken) -> Result<(), ToolE
 /// handed it, else its adapter says.
 pub fn check_builder_tools(adapter: &dyn AgentAdapter, agent: &str, options: &BackendOptions, cwd: &Path, stop: &CancelToken) -> Result<(), ToolError> {
     if selected_acp_args(adapter, agent, options).is_some() {
-        return cli_can_start(craft_anything_platform::self_cli_path().as_deref(), stop);
+        return cli_can_start(product_craft_platform::self_cli_path().as_deref(), stop);
     }
     adapter.check_native_options(options, Some(cwd))?;
     adapter.check_tool_server(stop)
@@ -515,7 +515,7 @@ fn toml_string(s: &str) -> String {
 }
 
 /// The permission-prompt tool a builder run routes its approvals through.
-pub const APPROVAL_TOOL: &str = craft_anything_engine::tools::interaction_tools::APPROVE_TOOL;
+pub const APPROVAL_TOOL: &str = product_craft_engine::tools::interaction_tools::APPROVE_TOOL;
 
 /// What an agent run may do with files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -591,8 +591,8 @@ impl MessageFile {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        let path = dir.join(format!("craft-anything-message-{}-{nanos}-{n}.txt", std::process::id()));
-        match craft_anything_platform::fs::write_atomic_private(&path, text.as_bytes()) {
+        let path = dir.join(format!("product-craft-message-{}-{nanos}-{n}.txt", std::process::id()));
+        match product_craft_platform::fs::write_atomic_private(&path, text.as_bytes()) {
             Ok(()) => Some(Self(path)),
             Err(e) => {
                 log::warn!("couldn't write the message to a file, so it goes on the command line: {}", e.message);
@@ -620,7 +620,7 @@ impl RunDir {
     fn make() -> Option<Self> {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("craft-anything-run-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("product-craft-run-{}-{n}", std::process::id()));
         // `create_dir` refuses a path that is already there, so a folder prepared beforehand is
         // never written through.
         match private_dir().create(&dir) {
@@ -729,12 +729,12 @@ pub(crate) fn sign_in_hint_in(message: &str, flatpak: bool, folder: Option<&Path
 }
 
 /// Signing in for the Claude Code that a Flatpak build starts: the same folder it will use.
-const FLATPAK_SIGN_IN: &str = "flatpak run --command=sh ai.storyteller.craft-anything -c 'CLAUDE_CONFIG_DIR=\"$XDG_DATA_HOME/craft-anything/claude\" \"$HOME/.local/bin/claude\" auth login'";
+const FLATPAK_SIGN_IN: &str = "flatpak run --command=sh com.wisjoycomm.product-craft -c 'CLAUDE_CONFIG_DIR=\"$XDG_DATA_HOME/product-craft/claude\" \"$HOME/.local/bin/claude\" auth login'";
 
 /// [`FLATPAK_SIGN_IN`] for a chosen folder, already quoted for the sandbox's shell.
 fn flatpak_sign_in(quoted: &str) -> String {
     let inner = format!("CLAUDE_CONFIG_DIR={quoted} \"$HOME/.local/bin/claude\" auth login");
-    format!("flatpak run --command=sh ai.storyteller.craft-anything -c {}", crate::ssh::shell_quote(&inner))
+    format!("flatpak run --command=sh com.wisjoycomm.product-craft -c {}", crate::ssh::shell_quote(&inner))
 }
 
 /// Words in an API's answer when the installed Claude Code is older than the model it was asked
@@ -785,7 +785,7 @@ pub(crate) fn claude_code_failure_in(why: &str, folder: Option<&Path>) -> (Strin
     (format!("Claude Code stopped: {why}"), sign_in_hint_in(why, adapters::in_flatpak(), folder))
 }
 
-/// Variables a Claude Code session sets for its own child processes. When Craft Anything itself
+/// Variables a Claude Code session sets for its own child processes. When Product Craft itself
 /// runs inside such a session, they'd make the person's `claude` act as part of that session
 /// instead of as their own install, so they're removed. The person's own settings (provider
 /// choice `CLAUDE_CODE_USE_*`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_*`) are kept.
@@ -853,7 +853,7 @@ fn find_evidence_id(text: &str) -> Option<String> {
     let mut rest = text;
     while let Some(pos) = rest.find("ev_") {
         let cand = rest.get(pos..pos + 67).unwrap_or_default();
-        if craft_anything_evidence::is_evidence_id(cand) {
+        if product_craft_evidence::is_evidence_id(cand) {
             return Some(cand.to_string());
         }
         rest = rest.get(pos + 3..).unwrap_or_default();
@@ -952,7 +952,7 @@ pub struct CliSpec {
     /// The working folder (and, without `builder`, the investigation handed to our MCP server).
     pub project: Option<PathBuf>,
     /// The desktop's open targets, active last; the MCP child restores them before serving.
-    pub targets: Vec<craft_anything_engine::target::TargetContext>,
+    pub targets: Vec<product_craft_engine::target::TargetContext>,
     /// Build mode: the agent may edit files in the working folder.
     pub builder: Option<Builder>,
     /// A saved agent session to continue.
@@ -1036,7 +1036,7 @@ impl CliSpec {
             adapters: AgentAdapters::built_in(),
             question: false,
             key: None,
-            command_limit: craft_anything_engine::settings::BuildSettings::default().command_limit(),
+            command_limit: product_craft_engine::settings::BuildSettings::default().command_limit(),
             spending_cap: None,
         }
     }
@@ -1241,7 +1241,7 @@ fn agent_env(command_limit: Option<std::time::Duration>, deep: bool, effort: Opt
         None => (40 * 60, 10 * 60, 10 * 60),
     };
     let default_shell = match command_limit {
-        Some(ceiling) => ceiling.min(craft_anything_engine::settings::COMMAND_DEFAULT_LIMIT).as_secs(),
+        Some(ceiling) => ceiling.min(product_craft_engine::settings::COMMAND_DEFAULT_LIMIT).as_secs(),
         None => (shell / 2).min(20 * 60),
     };
     let ms = |secs: u64| (secs * 1000).to_string();
@@ -1265,7 +1265,7 @@ fn agent_env(command_limit: Option<std::time::Duration>, deep: bool, effort: Opt
         ("CLAUDE_CODE_EFFORT_LEVEL", crate::prompt::choose_effort(effort).as_str().into()),
         // Our own CLI, started from inside the agent, calls tools as an agent (not the person),
         // in the run's mode.
-        (craft_anything_engine::AGENT_ENV, craft_anything_engine::agent_env_value(deep).into()),
+        (product_craft_engine::AGENT_ENV, product_craft_engine::agent_env_value(deep).into()),
     ]
 }
 
@@ -1483,7 +1483,7 @@ fn run_cli(spec: &CliSpec, text: &str, retry: bool, tx: &Sender<AgentEvent>, sto
     };
     let _ =
         tx.send(AgentEvent::Status { text: format!("Asking {}{}…", display_for(&agent), remote.as_ref().map(|h| format!(" on {h}")).unwrap_or_default()) });
-    // Sessions earlier turns left behind when Craft Anything was killed mid-turn (#1115). Off this
+    // Sessions earlier turns left behind when Product Craft was killed mid-turn (#1115). Off this
     // thread: a delete over SSH may wait on a host that's away.
     let records = spec.logs.as_deref().map(unfinished::dir_in);
     if let Some(dir) = records.clone() {
@@ -1632,7 +1632,7 @@ fn run_cli(spec: &CliSpec, text: &str, retry: bool, tx: &Sender<AgentEvent>, sto
                 Ok(out) => (Some(out), None),
                 Err(e) => (None, Some(e.message.as_str())),
             };
-            if let Some(path) = shown.save_with(&agent, out, Some("Craft Anything's tools did not start."), error).0 {
+            if let Some(path) = shown.save_with(&agent, out, Some("Product Craft's tools did not start."), error).0 {
                 let _ = tx.send(AgentEvent::Status { text: format!("The details are in {}", path.display()) });
             }
         }
@@ -1653,7 +1653,7 @@ fn run_cli(spec: &CliSpec, text: &str, retry: bool, tx: &Sender<AgentEvent>, sto
         // #2431: why an agent answers a turn with nothing isn't known, so the line that ended it
         // (Claude Code's `result`: subtype, num_turns, result) is kept for the next report.
         Ok(out) if did_nothing => {
-            let kept = craft_anything_platform::Output {
+            let kept = product_craft_platform::Output {
                 stdout: p.result_line.clone().unwrap_or_default().into_bytes(),
                 stdout_tail: Vec::new(),
                 stdout_truncated: false,
@@ -1670,7 +1670,7 @@ fn run_cli(spec: &CliSpec, text: &str, retry: bool, tx: &Sender<AgentEvent>, sto
         // deadline, that ends the turn. Whatever kept the process itself running past that (a
         // shutdown hook, logging, cleanup) isn't ours to wait on or report as a stop or a failure.
         Err(_) if ended_after_result => {}
-        Err(e) if e.code == craft_anything_evidence::ErrorCode::Cancelled => {
+        Err(e) if e.code == product_craft_evidence::ErrorCode::Cancelled => {
             let _ = tx.send(AgentEvent::Status { text: "Stopped.".into() });
         }
         Err(e) => {
@@ -1726,7 +1726,7 @@ struct FailureContext {
 
 impl FailureContext {
     fn new(program: &str, args: &[String], message: &str, host: Option<&str>, spec: &CliSpec) -> Self {
-        use craft_anything_platform::process::printable_command;
+        use product_craft_platform::process::printable_command;
         let message = message.trim();
         let args: Vec<String> = args
             .iter()
@@ -1752,20 +1752,20 @@ impl FailureContext {
     }
 
     /// Why this run failed, when it was ssh (or the remote computer) that says so.
-    fn ssh_failure(&self, out: &craft_anything_platform::Output) -> Option<crate::ssh::SshFailure> {
+    fn ssh_failure(&self, out: &product_craft_platform::Output) -> Option<crate::ssh::SshFailure> {
         let host = self.host.as_deref()?;
         crate::ssh::diagnose(host, &self.program, crate::ssh::is_git_server(host), out.code, &out.end_text())
     }
 
     /// Write the log. Returns its path, or what to tell the person when it couldn't be written.
-    fn save(&self, agent: &str, out: Option<&craft_anything_platform::Output>, diagnosis: Option<&str>) -> (Option<PathBuf>, Option<String>) {
+    fn save(&self, agent: &str, out: Option<&product_craft_platform::Output>, diagnosis: Option<&str>) -> (Option<PathBuf>, Option<String>) {
         self.save_with(agent, out, diagnosis, None)
     }
 
     fn save_with(
         &self,
         agent: &str,
-        out: Option<&craft_anything_platform::Output>,
+        out: Option<&product_craft_platform::Output>,
         diagnosis: Option<&str>,
         error: Option<&str>,
     ) -> (Option<PathBuf>, Option<String>) {
@@ -1794,10 +1794,10 @@ impl FailureContext {
         }
     }
 
-    fn exit_event(&self, agent: &str, out: &craft_anything_platform::Output) -> AgentEvent {
+    fn exit_event(&self, agent: &str, out: &product_craft_platform::Output) -> AgentEvent {
         let name = display_for(agent);
-        let plain = craft_anything_platform::process::nonzero_error_with(&name, out, Some(&self.command));
-        let excerpt = craft_anything_platform::process::output_excerpt(&out.end_text());
+        let plain = product_craft_platform::process::nonzero_error_with(&name, out, Some(&self.command));
+        let excerpt = product_craft_platform::process::output_excerpt(&out.end_text());
         let (message, mut remediation) = match self.ssh_failure(out) {
             Some(f) => {
                 let host = self.host.as_deref().unwrap_or_default();
@@ -2089,7 +2089,7 @@ mod tests {
 
         // PATH has 1.x before 2.x: discovery and execution both pick 2.x.
         assert_eq!(find_program_in("opencode", path(&[&v1_dir, &v2_dir])), Some(v2.clone()), "detection skips v1 for v2");
-        let mut lookup = craft_anything_platform::which::Lookup::new(path(&[&v1_dir, &v2_dir]));
+        let mut lookup = product_craft_platform::which::Lookup::new(path(&[&v1_dir, &v2_dir]));
         assert_eq!(find_program_scan("opencode", &mut lookup, OPENCODE_PROBE_BUDGET), Some(v2.clone()), "a scan skips v1 for v2 too");
         assert_eq!(
             program_in_with_desktop(&opencode, &none, path(&[&v1_dir, &v2_dir]), no_desktop).unwrap(),
@@ -2213,7 +2213,7 @@ mod tests {
                 "saved opencode.cmd expands PATHEXT to find v2 under another extension"
             );
             let ext_path = path(&[&cmd_v1_dir, &exe_v2_dir]);
-            let collected = opencode_candidates("opencode.cmd", &mut |name| craft_anything_platform::which::which_in(name, ext_path.clone()), None);
+            let collected = opencode_candidates("opencode.cmd", &mut |name| product_craft_platform::which::which_in(name, ext_path.clone()), None);
             assert_eq!(collected, vec![cmd_v1.clone(), exe_v2.clone()], "saved opencode.cmd collects later opencode.exe");
             let picked = pick_opencode_candidate_with(collected, OPENCODE_PROBE_BUDGET, std::time::Instant::now, |p, _| Some(p == exe_v2));
             assert_eq!(picked, Some(exe_v2), "saved opencode.cmd picks v2 opencode.exe");
@@ -2278,7 +2278,7 @@ mod tests {
     #[test]
     fn failed_craft_tool_server_is_reported_from_its_init_status() {
         let mut p = StreamParser::new(adapter_for("claude-code"));
-        let events = p.line(r#"{"type":"system","subtype":"init","session_id":"cannot-build","mcp_servers":[{"name":"craft-anything","status":"failed"}]}"#);
+        let events = p.line(r#"{"type":"system","subtype":"init","session_id":"cannot-build","mcp_servers":[{"name":"product-craft","status":"failed"}]}"#);
         assert!(
             events.iter().any(|e| matches!(e, AgentEvent::Error { message, .. } if message.contains("tools") && message.contains("start"))),
             "a failed required tool server must end the turn with an actionable error: {events:?}"
@@ -2290,12 +2290,12 @@ mod tests {
     fn optional_or_pending_mcp_servers_do_not_block_the_builder() {
         for status in ["connected", "pending"] {
             let mut p = StreamParser::new(adapter_for("claude-code"));
-            let init = json!({"type":"system","subtype":"init","mcp_servers":[{"name":"craft-anything","status":status},{"name":"optional-service","status":"failed"}]});
+            let init = json!({"type":"system","subtype":"init","mcp_servers":[{"name":"product-craft","status":status},{"name":"optional-service","status":"failed"}]});
             assert!(p.line(&init.to_string()).is_empty());
             assert!(p.failure.is_none());
         }
         let mut p = StreamParser::new(adapter_for("claude-code"));
-        assert!(!p.line(r#"{"type":"system","subtype":"init","mcp_servers":[{"name":"craft-anything","status":"needs-auth"}]}"#).is_empty());
+        assert!(!p.line(r#"{"type":"system","subtype":"init","mcp_servers":[{"name":"product-craft","status":"needs-auth"}]}"#).is_empty());
         assert_eq!(p.failure, Some(TurnFailure::new(FailureKind::ToolsUnavailable)));
     }
 
@@ -2331,7 +2331,7 @@ mod tests {
     /// named only in `unifiedWindows` is still read.
     #[test]
     fn claude_limit_windows_take_only_what_is_well_formed() {
-        use craft_anything_engine::workspace::LimitStatus;
+        use product_craft_engine::workspace::LimitStatus;
         let mut info = json!({
             "status": "throttled",
             "rateLimitType": "five_hour",
@@ -2355,7 +2355,7 @@ mod tests {
     /// the engine keeps.
     #[test]
     fn claude_limit_windows_merge_the_top_level_window_into_the_unified_ones() {
-        use craft_anything_engine::workspace::{LimitStatus, MAX_LIMIT_WINDOWS};
+        use product_craft_engine::workspace::{LimitStatus, MAX_LIMIT_WINDOWS};
         let info = json!({"rateLimitType": "", "unifiedWindows": {"": {"utilization": 0.5}, "five_hour": {"utilization": 0.1}}});
         let names: Vec<_> = adapters::claude_limit_windows(&info).into_iter().map(|w| w.window).collect();
         assert_eq!(names, ["five_hour"], "no window is named \"\"");
@@ -2380,7 +2380,7 @@ mod tests {
         assert_eq!(windows.len(), MAX_LIMIT_WINDOWS);
         assert_eq!((windows[0].window.as_str(), windows[0].status), ("five_hour", LimitStatus::Rejected), "the window the event is about is kept, first");
         // Every window survives being recorded: none is dropped by the record's own cap.
-        let plan = craft_anything_engine::workspace::PlanUsage::record(None, "Claude Code", &windows, 1);
+        let plan = product_craft_engine::workspace::PlanUsage::record(None, "Claude Code", &windows, 1);
         assert_eq!(plan.windows, windows);
     }
 
@@ -2416,9 +2416,9 @@ mod tests {
     /// normal install are left as they are, and the sign-in hint says how to sign in there.
     #[test]
     fn under_a_flatpak_claude_code_keeps_its_conversations_in_a_folder_it_can_write() {
-        let data = || Some(std::path::PathBuf::from("/home/u/.var/app/ai.storyteller.craft-anything/data"));
+        let data = || Some(std::path::PathBuf::from("/home/u/.var/app/com.wisjoycomm.product-craft/data"));
         let dir = adapters::flatpak_claude_dir_in(true, false, data()).unwrap();
-        assert!(dir.ends_with("craft-anything/claude") && dir.starts_with("/home/u/.var/app/ai.storyteller.craft-anything/data"), "{dir:?}");
+        assert!(dir.ends_with("product-craft/claude") && dir.starts_with("/home/u/.var/app/com.wisjoycomm.product-craft/data"), "{dir:?}");
         assert_eq!(adapters::flatpak_claude_dir_in(true, true, data()), None, "their own choice stays");
         assert_eq!(adapters::flatpak_claude_dir_in(false, false, data()), None, "a normal install keeps ~/.claude");
         assert_eq!(adapters::flatpak_claude_dir_in(true, false, None), None);
@@ -2541,7 +2541,7 @@ mod tests {
                 assert!(adapter.check_native_options(&options, None).is_ok());
             }
         }
-        let mcp = McpCommand { command: "craft-anything-cli".into(), args: vec![], notes: None };
+        let mcp = McpCommand { command: "product-craft-cli".into(), args: vec![], notes: None };
         assert!(adapter.mcp_env(&mcp, Access::Build).unwrap().is_some());
     }
 
@@ -2646,7 +2646,7 @@ mod tests {
         assert_eq!(desktop_cli("zcode", None), None, "not Windows");
     }
 
-    const UNFINISHED_CHILD_ENV: &str = "CRAFT_ANYTHING_TEST_UNFINISHED_CHILD";
+    const UNFINISHED_CHILD_ENV: &str = "PRODUCT_CRAFT_TEST_UNFINISHED_CHILD";
 
     /// The stand-in agent of `a_stopped_turn_discards_its_session`: it names its session in
     /// OpenCode's format, then finishes or hangs as told. Run as an ordinary test, it does nothing.
@@ -2789,7 +2789,7 @@ mod tests {
     }
 
     fn mcp() -> McpCommand {
-        McpCommand { command: "/opt/ca/craft-anything-cli".into(), args: vec!["mcp".into(), "--project".into(), "/p/x.cany".into()], notes: None }
+        McpCommand { command: "/opt/ca/product-craft-cli".into(), args: vec!["mcp".into(), "--project".into(), "/p/x.cany".into()], notes: None }
     }
 
     #[test]
@@ -2817,7 +2817,7 @@ mod tests {
             assert_eq!(prompt.starts_with("PRE") && prompt.contains("notification"), access == Access::Build, "{access:?}: {prompt}");
         }
         assert_eq!(a[pos("--resume") + 1], "sess-1");
-        assert_eq!(a[pos("--allowedTools") + 1], "mcp__craft-anything__*");
+        assert_eq!(a[pos("--allowedTools") + 1], "mcp__product-craft__*");
         assert!(!a.iter().any(|x| x == "--model"), "no --model by default: respect the user's Claude Code config");
         let o = BackendOptions { cli_model: Some("opus".into()), ..Default::default() };
         let b = build_args(adapter_for("claude-code").as_ref(), &o, "q", "PRE", &mcp(), None, Access::Analyse);
@@ -2832,7 +2832,7 @@ mod tests {
         let q2 = build_args(adapter_for("claude-code").as_ref(), &custom, "q", "PRE", &mcp(), Some("s1"), Access::Question);
         assert_eq!(q2[q2.iter().position(|x| x == "--model").unwrap() + 1], "my-custom-model");
         let cfg: Value = serde_json::from_str(&a[pos("--mcp-config") + 1]).unwrap();
-        assert_eq!(cfg["mcpServers"]["craft-anything"]["args"][0], "mcp");
+        assert_eq!(cfg["mcpServers"]["product-craft"]["args"][0], "mcp");
         // variadic flags come last: nothing after them is read as one of their values
         assert!(pos("--mcp-config") > pos("--resume"));
     }
@@ -2841,16 +2841,16 @@ mod tests {
     /// consent, or one that spends only within the project's asset budget.
     #[test]
     fn every_tool_approved_for_codex_is_registered_and_limited_by_us() {
-        let e = craft_anything_engine::Engine::shared(craft_anything_engine::testing::session(), crate::rebuild::tools::specs());
-        for id in craft_anything_engine::AGENT_APP_PREAPPROVED_TOOLS {
+        let e = product_craft_engine::Engine::shared(product_craft_engine::testing::session(), crate::rebuild::tools::specs());
+        for id in product_craft_engine::AGENT_APP_PREAPPROVED_TOOLS {
             let spec = e.registry().get(id).unwrap_or_else(|| panic!("{id} isn't registered"));
             assert!(
-                spec.effects.needs_consent() || craft_anything_engine::ASSETS_SPENDING_TOOLS.contains(id),
+                spec.effects.needs_consent() || product_craft_engine::ASSETS_SPENDING_TOOLS.contains(id),
                 "{id} must ask for consent itself or stay within the asset budget"
             );
         }
-        for id in craft_anything_engine::ASSETS_SPENDING_TOOLS {
-            assert!(craft_anything_engine::AGENT_APP_PREAPPROVED_TOOLS.contains(&id), "#1464: Codex refused {id}");
+        for id in product_craft_engine::ASSETS_SPENDING_TOOLS {
+            assert!(product_craft_engine::AGENT_APP_PREAPPROVED_TOOLS.contains(&id), "#1464: Codex refused {id}");
         }
     }
 
@@ -2858,7 +2858,7 @@ mod tests {
     #[test]
     fn a_codex_tool_refused_for_approval_explains_the_way_out() {
         let mut p = StreamParser::new(adapter_for("codex"));
-        let line = r#"{"type":"item.completed","item":{"id":"i1","type":"mcp_tool_call","server":"craft-anything","tool":"rebuild_start","status":"failed","result":null,"error":{"message":"tool rebuild_start requires approval, but approval policy is never"}}}"#;
+        let line = r#"{"type":"item.completed","item":{"id":"i1","type":"mcp_tool_call","server":"product-craft","tool":"rebuild_start","status":"failed","result":null,"error":{"message":"tool rebuild_start requires approval, but approval policy is never"}}}"#;
         let v: Value = serde_json::from_str(line).unwrap();
         let events = adapter_for("codex").parse(&mut p, &v);
         let text = format!("{events:?}");
@@ -2871,11 +2871,11 @@ mod tests {
         assert!(text.contains("inside `tools`") && !text.contains("setup --client codex"), "{text}");
         let hint = adapters::codex_tool_text(&serde_json::from_str::<Value>(&other).unwrap()["item"], "build_command_run", true);
         assert!(hint.contains("build_command_run = { approval_mode = \"approve\" }"), "{hint}");
-        assert!(!hint.contains("[mcp_servers.craft-anything.tools.build_command_run]"), "{hint}");
+        assert!(!hint.contains("[mcp_servers.product-craft.tools.build_command_run]"), "{hint}");
         assert!(hint.len() <= 200, "the feed keeps 200 characters: {} in {hint}", hint.len());
         // Another server's refusal keeps Codex's words: our setup can't fix it.
         let mut p = StreamParser::new(adapter_for("codex"));
-        let theirs = line.replace("craft-anything", "other-server");
+        let theirs = line.replace("product-craft", "other-server");
         let text = format!("{:?}", adapter_for("codex").parse(&mut p, &serde_json::from_str::<Value>(&theirs).unwrap()));
         assert!(text.contains("approval policy is never") && !text.contains("setup --client codex"), "{text}");
         let mut p = StreamParser::new(adapter_for("codex"));
@@ -2897,19 +2897,19 @@ mod tests {
     #[test]
     fn the_codex_approval_hint_extends_the_inline_tools_table() {
         let generated =
-            "[mcp_servers.craft-anything]\ncommand = \"craft-anything-cli\"\nargs = [\"mcp\"]\ntools = { rebuild_start = { approval_mode = \"approve\" } }\n";
-        let dotted = format!("{generated}\n[mcp_servers.craft-anything.tools.build_command_run]\napproval_mode = \"approve\"\n");
+            "[mcp_servers.product-craft]\ncommand = \"product-craft-cli\"\nargs = [\"mcp\"]\ntools = { rebuild_start = { approval_mode = \"approve\" } }\n";
+        let dotted = format!("{generated}\n[mcp_servers.product-craft.tools.build_command_run]\napproval_mode = \"approve\"\n");
         assert!(toml::from_str::<toml::Value>(&dotted).is_err(), "the old guidance cannot extend an inline table");
 
         let item: Value = serde_json::from_str(r#"{"error":{"message":"tool build_command_run requires approval, but approval policy is never"}}"#).unwrap();
         let hint = adapters::codex_tool_text(&item, "build_command_run", true);
         assert!(hint.contains("build_command_run = { approval_mode = \"approve\" }"), "{hint}");
 
-        let inline = "[mcp_servers.craft-anything]\ncommand = \"craft-anything-cli\"\nargs = [\"mcp\"]\ntools = { rebuild_start = { approval_mode = \"approve\" }, build_command_run = { approval_mode = \"approve\" } }\n";
+        let inline = "[mcp_servers.product-craft]\ncommand = \"product-craft-cli\"\nargs = [\"mcp\"]\ntools = { rebuild_start = { approval_mode = \"approve\" }, build_command_run = { approval_mode = \"approve\" } }\n";
         let doc: toml::Value = toml::from_str(inline).unwrap();
         let approved = |doc: &toml::Value| {
             doc.get("mcp_servers")
-                .and_then(|v| v.get("craft-anything"))
+                .and_then(|v| v.get("product-craft"))
                 .and_then(|v| v.get("tools"))
                 .and_then(|v| v.get("build_command_run"))
                 .and_then(|v| v.get("approval_mode"))
@@ -2918,8 +2918,7 @@ mod tests {
         };
         assert_eq!(approved(&doc).as_deref(), Some("approve"), "the inline tools table takes the key");
 
-        let table =
-            "[mcp_servers.craft-anything.tools]\nrebuild_start = { approval_mode = \"approve\" }\nbuild_command_run = { approval_mode = \"approve\" }\n";
+        let table = "[mcp_servers.product-craft.tools]\nrebuild_start = { approval_mode = \"approve\" }\nbuild_command_run = { approval_mode = \"approve\" }\n";
         let doc: toml::Value = toml::from_str(table).unwrap();
         assert_eq!(approved(&doc).as_deref(), Some("approve"), "a standard tools table takes the same key");
     }
@@ -2934,28 +2933,28 @@ mod tests {
         assert_eq!(skip(&a), 1);
         let o = BackendOptions { args: vec!["--skip-git-repo-check".into()], ..Default::default() };
         assert_eq!(skip(&build_args(adapter_for("codex").as_ref(), &o, "q", "P:", &mcp(), None, Access::Build)), 1);
-        assert!(a.contains(&"mcp_servers.craft-anything.command=\"/opt/ca/craft-anything-cli\"".to_string()));
+        assert!(a.contains(&"mcp_servers.product-craft.command=\"/opt/ca/product-craft-cli\"".to_string()));
         // #538: Codex doesn't refresh its callable tools after enable_toolset, so list all permitted
         // tools from startup. Clean room still filters what the server lists and allows.
-        assert!(a.contains(&"mcp_servers.craft-anything.args=[\"mcp\", \"--project\", \"/p/x.cany\", \"--all-tools\"]".to_string()));
+        assert!(a.contains(&"mcp_servers.product-craft.args=[\"mcp\", \"--project\", \"/p/x.cany\", \"--all-tools\"]".to_string()));
         let mut already_all = mcp();
         already_all.args.push("--all-tools".into());
         let deep = build_args(adapter_for("codex").as_ref(), &BackendOptions::default(), "q", "P:", &already_all, None, Access::Build);
-        let args = deep.iter().find(|a| a.starts_with("mcp_servers.craft-anything.args=")).unwrap();
+        let args = deep.iter().find(|a| a.starts_with("mcp_servers.product-craft.args=")).unwrap();
         assert_eq!(args.matches("--all-tools").count(), 1, "a Deep build already lists every tool");
         // #528: the message goes in on stdin; `-` tells `codex exec` to read it there.
         assert_eq!(a.last().unwrap(), "-");
         // #540: `codex exec` can't ask, so the tools that ask for themselves are approved in the
         // same -c list, and nothing wider.
-        assert!(a.contains(&"mcp_servers.craft-anything.tools.rebuild_start.approval_mode=\"approve\"".to_string()));
-        assert!(a.contains(&"mcp_servers.craft-anything.tools.assets_image_generate.approval_mode=\"approve\"".to_string()), "#1464");
+        assert!(a.contains(&"mcp_servers.product-craft.tools.rebuild_start.approval_mode=\"approve\"".to_string()));
+        assert!(a.contains(&"mcp_servers.product-craft.tools.assets_image_generate.approval_mode=\"approve\"".to_string()), "#1464");
         assert!(!a.iter().any(|x| x.contains("default_tools_approval_mode")));
         // #2854, #1867: only builders get the checklist and their build commands (which still ask
         // the person through our own approval); no blanket tool approval.
         for access in [Access::Analyse, Access::Question, Access::Build, Access::CleanRoomBuild] {
             let args = build_args(adapter_for("codex").as_ref(), &BackendOptions::default(), "q", "P:", &mcp(), None, access);
             for tool in ["build_checklist", "build_command_run"] {
-                let approved = args.iter().any(|arg| *arg == format!("mcp_servers.craft-anything.tools.{tool}.approval_mode=\"approve\""));
+                let approved = args.iter().any(|arg| *arg == format!("mcp_servers.product-craft.tools.{tool}.approval_mode=\"approve\""));
                 assert_eq!(approved, matches!(access, Access::Build | Access::CleanRoomBuild), "{tool} {access:?}");
             }
             assert!(!args.iter().any(|arg| arg.contains("default_tools_approval_mode") || arg.contains("tools.build_file_write.approval_mode")));
@@ -2979,8 +2978,8 @@ mod tests {
         assert_eq!(&a[..2], &["exec".to_string(), "--json".to_string()]);
         assert!(a.contains(&"--skip-git-repo-check".to_string()));
         assert!(a.windows(2).any(|w| w[0] == "--sandbox" && w[1] == "workspace-write"));
-        assert!(a.contains(&"mcp_servers.craft-anything.command=\"/opt/ca/craft-anything-cli\"".to_string()));
-        assert!(a.contains(&"mcp_servers.craft-anything.args=[\"mcp\", \"--project\", \"/p/x.cany\", \"--all-tools\"]".to_string()));
+        assert!(a.contains(&"mcp_servers.product-craft.command=\"/opt/ca/product-craft-cli\"".to_string()));
+        assert!(a.contains(&"mcp_servers.product-craft.args=[\"mcp\", \"--project\", \"/p/x.cany\", \"--all-tools\"]".to_string()));
     }
 
     #[test]
@@ -3057,8 +3056,8 @@ mod tests {
         assert_eq!(dropped, ["CLAUDECODE", "CLAUDE_AGENT_SDK_VERSION", "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH", "CLAUDE_CODE_SESSION_ID"]);
     }
 
-    fn failed(code: i32, stderr: &str) -> craft_anything_platform::Output {
-        craft_anything_platform::Output {
+    fn failed(code: i32, stderr: &str) -> product_craft_platform::Output {
+        product_craft_platform::Output {
             code: Some(code),
             success: false,
             stdout: Vec::new(),
@@ -3071,8 +3070,8 @@ mod tests {
         }
     }
 
-    fn failed_with_tail(code: i32, head: &str, tail: &str) -> craft_anything_platform::Output {
-        craft_anything_platform::Output {
+    fn failed_with_tail(code: i32, head: &str, tail: &str) -> product_craft_platform::Output {
+        product_craft_platform::Output {
             code: Some(code),
             success: false,
             stdout: Vec::new(),
@@ -3175,7 +3174,7 @@ mod tests {
     fn builder_args_route_permissions_and_questions_to_us() {
         let a = build_args(adapter_for("claude-code").as_ref(), &BackendOptions::default(), "build it", "PRE", &mcp(), None, Access::Build);
         let pos = |f: &str| a.iter().position(|x| x == f).unwrap();
-        assert_eq!(a[pos("--permission-prompt-tool") + 1], "mcp__craft-anything__core_action_approve");
+        assert_eq!(a[pos("--permission-prompt-tool") + 1], "mcp__product-craft__core_action_approve");
         assert_eq!(a[pos("--disallowedTools") + 1], "AskUserQuestion");
         assert!(a[pos("--allowedTools")..].contains(&"Read".to_string()));
         assert!(!a.iter().any(|x| x == "Write" || x == "Bash"), "writes and commands always go through the approval tool");
@@ -3188,7 +3187,7 @@ mod tests {
         let settings: serde_json::Value = serde_json::from_str(&b[b.iter().position(|x| x == "--settings").unwrap() + 1]).unwrap();
         let hook = &settings["hooks"]["PostToolUse"][0];
         assert_eq!(hook["matcher"], "*");
-        assert_eq!(hook["hooks"][0]["command"], "\"/opt/ca/craft-anything-cli\" builder-notes \"C:/p/inbox/notes\"");
+        assert_eq!(hook["hooks"][0]["command"], "\"/opt/ca/product-craft-cli\" builder-notes \"C:/p/inbox/notes\"");
         let no_hook = build_args(adapter_for("claude-code").as_ref(), &BackendOptions::default(), "q", "PRE", &local, None, Access::Analyse);
         assert!(!no_hook.contains(&"--settings".to_string()));
         assert!(McpCommand::local_or_remote(true, None, Some(PathBuf::from("/p/inbox"))).notes.is_none(), "a remote builder can't reach this computer's files");
@@ -3209,7 +3208,7 @@ mod tests {
             assert!(denied.contains(&t.to_string()), "{t} is refused: {denied:?}");
         }
         let allowed = &clean[clean.iter().position(|x| x == "--allowedTools").unwrap() + 1..clean.iter().position(|x| x == "--disallowedTools").unwrap()];
-        assert_eq!(allowed, ["mcp__craft-anything__*"], "only our tools are allowed");
+        assert_eq!(allowed, ["mcp__product-craft__*"], "only our tools are allowed");
         let deep = args(Access::Analyse);
         assert!(!deep.contains(&"--disallowedTools".to_string()), "Deep mode keeps its defaults: {deep:?}");
         // A Clean room question refuses reading too (it used to leave that to the default).
@@ -3301,7 +3300,7 @@ mod tests {
         let ev = format!("ev_{}", "a".repeat(64));
         let lines = [
             json!({"type":"system","subtype":"init","session_id":"s1"}).to_string(),
-            json!({"type":"assistant","message":{"content":[{"type":"text","text":"Looking"},{"type":"tool_use","id":"t1","name":"mcp__craft-anything__core_session_show","input":{}}]}}).to_string(),
+            json!({"type":"assistant","message":{"content":[{"type":"text","text":"Looking"},{"type":"tool_use","id":"t1","name":"mcp__product-craft__core_session_show","input":{}}]}}).to_string(),
             json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":format!("{{\"evidence_id\":\"{ev}\"}}")}]}]}}).to_string(),
             json!({"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.12,"usage":{"input_tokens":5,"cache_read_input_tokens":5,"cache_creation_input_tokens":3,"output_tokens":7}}).to_string(),
             "not json warning".to_string(),
@@ -3376,7 +3375,7 @@ mod tests {
         let config = tempfile::tempdir().unwrap();
         let id = "0e4a6b1c-1111-4222-8333-944455556666";
         let saved = format!("{{\"type\":\"user\",\"sessionId\":\"{id}\",\"message\":{{\"content\":\"Make a notes app.\"}}}}\n");
-        let cwd = Path::new("/home/someone/Craft Anything/notes.app");
+        let cwd = Path::new("/home/someone/Product Craft/notes.app");
         assert!(adapters::claude_restore(config.path(), id, saved.as_bytes(), cwd).unwrap());
         let put = config.path().join("projects").join("-home-someone-Craft-Anything-notes-app").join(format!("{id}.jsonl"));
         assert_eq!(std::fs::read_to_string(&put).unwrap(), saved);
@@ -3413,7 +3412,7 @@ mod tests {
         let all = adapters::claude_handoff(&saved, 10_000).unwrap();
         assert_eq!(
             all,
-            "Craft Anything asked you: Make a notes app.\n\nYou answered: Built a notes app with a sidebar.\n\nCraft Anything asked you: The person asks: \"make it blue\"\n\nYou answered: Made it blue."
+            "Product Craft asked you: Make a notes app.\n\nYou answered: Built a notes app with a sidebar.\n\nProduct Craft asked you: The person asks: \"make it blue\"\n\nYou answered: Made it blue."
         );
         // Short of room, the newest is kept.
         let short = adapters::claude_handoff(&saved, 80).unwrap();
@@ -3433,7 +3432,7 @@ mod tests {
         let mut ev = Vec::new();
         for l in [
             json!({"type":"thread.started","thread_id":"th"}),
-            json!({"type":"item.started","item":{"id":"i1","type":"mcp_tool_call","server":"craft-anything","tool":"core_target_open","arguments":{"path":"/bin/ls"}}}),
+            json!({"type":"item.started","item":{"id":"i1","type":"mcp_tool_call","server":"product-craft","tool":"core_target_open","arguments":{"path":"/bin/ls"}}}),
             json!({"type":"item.completed","item":{"id":"i1","type":"mcp_tool_call","tool":"core_target_open","status":"completed","result":{"ok":true}}}),
             json!({"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"It lists files."}}),
             json!({"type":"turn.completed","usage":{"input_tokens":3,"output_tokens":4}}),
@@ -3449,7 +3448,7 @@ mod tests {
         let mut g = StreamParser::new(adapter_for("gemini-cli"));
         let ev: Vec<_> = [
             json!({"type":"message","role":"assistant","content":"Hi","delta":true}),
-            json!({"type":"tool_use","tool_name":"craft-anything__core_targets_list","tool_id":"x","parameters":{}}),
+            json!({"type":"tool_use","tool_name":"product-craft__core_targets_list","tool_id":"x","parameters":{}}),
             json!({"type":"tool_result","tool_id":"x","status":"error","output":"boom"}),
         ]
         .iter()
@@ -3992,7 +3991,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         }
     }
 
-    const STDIN_ECHO_ENV: &str = "CRAFT_ANYTHING_TEST_STDIN_ECHO";
+    const STDIN_ECHO_ENV: &str = "PRODUCT_CRAFT_TEST_STDIN_ECHO";
 
     /// Not a test on its own: when run as the child of the test above, writes its stdin to the
     /// file it's told to.
@@ -4148,11 +4147,11 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     fn a_missing_or_broken_helper_is_said_plainly() {
         let stop = CancelToken::default();
         let none = cli_can_start(None, &stop).unwrap_err();
-        assert!(none.message.contains("craft-anything-cli") && none.message.contains("missing"), "{none:?}");
+        assert!(none.message.contains("product-craft-cli") && none.message.contains("missing"), "{none:?}");
         assert!(none.remediation.as_deref().is_some_and(|r| r.contains("Install the latest")), "{none:?}");
 
         let dir = tempfile::tempdir().unwrap();
-        let gone = cli_can_start(Some(&dir.path().join("craft-anything-cli")), &stop).unwrap_err();
+        let gone = cli_can_start(Some(&dir.path().join("product-craft-cli")), &stop).unwrap_err();
         assert!(gone.message.contains("wouldn't start"), "{gone:?}");
         assert!(gone.remediation.is_some());
     }
@@ -4409,15 +4408,15 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         assert!(acp_for(&spec).is_some());
     }
 
-    /// A remote host runs whichever craft-anything-cli it has, of any release. Every release, from
+    /// A remote host runs whichever product-craft-cli it has, of any release. Every release, from
     /// 0.1.0 on, knows the global `--deep` and `--clean-room` and applies them in `mcp`, and has
     /// `mcp --all-tools`, so a remote tool server gets only those (adapters add nothing else, Codex
     /// only `--all-tools`). A flag outside them needs the remote CLI checked first, or an older one
     /// stops the build at its first tool. Of our own variables the remote side gets only
-    /// `CRAFT_ANYTHING_AGENT`, which no release up to 0.5.0 reads (R2.8 keeps that open).
+    /// `PRODUCT_CRAFT_AGENT`, which no release up to 0.5.0 reads (R2.8 keeps that open).
     #[test]
     fn a_remote_tool_server_gets_only_flags_every_release_knows() {
-        use craft_anything_engine::{TargetKind, target::TargetContext};
+        use product_craft_engine::{TargetKind, target::TargetContext};
         for deep in [false, true] {
             for builder in [false, true] {
                 let config = BackendConfig {
@@ -4433,7 +4432,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
                 spec.builder = builder.then(|| Builder { investigation: Some(PathBuf::from("/p/investigation")), inbox: PathBuf::from("/p/inbox") });
                 spec.targets = vec![TargetContext { path: PathBuf::from("/p/original.bin"), sha256: "0".repeat(64), kind: TargetKind::Elf, raw: None }];
                 let mcp = mcp_for(&spec, true);
-                assert_eq!(mcp.command, "craft-anything-cli", "the remote PATH's");
+                assert_eq!(mcp.command, "product-craft-cli", "the remote PATH's");
                 assert!(mcp.args.iter().all(|a| ["mcp", "--deep", "--clean-room", "--all-tools"].contains(&a.as_str())), "{deep} {builder}: {:?}", mcp.args);
                 assert!(mcp.args.contains(&if deep { "--deep" } else { "--clean-room" }.to_string()), "the run's mode, whatever the remote settings say");
             }
@@ -4444,12 +4443,12 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
                 .map(|(name, _)| *name)
                 .filter(|name| name.starts_with("CRAFT_"))
                 .collect();
-            assert_eq!(ours, [craft_anything_engine::AGENT_ENV]);
+            assert_eq!(ours, [product_craft_engine::AGENT_ENV]);
             // The value is the run's mode: only a Deep run lets our CLI inside the agent go Deep.
             for deep in [false, true] {
                 let env = agent_env(builder.then_some(std::time::Duration::from_secs(7200)), deep, None);
-                let value = env.iter().find(|(name, _)| *name == craft_anything_engine::AGENT_ENV).map(|(_, v)| std::ffi::OsString::from(v));
-                let mode = craft_anything_engine::cli_run_mode(value.as_deref(), Some(true));
+                let value = env.iter().find(|(name, _)| *name == product_craft_engine::AGENT_ENV).map(|(_, v)| std::ffi::OsString::from(v));
+                let mode = product_craft_engine::cli_run_mode(value.as_deref(), Some(true));
                 assert_eq!(mode.deep_for_run, Some(deep), "{builder} {deep}: {value:?}");
             }
         }
@@ -4461,7 +4460,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     #[test]
     fn a_host_without_the_helper_is_told_to_install_it() {
         let empty = tempfile::tempdir().unwrap();
-        let out = craft_anything_platform::Process::new("/bin/sh")
+        let out = product_craft_platform::Process::new("/bin/sh")
             .args(["-c", adapters::REMOTE_CHECK_LINE])
             .env_clear()
             .env("PATH", empty.path())
@@ -4470,11 +4469,11 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
             .unwrap();
         assert_eq!(out.code, Some(127));
         let err = adapters::remote_failure("build-box", &out);
-        assert!(err.message.contains("craft-anything-cli wasn't found on build-box"), "{}", err.message);
+        assert!(err.message.contains("product-craft-cli wasn't found on build-box"), "{}", err.message);
         assert!(err.remediation.unwrap_or_default().contains("PATH"));
     }
 
-    /// Claude Code and Codex hand a remote host's own craft-anything-cli the tool server, so a build
+    /// Claude Code and Codex hand a remote host's own product-craft-cli the tool server, so a build
     /// over SSH asks the host for it first, as one here checks this computer's.
     #[cfg(unix)]
     #[test]
@@ -4487,7 +4486,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 
     #[test]
     fn mcp_target_handoff_is_bounded_and_keeps_the_active_target_last() {
-        use craft_anything_engine::{TargetKind, target::TargetContext};
+        use product_craft_engine::{TargetKind, target::TargetContext};
         let directory = tempfile::tempdir().unwrap();
         for count in [0, 128, 129, 130] {
             let config =
@@ -4601,7 +4600,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     /// `Lookup` don't disturb it.
     #[test]
     fn a_scan_passes_over_the_claude_desktop_app_as_a_single_lookup_does() {
-        use craft_anything_platform::which::Lookup;
+        use product_craft_platform::which::Lookup;
         let d = tempfile::tempdir().unwrap();
         let file = if cfg!(windows) { "claude.exe" } else { "claude" };
         let (app, cli) = (d.path().join("AnthropicClaude").join(file), d.path().join("bin").join(file));

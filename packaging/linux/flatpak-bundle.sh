@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# Repackage a Craft Anything Linux tarball as a single-file Flatpak bundle:
+# Repackage a Product Craft Linux tarball as a single-file Flatpak bundle:
 #
-#   $DIST/craft-anything-<version>-linux-<arch>.flatpak
+#   $DIST/product-craft-<version>-linux-<arch>.flatpak
 #
 # Usage: packaging/linux/flatpak-bundle.sh [--no-test] [TARBALL]
 #
-# TARBALL defaults to $DIST/craft-anything-<version>-linux-<arch>.tar.gz from package.sh. The bundle
+# TARBALL defaults to $DIST/product-craft-<version>-linux-<arch>.tar.gz from package.sh. The bundle
 # is built for the host architecture (x86_64 or aarch64), which must match the tarball's.
 # Needs flatpak, flatpak-builder and the SVG pixbuf loader (librsvg2-common) for the host's
 # `appstreamcli compose`; the freedesktop runtime and SDK named in the manifest are
 # installed per-user from Flathub. Unless --no-test, the bundle is then installed per-user and
-# `craft-anything-cli --version` (or `craft-anything --version` without the CLI) is run inside the sandbox
+# `product-craft-cli --version` (or `product-craft --version` without the CLI) is run inside the sandbox
 # as a smoke test.
-# Manifest: packaging/linux/flatpak/ai.storyteller.craft-anything.bundle.yml.
+# Manifest: packaging/linux/flatpak/com.wisjoycomm.product-craft.bundle.yml.
 set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 HERE="$ROOT/packaging/linux"
-APP_ID=ai.storyteller.craft-anything
+APP_ID=com.wisjoycomm.product-craft
 FLATPAK_ID="$APP_ID"
 FLATPAK_BRANCH=stable
-if [[ "${CRAFT_ANYTHING_BUILD_CHANNEL:-}" == nightly-v1 || "$VERSION" == *-nightly* ]]; then
+if [[ "${PRODUCT_CRAFT_BUILD_CHANNEL:-}" == nightly-v1 || "$VERSION" == *-nightly* ]]; then
   # D-Bus / Flatpak allows hyphens only in the final segment of an application ID.
-  FLATPAK_ID="ai.storyteller.craft_anything.nightly"
+  FLATPAK_ID="ai.storyteller.product_craft.nightly"
 fi
 FLATHUB=https://dl.flathub.org/repo/flathub.flatpakrepo
 
@@ -45,23 +45,23 @@ case "$ARCH" in
   aarch64 | arm64) ARCH=aarch64 ;;
   *) echo "unsupported architecture $ARCH" >&2; exit 2 ;;
 esac
-BASENAME="craft-anything-$VERSION-linux-$ARCH"
+BASENAME="product-craft-$VERSION-linux-$ARCH"
 TARBALL="${TARBALL:-$DIST/$BASENAME.tar.gz}"
 [[ -f "$TARBALL" ]] || { echo "error: $TARBALL not found (run packaging/linux/package.sh --formats tar first)" >&2; exit 1; }
 for tool in flatpak flatpak-builder; do
   command -v "$tool" >/dev/null || { echo "error: $tool not found (apt install flatpak flatpak-builder librsvg2-common)" >&2; exit 1; }
 done
 
-echo "==> Craft Anything $VERSION Flatpak bundle for $ARCH from $(basename "$TARBALL")"
+echo "==> Product Craft $VERSION Flatpak bundle for $ARCH from $(basename "$TARBALL")"
 
 WORK="$CARGO_TARGET_DIR/flatpak-bundle"
 rm -rf "$WORK"
 mkdir -p "$WORK/stage"
 tar -xzf "$TARBALL" -C "$WORK/stage" --strip-components=1
-[[ -x "$WORK/stage/bin/craft-anything" ]] || { echo "error: $TARBALL has no bin/craft-anything" >&2; exit 1; }
+[[ -x "$WORK/stage/bin/product-craft" ]] || { echo "error: $TARBALL has no bin/product-craft" >&2; exit 1; }
 if [[ "$FLATPAK_ID" != "$APP_ID" ]]; then
-  mv "$WORK/stage/bin/craft-anything" "$WORK/stage/bin/craft-anything-bin"
-  cat >"$WORK/stage/bin/craft-anything" <<'WRAPPER'
+  mv "$WORK/stage/bin/product-craft" "$WORK/stage/bin/product-craft-bin"
+  cat >"$WORK/stage/bin/product-craft" <<'WRAPPER'
 #!/bin/sh
 # The bundled nightly starts the GUI with this channel's own launch profile. The sandbox's own
 # data folder belongs to the nightly app id, so the profile stays inside it.
@@ -69,32 +69,32 @@ set -eu
 case "${1-}" in
   # The Launcher already named the profile (its version query does too); never pass it twice. A
   # plain version query answers without touching any profile.
-  --launch-profile | --version | -V) exec /app/libexec/craft-anything "$@" ;;
+  --launch-profile | --version | -V) exec /app/libexec/product-craft "$@" ;;
 esac
-profile_base="${XDG_DATA_HOME:-${HOME:?HOME is required}/.var/app/ai.storyteller.craft_anything.nightly/data}"
-exec /app/libexec/craft-anything \
-  --launch-profile nightly-v1 --profile-root "$profile_base/craft-anything-nightly" -- "$@"
+profile_base="${XDG_DATA_HOME:-${HOME:?HOME is required}/.var/app/ai.storyteller.product_craft.nightly/data}"
+exec /app/libexec/product-craft \
+  --launch-profile nightly-v1 --profile-root "$profile_base/product-craft-nightly" -- "$@"
 WRAPPER
-  chmod 755 "$WORK/stage/bin/craft-anything"
+  chmod 755 "$WORK/stage/bin/product-craft"
   sed -e "s|^Icon=$APP_ID$|Icon=$FLATPAK_ID|" \
-      -e "s|^Name=Craft Anything$|Name=Craft Anything Nightly|" \
-      -e 's|^StartupWMClass=.*|StartupWMClass=ai.storyteller.craft-anything.nightly-v1|' \
+      -e "s|^Name=Product Craft$|Name=Product Craft Nightly|" \
+      -e 's|^StartupWMClass=.*|StartupWMClass=com.wisjoycomm.product-craft.nightly-v1|' \
       -e '/^MimeType=/d' \
       "$WORK/stage/share/applications/$APP_ID.desktop" >"$WORK/stage/share/applications/$FLATPAK_ID.desktop"
   rm -f "$WORK/stage/share/applications/$APP_ID.desktop"
   sed -e "s|<id>$APP_ID</id>|<id>$FLATPAK_ID</id>|g" \
-      -e "s|<name>Craft Anything</name>|<name>Craft Anything Nightly</name>|g" \
+      -e "s|<name>Product Craft</name>|<name>Product Craft Nightly</name>|g" \
       -e "s|<launchable type=\"desktop-id\">$APP_ID.desktop</launchable>|<launchable type=\"desktop-id\">$FLATPAK_ID.desktop</launchable>|g" \
       -e "s|<icon type=\"stock\">$APP_ID</icon>|<icon type=\"stock\">$FLATPAK_ID</icon>|g" \
       "$WORK/stage/share/metainfo/$APP_ID.metainfo.xml" >"$WORK/stage/share/metainfo/$FLATPAK_ID.metainfo.xml"
   rm -f "$WORK/stage/share/metainfo/$APP_ID.metainfo.xml"
   rm -rf "$WORK/stage/share/icons/hicolor"
-  NIGHTLY_ICON="$ROOT/assets/app-icon/craft-anything-nightly.png"
+  NIGHTLY_ICON="$ROOT/assets/app-icon/product-craft-nightly.png"
   [[ -f "$NIGHTLY_ICON" ]] || NIGHTLY_ICON="$ROOT/assets/app-icon/hicolor/256x256/apps/$APP_ID.png"
   install -Dm644 "$NIGHTLY_ICON" \
     "$WORK/stage/share/icons/hicolor/256x256/apps/$FLATPAK_ID.png"
-  sed -e "s|ai\.storyteller\.craft-anything|$FLATPAK_ID|g" \
-      -e 's|- install -Dm755 bin/craft-anything /app/bin/craft-anything|- install -Dm755 bin/craft-anything-bin /app/libexec/craft-anything\n      - install -Dm755 bin/craft-anything /app/bin/craft-anything|' \
+  sed -e "s|ai\.storyteller\.product-craft|$FLATPAK_ID|g" \
+      -e 's|- install -Dm755 bin/product-craft /app/bin/product-craft|- install -Dm755 bin/product-craft-bin /app/libexec/product-craft\n      - install -Dm755 bin/product-craft /app/bin/product-craft|' \
       "$HERE/flatpak/$APP_ID.bundle.yml" >"$WORK/$FLATPAK_ID.yml"
 else
   cp "$HERE/flatpak/$APP_ID.bundle.yml" "$WORK/$FLATPAK_ID.yml"
@@ -119,7 +119,7 @@ fi
 if [[ "$TEST" = 1 ]]; then
   flatpak install --user -y --noninteractive --reinstall "$OUT"
   flatpak info --user "$FLATPAK_ID"
-  if [[ -x "$WORK/stage/bin/craft-anything-cli" ]]; then smoke=craft-anything-cli; else smoke=craft-anything; fi
+  if [[ -x "$WORK/stage/bin/product-craft-cli" ]]; then smoke=product-craft-cli; else smoke=product-craft; fi
   flatpak run --command="$smoke" "$FLATPAK_ID" --version
   flatpak run --command=sh "$FLATPAK_ID" -c 'ls /app/share/applications /app/share/metainfo /app/share/icons/hicolor/256x256/apps'
 fi

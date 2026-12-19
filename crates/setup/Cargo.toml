@@ -1,6 +1,6 @@
 [package]
-name = "craft-anything-setup"
-description = "Connect Craft Anything to coding-agent apps: detect, plan, merge, back up, roll back, doctor"
+name = "product-craft-setup"
+description = "Connect Product Craft to coding-agent apps: detect, plan, merge, back up, roll back, doctor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,11 +10,11 @@ publish = false
 workspace = true
 
 [dependencies]
-craft-anything-evidence = { workspace = true }
-craft-anything-engine = { workspace = true }
-craft-anything-engines = { workspace = true }
-craft-anything-formats = { workspace = true }
-craft-anything-platform = { workspace = true }
+product-craft-evidence = { workspace = true }
+product-craft-engine = { workspace = true }
+product-craft-engines = { workspace = true }
+product-craft-formats = { workspace = true }
+product-craft-platform = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }

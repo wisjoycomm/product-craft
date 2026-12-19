@@ -1,5 +1,5 @@
-use craft_anything_formats::zip::{self, ZipError};
-use craft_anything_testkit::electron::zip_stored;
+use product_craft_formats::zip::{self, ZipError};
+use product_craft_testkit::electron::zip_stored;
 
 fn assert_split(data: &[u8]) {
     assert!(matches!(zip::parse(data, 10), Err(ZipError::Unsupported(_))));

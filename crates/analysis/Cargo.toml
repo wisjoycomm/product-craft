@@ -1,6 +1,6 @@
 [package]
-name = "craft-anything-analysis"
-description = "Analyzers that turn parsed targets into evidence for Craft Anything"
+name = "product-craft-analysis"
+description = "Analyzers that turn parsed targets into evidence for Product Craft"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,12 +10,12 @@ publish = false
 workspace = true
 
 [dependencies]
-craft-anything-evidence = { workspace = true }
-craft-anything-formats = { workspace = true }
-craft-anything-disasm = { workspace = true }
-craft-anything-js = { workspace = true }
+product-craft-evidence = { workspace = true }
+product-craft-formats = { workspace = true }
+product-craft-disasm = { workspace = true }
+product-craft-js = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-craft-anything-testkit = { workspace = true }
+product-craft-testkit = { workspace = true }

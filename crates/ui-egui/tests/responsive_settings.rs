@@ -1,14 +1,14 @@
 //! Render the real Settings modal in both modes. Locale changes stay in one test (the catalog is global).
 //! Optional evidence: CRAFT_SETTINGS_SHOTS=target/settings-after cargo test -p
-//! craft-anything-ui-egui --test responsive_settings -- --nocapture
+//! product-craft-ui-egui --test responsive_settings -- --nocapture
 
-use craft_anything_engine::Mode;
-use craft_anything_ui_egui::detect_tabs::DetectTab;
-use craft_anything_ui_egui::model_pick::{Ask, Poll};
-use craft_anything_ui_egui::state::SettingsTab;
-use craft_anything_ui_egui::{CraftApp, demo, i18n, settings_ui, theme};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use product_craft_engine::Mode;
+use product_craft_ui_egui::detect_tabs::DetectTab;
+use product_craft_ui_egui::model_pick::{Ask, Poll};
+use product_craft_ui_egui::state::SettingsTab;
+use product_craft_ui_egui::{CraftApp, demo, i18n, settings_ui, theme};
 
 const TABS: [(SettingsTab, &str, &str); 7] = [
     (SettingsTab::General, "General", "Mode"),
@@ -17,7 +17,7 @@ const TABS: [(SettingsTab, &str, &str); 7] = [
     (SettingsTab::Builds, "Builds", "Good enough"),
     (SettingsTab::Plugins, "Plugins", "No plugins yet."),
     (SettingsTab::Safety, "Safety", "Ask before running anything"),
-    (SettingsTab::About, "About", "Craft Anything"),
+    (SettingsTab::About, "About", "Product Craft"),
 ];
 
 fn harness(mode: Mode, size: egui::Vec2, zoom: f32, lang: &str) -> Harness<'static, CraftApp> {
@@ -296,7 +296,7 @@ fn server_model_choices_fit(mode: Mode, failures: &mut Vec<String>) {
             let form = &mut h.state_mut().server_form;
             form.address = "http://127.0.0.1:11434/v1".into();
             // Seed a completed listing for this form without sending a request.
-            let ask = Ask { kind: craft_anything_ai::providers::services()[0].kind, base_url: Some(form.address.clone()), key: String::new() };
+            let ask = Ask { kind: product_craft_ai::providers::services()[0].kind, base_url: Some(form.address.clone()), key: String::new() };
             assert!(matches!(form.choice.step(0.0, Some(ask.clone())), Poll::Wait(_)));
             assert_eq!(form.choice.step(1.0, Some(ask.clone())), Poll::Fire(ask));
             form.choice.apply(Ok(vec![long.clone(), "small-model".into()]));
@@ -385,7 +385,7 @@ fn translated_key_rows_fit(mode: Mode, failures: &mut Vec<String>) {
                     ui.set_width(width);
                     let bounds = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, 480.0));
                     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("key-row-bounds"), bounds));
-                    craft_anything_ui_egui::engine_ui::assets_settings(app, ui);
+                    product_craft_ui_egui::engine_ui::assets_settings(app, ui);
                 },
                 app,
             );
@@ -612,7 +612,7 @@ fn navigation_and_editing(mode: Mode) {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("config.toml");
     h.state().settings.clone().save_to(&config).unwrap();
-    assert_eq!(craft_anything_engine::Settings::load_from(&config).theme, "studio-light");
+    assert_eq!(product_craft_engine::Settings::load_from(&config).theme, "studio-light");
     assert_eq!(h.get_by_label("Close").rect(), close, "content scrolling leaves Close in place");
     screenshot(&mut h, "en-small-2x-scrolled-theme");
     h.get_by_label("General").focus();
@@ -704,9 +704,9 @@ fn configured_model_choices_fit(mode: Mode, failures: &mut Vec<String>) {
     h.state()
         .hub
         .add_backend(
-            craft_anything_ai::BackendConfig {
+            product_craft_ai::BackendConfig {
                 name: "Box".into(),
-                kind: craft_anything_ai::BackendKind::OpenaiCompatible,
+                kind: product_craft_ai::BackendKind::OpenaiCompatible,
                 model: long.clone(),
                 base_url: Some("http://127.0.0.1:11434/v1".into()),
                 ssh_host: None,

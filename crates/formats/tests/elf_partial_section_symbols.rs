@@ -1,7 +1,7 @@
-use craft_anything_formats::parse_binary;
-use craft_anything_testkit::flutter::SymbolTable;
-use craft_anything_testkit::sectionless::sectionless_elf;
-use craft_anything_testkit::{ElfArch, elf64};
+use product_craft_formats::parse_binary;
+use product_craft_testkit::flutter::SymbolTable;
+use product_craft_testkit::sectionless::sectionless_elf;
+use product_craft_testkit::{ElfArch, elf64};
 
 fn put(data: &mut [u8], at: usize, width: usize, value: u64, big: bool) {
     let bytes = if big { value.to_be_bytes() } else { value.to_le_bytes() };

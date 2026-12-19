@@ -2,7 +2,7 @@
 //! (and comparing a rebuild with it). Uses the operating system's own capture through `xcap` on
 //! Windows and macOS, and the X display on Linux; elsewhere it says it isn't available yet.
 
-use craft_anything_evidence::{ErrorCode, ToolError};
+use product_craft_evidence::{ErrorCode, ToolError};
 
 #[cfg(target_os = "linux")]
 mod x11;
@@ -47,7 +47,7 @@ fn permission_result(allowed: bool) -> Result<(), ToolError> {
     }
     Err(ToolError::new(ErrorCode::NoPermission, "The program wasn't started: this app can't see windows without Screen Recording permission.")
         .with_remediation(
-            "Allow the app running Craft Anything in System Settings → Privacy & Security → Screen Recording, restart that app, then run this again.",
+            "Allow the app running Product Craft in System Settings → Privacy & Security → Screen Recording, restart that app, then run this again.",
         ))
 }
 
