@@ -13,6 +13,7 @@ pub mod builders;
 pub mod chat;
 pub mod demo;
 pub mod detect_tabs;
+pub mod docs_view;
 pub mod engine_ui;
 pub mod evidence_ui;
 pub mod first_run;
@@ -665,6 +666,8 @@ pub struct CraftApp {
     /// Projects being studied (`project_study`), and when the open one's feed was last read.
     pub studying: std::collections::HashSet<PathBuf>,
     pub study_read: Option<std::time::Instant>,
+    /// The project doc being read in its window.
+    pub doc_view: Option<docs_view::DocView>,
     /// Builds whose activity has a window of its own ([`activity_box::windows`]).
     pub activity_windows: Vec<activity_box::PoppedOut>,
     /// Every project's pinned builds, and whether they're running (read by `refresh_pins`).
@@ -864,6 +867,7 @@ impl CraftApp {
             asked: Default::default(),
             studying: Default::default(),
             study_read: None,
+            doc_view: None,
             activity_windows: Vec::new(),
             pins_read_at: None,
             open_url: None,
@@ -1415,6 +1419,7 @@ impl CraftApp {
             ) => self.assets_changed(),
             (product_craft_engine::tools::project_tools::USAGE_RESET_TOOL, r) => self.usage_reset(r),
             ("rebuild_question_ask", r) => self.question_done(r),
+            ("project_feature_approve" | "project_feature_study", r) => self.feature_changed(r),
             ("project_study", r) => {
                 if let Some(root) = params["project"].as_str() {
                     self.studying.remove(std::path::Path::new(root));
@@ -2719,6 +2724,9 @@ impl CraftApp {
         settings_ui::show(self, &ctx);
         home::modals(self, &ctx);
         activity_box::windows(self, &ctx);
+        if self.state.screen == Screen::Project {
+            docs_view::window(self, &ctx);
+        }
         self.toasts(&ctx);
         widgets::text_focus_ring(&ctx);
         widgets::text_box_menu(&ctx);

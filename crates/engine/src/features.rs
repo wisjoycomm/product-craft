@@ -109,7 +109,8 @@ pub fn slug(title: &str) -> String {
     out.trim_end_matches('-').chars().take(60).collect()
 }
 
-fn read(path: &Path) -> Result<Feature, ToolError> {
+/// Read one spec file as a feature.
+pub fn read(path: &Path) -> Result<Feature, ToolError> {
     let text = std::fs::read_to_string(path).map_err(|e| ToolError::io(path.display(), e))?;
     let spec = parse(&text);
     let slug = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();

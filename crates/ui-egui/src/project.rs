@@ -1163,6 +1163,8 @@ pub struct Facts {
     pub open_questions: Vec<String>,
     /// A project of the person's own whose docs aren't approved yet: no spec, or one not approved.
     pub docs_pending: bool,
+    /// Its own docs, in reading order.
+    pub docs: Vec<crate::docs_view::DocRow>,
 }
 
 impl Facts {
@@ -1178,6 +1180,7 @@ impl Facts {
             // A failed generation that may have been charged has a cost but no file.
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
             open_questions: product_craft_ai::rebuild::self_check::open_questions(ws).into_iter().map(|u| u.question).collect(),
+            docs: crate::docs_view::rows(&dir),
             docs_pending: ws.manifest.target == TargetRef::None && {
                 let specs = product_craft_engine::features::list(&dir);
                 specs.is_empty() || specs.iter().any(|f| f.status != product_craft_engine::features::FeatureStatus::Approved)
@@ -1685,6 +1688,7 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     }
     ui.add_space(theme::space::LG);
     open_questions(app, ui);
+    crate::docs_view::card(app, ui);
     if product_craft_engines::game::Builder::from_stack(&m.stack).is_some() {
         widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
             ui.set_width(ui.available_width());

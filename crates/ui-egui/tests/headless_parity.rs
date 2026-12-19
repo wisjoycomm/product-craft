@@ -93,6 +93,9 @@ const ACTIONS: &[Action] = &[
     a("set_build_budget",    "set or remove a project's build spending limit",     Tool(&["project_build_budget"])),
     a("set_command_limit",   "set a project's own command time limit, or use the one in Settings", Tool(&["project_command_limit"])),
     a("set_generate_assets", "let a game's builder generate pictures and 3D models, or not", Tool(&["project_assets_allow"])),
+    a("open_doc",            "read one of a project's docs in a window",    Tool(&["project_features_list"])),
+    a("approve_feature",     "approve a feature's spec",                     Tool(&["project_feature_approve"])),
+    a("restudy_feature",     "send an approved spec back to study",           Tool(&["project_feature_study"])),
     a("study_project",       "write and review a project's own docs from its code", Tool(&["project_study"])),
     a("Project › Open folder","show the project folder in the file manager",  Tool(&["project_open_folder"])),
     a("Project › Details",   "switch to the Experienced workbench",            UiOnly("a view switch")),
@@ -182,6 +185,7 @@ const ACTIONS: &[Action] = &[
 #[rustfmt::skip]
 const PLUMBING: &[(&str, &str)] = &[
     ("approval_set", "shows the project_approvals_set result for set_approval"),
+    ("feature_changed", "shows the project_feature_approve and project_feature_study result for approve_feature and restudy_feature"),
     ("study_with", "starts project_study with the person's notes for study_project and a message sent at Study"),
     ("follow_study", "reads a studied project's saved feed while project_study runs"),
     ("load_asked", "loads kept questions for open_workspace and ask_about_build"),
