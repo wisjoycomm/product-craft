@@ -1161,6 +1161,10 @@ pub struct Facts {
     pub assets: (usize, f64),
     /// The builder's open questions, most important first.
     pub open_questions: Vec<String>,
+    /// A project of the person's own whose docs aren't approved yet: no spec, or one not approved.
+    pub docs_pending: bool,
+    /// Its own docs, in reading order.
+    pub docs: Vec<crate::docs_view::DocRow>,
 }
 
 impl Facts {
@@ -1176,6 +1180,11 @@ impl Facts {
             // A failed generation that may have been charged has a cost but no file.
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
             open_questions: product_craft_ai::rebuild::self_check::open_questions(ws).into_iter().map(|u| u.question).collect(),
+            docs: crate::docs_view::rows(&dir),
+            docs_pending: ws.manifest.target == TargetRef::None && {
+                let specs = product_craft_engine::features::list(&dir);
+                specs.is_empty() || specs.iter().any(|f| f.status != product_craft_engine::features::FeatureStatus::Approved)
+            },
         }
     }
 }
@@ -1189,6 +1198,43 @@ pub struct FactsReader {
 }
 
 impl CraftApp {
+    /// Study the open project: its docs written from its code and reviewed (`project_study`).
+    pub fn study_project(&mut self) {
+        self.study_with(None);
+    }
+
+    /// Study the open project with the person's `notes` for the writer. Once at a time per project.
+    fn study_with(&mut self, notes: Option<String>) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        if !self.studying.insert(root.clone()) {
+            return;
+        }
+        self.act("project_study", serde_json::json!({"project": root, "notes": notes}), tr("Study the project"));
+    }
+
+    /// The open project is being studied.
+    pub(crate) fn studying_open(&self) -> bool {
+        self.workspace.as_ref().is_some_and(|w| self.studying.contains(&w.root))
+    }
+
+    /// While a study works, read its feed every two seconds, so each step shows as it comes.
+    pub(crate) fn follow_study(&mut self, ctx: &egui::Context) {
+        const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+        if !self.studying_open() {
+            return;
+        }
+        ctx.request_repaint_after(EVERY);
+        if self.study_read.is_some_and(|t| t.elapsed() < EVERY) {
+            return;
+        }
+        self.study_read = Some(std::time::Instant::now());
+        if let Some(ws) = self.workspace.as_mut() {
+            let _ = ws.reload();
+            let ws = ws.clone();
+            self.read_conversation(&ws);
+        }
+    }
+
     /// Read the open project's [`Facts`] again soon (on a worker).
     pub fn refresh_side_panel(&mut self) {
         self.facts_reader.wanted = true;
@@ -1497,6 +1543,13 @@ fn asset_line(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
 /// Which step is current, from the feed and the project's status, and whether it's being worked
 /// on now (a paused or interrupted build shows where it stopped, not nothing).
 fn current_step(app: &CraftApp, ws: &Workspace) -> Option<(Step, bool)> {
+    // A project of the person's own stays at Study until every feature's spec is approved.
+    if app.studying_open() {
+        return Some((Step::Study, true));
+    }
+    if app.facts.docs_pending && !app.running() {
+        return Some((Step::Study, false));
+    }
     if ws.manifest.status == Status::Ready {
         return Some((Step::Done, false));
     }
@@ -1635,6 +1688,7 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     }
     ui.add_space(theme::space::LG);
     open_questions(app, ui);
+    crate::docs_view::card(app, ui);
     if product_craft_engines::game::Builder::from_stack(&m.stack).is_some() {
         widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1662,6 +1716,18 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
                 ui.add(egui::Label::new(RichText::new(note).color(t.text_faint).size(theme::CAPTION).line_height(Some(theme::leading(theme::CAPTION)))).wrap());
             });
             ui.add_space(theme::space::XS);
+        }
+        // A project of the person's own: its docs written from the code and reviewed, for them to approve.
+        if m.target == TargetRef::None
+            && !app.running()
+            && !app.studying_open()
+            && widgets::action_row(ui, "book-open", "Study the project", false)
+                .on_hover_text(tr(
+                    "Writes the project's docs and a spec per feature from its code; a second AI checks them against the code. Nothing in the code changes.",
+                ))
+                .clicked()
+        {
+            app.study_project();
         }
         if widgets::action_row(ui, "folder-open", "Open folder", false).clicked() {
             open_folder(app, ws);
@@ -2323,7 +2389,7 @@ fn one_line(text: &str) -> String {
 /// The project's last run stopped part-way without pausing (the app or the computer closed while
 /// it worked): its saved status still says it's working, but nothing is.
 pub fn interrupted(app: &CraftApp, ws: &Workspace) -> bool {
-    !app.runs.is_busy(&ws.root) && matches!(ws.manifest.status, Status::Inspecting | Status::Building | Status::Checking)
+    !app.runs.is_busy(&ws.root) && !app.studying.contains(&ws.root) && matches!(ws.manifest.status, Status::Inspecting | Status::Building | Status::Checking)
 }
 
 /// The build can carry on where it stopped: it was paused, or interrupted.
@@ -3041,6 +3107,22 @@ impl CraftApp {
             }
         };
         let message = product_craft_engine::workspace::with_attachments(&text, &files, &ws.root);
+        // A project of the person's own still at Study: the message is for its docs. Mid-study it
+        // waits for the writer's next round; otherwise it starts another study.
+        if !self.running() && (self.studying_open() || self.facts.docs_pending) {
+            self.state.feed.push(FeedItem::User(UserItem::new(text.clone(), files.clone())));
+            let _ = product_craft_engine::feed::append(&ws, FeedItem::User(UserItem::new(text.clone(), files)));
+            if self.studying_open() {
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_000_000);
+                let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let dir = rebuild::notes::notes_dir(&ws.inbox_dir());
+                return match rebuild::notes::hand_over(&dir, id, &message, None) {
+                    Ok(()) => self.toast(tr("The writer reads it at its next round."), false),
+                    Err(e) => self.toast(format!("{} {}", tr("Couldn't keep your note:"), e.for_people()), true),
+                };
+            }
+            return self.study_with(Some(message));
+        }
         let shown = [text.clone(), prompt_box::attached_line(&files)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
         match self.open_run() {
             Some(run) if run.is_running() => {

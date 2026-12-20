@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 pub mod activity;
 mod brief;
 mod check;
+pub mod docs_study;
 pub mod feed;
 mod kept_check;
 pub mod kinds;

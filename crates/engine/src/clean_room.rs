@@ -71,6 +71,7 @@ pub const TOOLS: &[&str] = &[
     "project_approvals_set",
     "project_builder_set",
     "project_stack_set",
+    "project_study",
     "project_build_finish",
     "project_pin_create",
     "project_pins_list",
@@ -196,7 +197,7 @@ mod tests {
     #[test]
     fn every_engine_tool_in_the_table_exists_and_none_is_listed_twice() {
         let r = crate::Registry::with_all_tools();
-        let higher_layers = ["rebuild_", "assets_key_", "ai_", "setup_", "project_builder_", "project_stack_"];
+        let higher_layers = ["rebuild_", "assets_key_", "ai_", "setup_", "project_builder_", "project_stack_", "project_study"];
         for id in TOOLS {
             assert!(r.get(id).is_some() || higher_layers.iter().any(|p| id.starts_with(p)), "{id} isn't a tool");
             assert_eq!(TOOLS.iter().filter(|t| *t == id).count(), 1, "{id} is listed twice");

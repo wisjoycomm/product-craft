@@ -168,6 +168,10 @@ pub struct BackendOptions {
     /// another account. `~/` is the home folder; over SSH it's a folder on that computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config_dir: Option<String>,
+    /// Claude Code answering read-only (a question, a project study): may also search and read
+    /// the web. Set per call by the caller, never saved.
+    #[serde(skip)]
+    pub research: bool,
 }
 
 impl BackendOptions {

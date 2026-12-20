@@ -2831,6 +2831,14 @@ mod tests {
         assert!(!q.iter().any(|x| x == "--model"), "question: no --model by default");
         let q2 = build_args(adapter_for("claude-code").as_ref(), &custom, "q", "PRE", &mcp(), Some("s1"), Access::Question);
         assert_eq!(q2[q2.iter().position(|x| x == "--model").unwrap() + 1], "my-custom-model");
+        // Research reads the web too, still changing nothing; Clean room keeps it off the web.
+        let research = BackendOptions { research: true, ..Default::default() };
+        let allowed = |a: &[String]| a.iter().skip_while(|x| *x != "--allowedTools").cloned().collect::<Vec<_>>();
+        let r = build_args(adapter_for("claude-code").as_ref(), &research, "q", "PRE", &mcp(), None, Access::Question);
+        assert!(allowed(&r).contains(&"WebSearch".to_string()) && !allowed(&q).contains(&"WebSearch".to_string()), "{r:?}");
+        assert!(r.iter().any(|x| x == "Write") && !allowed(&r).contains(&"Write".to_string()), "still refuses changes: {r:?}");
+        let clean = build_args(adapter_for("claude-code").as_ref(), &research, "q", "PRE", &mcp(), None, Access::CleanRoomQuestion);
+        assert!(!allowed(&clean).contains(&"WebSearch".to_string()) && clean.iter().any(|x| x == "WebSearch"), "{clean:?}");
         let cfg: Value = serde_json::from_str(&a[pos("--mcp-config") + 1]).unwrap();
         assert_eq!(cfg["mcpServers"]["product-craft"]["args"][0], "mcp");
         // variadic flags come last: nothing after them is read as one of their values

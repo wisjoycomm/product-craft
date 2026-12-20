@@ -424,6 +424,9 @@ pub fn notes_hook_settings(cli: &str, dir: &std::path::Path) -> String {
 const CHANGING_TOOLS: &[&str] =
     &["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "WebFetch", "WebSearch", "Task", "TodoWrite", "AskUserQuestion"];
 
+/// Claude Code's tools that search and read the web, allowed to a question that [researches](crate::BackendOptions::research).
+const WEB_TOOLS: &[&str] = &["WebFetch", "WebSearch"];
+
 /// Claude Code's tools that read files, refused outright in Clean room (#564): its defaults let it
 /// read in its own folder and refuse elsewhere only until a release or a setting changes that.
 const READING_TOOLS: &[&str] = &["Read", "Glob", "Grep", "LS", "NotebookRead"];
@@ -444,11 +447,16 @@ fn question_args(mut a: Vec<String>, cx: &ArgsCx) -> Vec<String> {
         a.extend(["--resume".into(), r.to_string(), "--fork-session".into()]);
     }
     a.extend(["--no-session-persistence".into(), "--strict-mcp-config".into(), "--disallowedTools".into()]);
-    a.extend(CHANGING_TOOLS.iter().map(|t| t.to_string()));
+    // Research reads the web too; never in Clean room, where every read is checked.
+    let research = cx.options.research && !cx.reads_checked;
+    a.extend(CHANGING_TOOLS.iter().filter(|t| !(research && WEB_TOOLS.contains(t))).map(|t| t.to_string()));
     if cx.reads_checked {
         a.extend(READING_TOOLS.iter().map(|t| t.to_string()));
     } else {
         a.extend(["--allowedTools", "Read", "Glob", "Grep"].map(String::from));
+        if research {
+            a.extend(WEB_TOOLS.iter().map(|t| t.to_string()));
+        }
     }
     a
 }
