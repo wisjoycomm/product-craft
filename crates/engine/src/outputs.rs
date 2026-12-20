@@ -2,6 +2,45 @@
 
 use std::path::{Path, PathBuf};
 
+/// A Node project's own way to start, from its package.json: `npm start`, else `npm run dev`.
+pub fn npm_launch(dir: &Path) -> Option<(PathBuf, Vec<String>)> {
+    let pkg: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("package.json")).ok()?).ok()?;
+    let scripts = pkg.get("scripts")?;
+    let args: Vec<String> = if scripts.get("start").is_some() {
+        vec!["start".into()]
+    } else if scripts.get("dev").is_some() {
+        vec!["run".into(), "dev".into()]
+    } else {
+        return None;
+    };
+    Some((PathBuf::from(if cfg!(windows) { "npm.cmd" } else { "npm" }), args))
+}
+
+/// The folders right inside `app` that can be started on their own (a person's repository with
+/// `web/` and `server/`), sorted: a built program, a toolchain's launch, or an npm script.
+/// Hidden folders, dependencies, build output and our own records are skipped.
+pub fn runnable_parts(app: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(app) else { return Vec::new() };
+    let skipped = |n: &str| {
+        n.starts_with('.')
+            || ["node_modules", "target", "dist", "build"].contains(&n)
+            || crate::workspace::OWN_NAMES.iter().any(|o| o.trim_end_matches('/') == n)
+    };
+    let mut parts: Vec<String> = entries
+        .flatten()
+        .take(256)
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().to_str().map(String::from))
+        .filter(|n| !skipped(n))
+        .filter(|n| {
+            let dir = app.join(n);
+            launch_in(&dir, None, &CargoEnv::of_process()).is_some() || npm_launch(&dir).is_some()
+        })
+        .collect();
+    parts.sort();
+    parts
+}
+
 /// Where a built site lives in `app`: a build folder with index.html, else a plain static site.
 /// An Electron app's bundled page is its window, not a site.
 pub fn site_dir(app: &Path) -> Option<PathBuf> {
@@ -1603,5 +1642,23 @@ mod target_dir_tests {
         let program = app.join("target").join("debug").join(exe("tool"));
         make_program(&program);
         assert_eq!(built_program_in(&app, &CargoEnv::default()), Some(program), "the only program in the project's own target folder");
+    }
+}
+
+#[cfg(test)]
+mod part_tests {
+    use super::runnable_parts;
+
+    #[test]
+    fn a_folder_with_an_npm_start_script_is_a_part_and_hidden_or_plain_folders_are_not() {
+        let d = tempfile::tempdir().unwrap();
+        for (dir, pkg) in
+            [("web", r#"{"scripts":{"start":"node server.js"}}"#), ("lib", r#"{"scripts":{"test":"vitest"}}"#), (".hidden", r#"{"scripts":{"start":"x"}}"#)]
+        {
+            std::fs::create_dir_all(d.path().join(dir)).unwrap();
+            std::fs::write(d.path().join(dir).join("package.json"), pkg).unwrap();
+        }
+        std::fs::create_dir_all(d.path().join("docs")).unwrap();
+        assert_eq!(runnable_parts(d.path()), ["web"]);
     }
 }

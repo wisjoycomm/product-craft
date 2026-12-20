@@ -93,6 +93,8 @@ const ACTIONS: &[Action] = &[
     a("set_build_budget",    "set or remove a project's build spending limit",     Tool(&["project_build_budget"])),
     a("set_command_limit",   "set a project's own command time limit, or use the one in Settings", Tool(&["project_command_limit"])),
     a("set_generate_assets", "let a game's builder generate pictures and 3D models, or not", Tool(&["project_assets_allow"])),
+    a("run_part",            "start one folder of a person's repository (web, server)", Tool(&["project_play"])),
+    a("open_doc_outside",    "open a project doc in the computer's Markdown app", Tool(&["project_open_folder"])),
     a("open_doc",            "read one of a project's docs in a window",    Tool(&["project_features_list"])),
     a("approve_feature",     "approve a feature's spec",                     Tool(&["project_feature_approve"])),
     a("restudy_feature",     "send an approved spec back to study",           Tool(&["project_feature_study"])),
