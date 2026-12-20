@@ -1,5 +1,5 @@
-//! A project's own docs on its page: the list in the side panel (overview, architecture, each
-//! feature's spec with its status, the reviews), and a window that reads one, where a spec is
+//! A project's own docs in its Docs tab: a tree of them (overview, architecture, each feature's
+//! spec with its status, the reviews) and the one being read beside it, where a spec is
 //! approved or sent back to study (`project_feature_approve`, `project_feature_study`).
 
 use crate::i18n::tr;
@@ -61,69 +61,96 @@ fn status_word(s: FeatureStatus) -> String {
     }
 }
 
-/// The side panel's list of docs; nothing when the project has none.
-pub fn card(app: &mut CraftApp, ui: &mut Ui) {
-    if app.facts.docs.is_empty() {
+/// The tree of docs, folder by folder (`docs`, `docs/specs`, `docs/reviews`), and the open
+/// doc beside it: the project's Docs tab.
+pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
+    let t = Tokens::get(ui.ctx());
+    let Some(ws) = app.workspace.clone() else { return };
+    let rows = app.facts.docs.clone();
+    if rows.is_empty() {
+        ui.add_space(theme::space::LG);
+        ui.label(RichText::new(tr("No docs yet. Study the project to write them from its code.")).color(t.text_dim));
         return;
     }
-    let t = Tokens::get(ui.ctx());
-    let rows = app.facts.docs.clone();
-    widgets::card(&t).inner_margin(theme::pad::TIGHT).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = theme::space::XXS;
-        widgets::caption(ui, "Docs");
-        for row in rows {
-            let label = match &row.feature {
-                Some((_, s)) => format!("{} · {}", row.title, status_word(*s)),
-                None => row.title.clone(),
-            };
-            let icon = if row.feature.is_some() { "list-checks" } else { "book-open" };
-            if widgets::action_row(ui, icon, &label, false).clicked() {
-                app.open_doc(row);
-            }
+    let app_dir = ws.app_dir();
+    let mut folders: Vec<(String, Vec<DocRow>)> = Vec::new();
+    for row in rows {
+        let folder = row.path.parent().and_then(|p| p.strip_prefix(&app_dir).ok()).map(|p| p.display().to_string().replace('\\', "/")).unwrap_or_default();
+        match folders.iter_mut().find(|(f, _)| *f == folder) {
+            Some((_, v)) => v.push(row),
+            None => folders.push((folder, vec![row])),
         }
-        ui.add_space(theme::space::XS);
-        ui.label(RichText::new(tr("Not right? Write what to change in the box below: the next study follows it.")).color(t.text_faint).size(theme::CAPTION));
-    });
-    ui.add_space(theme::space::LG);
-}
-
-/// The window that reads the open doc.
-pub fn window(app: &mut CraftApp, ctx: &egui::Context) {
-    let Some(view) = app.doc_view.clone() else { return };
-    let Some(root) = app.workspace.as_ref().map(|w| w.root.clone()) else {
-        app.doc_view = None;
-        return;
-    };
-    let t = Tokens::get(ctx);
-    let mut open = true;
-    egui::Window::new(view.row.title.clone()).id(egui::Id::unique("project-doc")).open(&mut open).default_size([720.0, 640.0]).collapsible(false).show(
-        ctx,
-        |ui| {
-            if let Some((slug, status)) = &view.row.feature {
-                ui.horizontal(|ui| {
+    }
+    let tree_w = (ui.available_width() * 0.3).clamp(200.0, 320.0);
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(tree_w);
+            egui::ScrollArea::vertical().id_salt("docs-tree").auto_shrink([false, false]).show(ui, |ui| {
+                for (folder, rows) in &folders {
+                    egui::CollapsingHeader::new(RichText::new(format!("{folder}/")).font(theme::semibold(theme::SMALL)))
+                        .id_salt(("docs-folder", folder))
+                        .default_open(true)
+                        .icon(widgets::disclosure_icon)
+                        .show(ui, |ui| {
+                            for row in rows {
+                                let open = app.doc_view.as_ref().is_some_and(|v| v.row.path == row.path);
+                                let label = match &row.feature {
+                                    Some((_, s)) => format!("{} · {}", row.title, status_word(*s)),
+                                    None => row.title.clone(),
+                                };
+                                if ui.selectable_label(open, RichText::new(label).size(theme::SMALL)).clicked() {
+                                    app.open_doc(row.clone());
+                                }
+                            }
+                        });
+                }
+            });
+        });
+        ui.separator();
+        ui.vertical(|ui| {
+            let Some(view) = app.doc_view.clone().filter(|v| v.row.path.starts_with(&app_dir)) else {
+                ui.label(RichText::new(tr("Pick a doc on the left to read it.")).color(t.text_dim));
+                return;
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(theme::heading(view.row.title.clone(), theme::CARD));
+                if let Some((_, status)) = &view.row.feature {
                     ui.label(RichText::new(status_word(*status)).color(t.text_dim).size(theme::SMALL));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                if let Some((slug, status)) = &view.row.feature {
                     if *status != FeatureStatus::Approved {
                         if widgets::primary(ui, "Approve").on_hover_text(tr("This spec is right: its feature can be built from it.")).clicked() {
-                            app.approve_feature(root.clone(), slug.clone());
+                            app.approve_feature(ws.root.clone(), slug.clone());
                         }
                     } else if widgets::secondary(ui, None, "Study again").on_hover_text(tr("Opens this spec again for the next study.")).clicked() {
-                        app.restudy_feature(root.clone(), slug.clone());
+                        app.restudy_feature(ws.root.clone(), slug.clone());
                     }
-                });
-                ui.separator();
-            }
+                }
+                if widgets::secondary(ui, Some("external-link"), "Open in its app")
+                    .on_hover_text(tr("Opens it in the app your computer uses for Markdown."))
+                    .clicked()
+                {
+                    app.open_doc_outside(&ws.root, &view.row.path);
+                }
+            });
             ui.label(RichText::new(view.row.path.display().to_string()).color(t.text_faint).size(theme::CAPTION));
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| chat::rich_text(ui, &view.text, false));
-        },
-    );
-    if !open {
-        app.doc_view = None;
-    }
+            ui.separator();
+            egui::ScrollArea::vertical().id_salt("docs-reader").auto_shrink([false, false]).show(ui, |ui| chat::rich_text(ui, &view.text, false));
+        });
+    });
 }
 
 impl CraftApp {
-    /// Read one of the open project's docs in its window.
+    /// Open a doc in the app the computer uses for Markdown (`project_open_folder` with `doc`).
+    pub fn open_doc_outside(&mut self, root: &Path, path: &Path) {
+        let Some(rel) = self.workspace.as_ref().and_then(|w| path.strip_prefix(w.app_dir()).ok()) else { return };
+        let doc = rel.display().to_string().replace('\\', "/");
+        self.act("project_open_folder", serde_json::json!({"project": root, "doc": doc}), tr("Open the doc"));
+    }
+
+    /// Read one of the open project's docs in its Docs tab.
     pub fn open_doc(&mut self, row: DocRow) {
         match std::fs::read_to_string(&row.path) {
             Ok(text) => self.doc_view = Some(DocView { row, text }),

@@ -73,7 +73,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_play",
             title: "Play a project's result",
-            summary: "Start the finished game or app a project built (its program, a Unity or Unreal package, or a Godot project in Godot), in its own window. If it's already running, says so instead of starting a second copy, unless `another` is true. A start that quits within two seconds is reported with its exit code and last output. It runs the code the builder wrote, so it needs the person's consent. Websites use project_preview instead.",
+            summary: "Start the finished game or app a project built (its program, a Unity or Unreal package, or a Godot project in Godot), in its own window. If it's already running, says so instead of starting a second copy, unless `another` is true. A start that quits within two seconds is reported with its exit code and last output. It runs the code the builder wrote, so it needs the person's consent. With `part`, starts one folder of a person's repository instead (`web` runs its npm start script). Websites use project_preview instead.",
             beginner: "Opens the game or app that was made.",
             toolset: Toolset::Projects,
             effects: Effects::LAUNCHES_PROCESS.union(Effects::EXECUTES_FOREIGN_CODE),
@@ -95,7 +95,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_open_folder",
             title: "Open a project's folder",
-            summary: "Open the project's folder (or its app/ folder) in the file manager, or one of its pinned builds' folders.",
+            summary: "Open the project's folder (or its app/ folder) in the file manager, one of its pinned builds' folders, or one of its docs (`doc`, a .md file under docs/) in the app that opens Markdown.",
             beginner: "Opens the project's files.",
             toolset: Toolset::Projects,
             effects: Effects::LAUNCHES_PROCESS,
@@ -697,6 +697,10 @@ pub struct FolderParams {
     /// Open a pinned build's folder.
     #[serde(default)]
     pub pin: Option<u32>,
+    /// Open one of the project's docs in the app that opens Markdown: a `.md` file under
+    /// `docs/`, relative to the app folder (`docs/specs/web-chat.md`).
+    #[serde(default)]
+    pub doc: Option<String>,
 }
 
 /// Websites being previewed in this session, by project folder (kept serving until it ends).
@@ -856,6 +860,10 @@ pub struct PlayParams {
     /// Start another copy even if one is running.
     #[serde(default)]
     pub another: bool,
+    /// Start one part of a person's repository: a folder right inside it that runs on its own
+    /// (`web`) with a built program, a launch its toolchain knows, or an npm start or dev script.
+    #[serde(default)]
+    pub part: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -993,11 +1001,37 @@ fn project_inbox_answer(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, 
 fn project_play(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: PlayParams = parse_params(params)?;
     let ws = open(&p.project)?;
-    let app = ws.app_dir();
-    if crate::outputs::site_dir(&app).is_some() {
+    let mut app = ws.app_dir();
+    if let Some(part) = p.part.as_deref() {
+        if !crate::outputs::runnable_parts(&app).iter().any(|r| r == part) {
+            return Err(ToolError::invalid(format!("{part:?} isn't a part of this project that can be started."))
+                .with_remediation("Name a folder right inside the project that has a program or an npm start script."));
+        }
+        app = app.join(part);
+    }
+    // A part starts its own way (a web part's server), even when it also holds a built page.
+    if p.part.is_none() && crate::outputs::site_dir(&app).is_some() {
         return Err(ToolError::new(ErrorCode::NotSupported, "This project made a website.").with_remediation("Use project_preview to see it."));
     }
-    let out = super::pin_tools::start(ctx, &app, &crate::pins::play_log(&ws), p.another, "the finished project")?;
+    let Some(part) = p.part.as_deref() else {
+        let out = super::pin_tools::start(ctx, &app, &crate::pins::play_log(&ws), p.another, "the finished project")?;
+        return Ok(ToolOutput::Value(out));
+    };
+    let log = crate::pins::play_log(&ws).with_file_name(format!("play-{part}.log"));
+    let mut out = super::pin_tools::start(ctx, &app, &log, p.another, part)?;
+    // A server says where it listens: wait a few seconds for the first local address it prints.
+    if out["already_running"] != json!(true) {
+        for _ in 0..16 {
+            if let Some(url) = local_url(&crate::pins::tail(&log)) {
+                out["url"] = json!(url);
+                break;
+            }
+            if ctx.cancel.is_cancelled() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    }
     Ok(ToolOutput::Value(out))
 }
 
@@ -1040,9 +1074,35 @@ fn project_preview(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolE
 fn project_open_folder(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: FolderParams = parse_params(params)?;
     let ws = open(&p.project)?;
-    let dir = folder_to_open(&ws, p.app, p.pin)?;
+    let dir = match p.doc.as_deref() {
+        Some(doc) => doc_to_open(&ws.app_dir(), doc)?,
+        None => folder_to_open(&ws, p.app, p.pin)?,
+    };
     product_craft_platform::open_path(&dir)?;
     Ok(ToolOutput::Value(json!({"opened": dir.display().to_string()})))
+}
+
+/// The first local web address in a program's output (`http://127.0.0.1:4310`).
+fn local_url(output: &str) -> Option<String> {
+    output
+        .split_whitespace()
+        .map(|w| w.trim_end_matches(['.', ',', ')', '"', '\'']))
+        .find(|w| ["http://localhost", "http://127.0.0.1", "http://0.0.0.0", "http://[::1]"].iter().any(|p| w.starts_with(p)))
+        .map(|w| w.replace("0.0.0.0", "127.0.0.1"))
+}
+
+/// A doc `project_open_folder` opens: only Markdown under `docs/`, so the call never starts a program.
+fn doc_to_open(app: &std::path::Path, doc: &str) -> Result<PathBuf, ToolError> {
+    let doc = doc.replace('\\', "/");
+    let parts: Vec<&str> = doc.split('/').collect();
+    if parts.first() != Some(&"docs") || !doc.ends_with(".md") || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+        return Err(ToolError::invalid(format!("{doc:?} isn't a doc: give a .md file under docs/.")));
+    }
+    let path = parts.iter().fold(app.to_path_buf(), |p, part| p.join(part));
+    if !path.is_file() {
+        return Err(ToolError::new(ErrorCode::NotFound, format!("{} isn't there.", path.display())));
+    }
+    Ok(path)
 }
 
 /// The folder `project_open_folder` opens: the project, its app, or a pinned build's copy.
@@ -1062,6 +1122,26 @@ mod tests {
     use super::*;
     use crate::workspace::TargetRef;
     use crate::{CallOptions, Caller, Engine};
+
+    /// Only a Markdown file under docs/ is opened as a doc, so the call can't start a program.
+    #[test]
+    fn a_servers_first_local_address_is_found_in_its_output() {
+        assert_eq!(local_url("Phòng marketing: http://127.0.0.1:4310\nGET /").as_deref(), Some("http://127.0.0.1:4310"));
+        assert_eq!(local_url("listening on http://0.0.0.0:3000.").as_deref(), Some("http://127.0.0.1:3000"));
+        assert_eq!(local_url("see https://example.com"), None);
+    }
+
+    #[test]
+    fn only_markdown_under_docs_opens_as_a_doc() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("docs").join("specs")).unwrap();
+        std::fs::write(d.path().join("docs").join("specs").join("a.md"), "x").unwrap();
+        std::fs::write(d.path().join("run.md"), "x").unwrap();
+        assert!(doc_to_open(d.path(), "docs\\specs\\a.md").is_ok());
+        for bad in ["run.md", "docs/../run.md", "docs/specs/a.exe", "docs//specs/a.md", "docs/missing.md"] {
+            assert!(doc_to_open(d.path(), bad).is_err(), "{bad}");
+        }
+    }
 
     /// The project-list writers declare the effect that makes the app read the list again; tools
     /// that write inside a project without changing its `craft.json` don't hold the list back.

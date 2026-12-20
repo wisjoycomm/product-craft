@@ -1161,8 +1161,10 @@ pub struct Facts {
     pub assets: (usize, f64),
     /// The builder's open questions, most important first.
     pub open_questions: Vec<String>,
-    /// A project of the person's own whose docs aren't approved yet: no spec, or one not approved.
+    /// The person's own folder, edited in place, whose docs aren't approved yet: no spec, or one not approved.
     pub docs_pending: bool,
+    /// Folders of a person's repository that start on their own, when the project has no one result.
+    pub parts: Vec<String>,
     /// Its own docs, in reading order.
     pub docs: Vec<crate::docs_view::DocRow>,
 }
@@ -1181,7 +1183,8 @@ impl Facts {
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
             open_questions: product_craft_ai::rebuild::self_check::open_questions(ws).into_iter().map(|u| u.question).collect(),
             docs: crate::docs_view::rows(&dir),
-            docs_pending: ws.manifest.target == TargetRef::None && {
+            parts: if ws.manifest.target == TargetRef::None { product_craft_engine::outputs::runnable_parts(&dir) } else { Vec::new() },
+            docs_pending: ws.manifest.target == TargetRef::None && ws.manifest.app_in_root && {
                 let specs = product_craft_engine::features::list(&dir);
                 specs.is_empty() || specs.iter().any(|f| f.status != product_craft_engine::features::FeatureStatus::Approved)
             },
@@ -1210,6 +1213,11 @@ impl CraftApp {
             return;
         }
         self.act("project_study", serde_json::json!({"project": root, "notes": notes}), tr("Study the project"));
+    }
+
+    /// Start one part of the open project (`project_play` with `part`).
+    pub fn run_part(&mut self, root: &Path, part: &str) {
+        self.act("project_play", serde_json::json!({"project": root, "part": part}), trf("Run {part}", &[("part", part)]));
     }
 
     /// The open project is being studied.
@@ -1587,6 +1595,18 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
     }
     let waiting = app.open_run().filter(|r| r.is_running()).map(RebuildRun::waiting).unwrap_or_default();
     egui::CentralPanel::default().frame(egui::Frame::new().fill(t.canvas).inner_margin(chat::PANE_MARGIN)).show(ui, |ui| {
+        // A project with docs of its own reads them in a tab beside the conversation.
+        if !app.facts.docs.is_empty() || app.docs_tab {
+            let picked = widgets::segmented(ui, &["Conversation", "Docs"], usize::from(app.docs_tab), theme::ControlSize::Small);
+            if let Some(i) = picked {
+                app.docs_tab = i == 1;
+            }
+            ui.add_space(theme::space::SM);
+            if app.docs_tab {
+                crate::docs_view::tab(app, ui);
+                return;
+            }
+        }
         let width = ui.available_width();
         let max_w = width.min(720.0);
         let pad = ((width - max_w) / 2.0).max(0.0);
@@ -1682,13 +1702,22 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
         ui.add_space(theme::space::LG);
         outcome_button(app, ui, ws, theme::ControlSize::Medium, true);
     }
+    // A person's repository with parts that run on their own (`web`, `rust-app`): one button each.
+    if outcome(app).is_none() && !app.facts.parts.is_empty() {
+        ui.add_space(theme::space::LG);
+        for part in app.facts.parts.clone() {
+            let label = trf("Run {part}", &[("part", &part)]);
+            if ui.add(widgets::Button::new(widgets::ButtonKind::Secondary, &label).icon(Some("play")).wide()).clicked() {
+                app.run_part(&ws.root, &part);
+            }
+        }
+    }
     ui.add_space(theme::space::LG);
     if steps(app, ui, ws) {
         app.reset_usage(&ws.root);
     }
     ui.add_space(theme::space::LG);
     open_questions(app, ui);
-    crate::docs_view::card(app, ui);
     if product_craft_engines::game::Builder::from_stack(&m.stack).is_some() {
         widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
             ui.set_width(ui.available_width());

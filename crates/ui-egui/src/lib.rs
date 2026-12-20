@@ -666,8 +666,9 @@ pub struct CraftApp {
     /// Projects being studied (`project_study`), and when the open one's feed was last read.
     pub studying: std::collections::HashSet<PathBuf>,
     pub study_read: Option<std::time::Instant>,
-    /// The project doc being read in its window.
+    /// The project doc being read, and whether the project shows its Docs tab.
     pub doc_view: Option<docs_view::DocView>,
+    pub docs_tab: bool,
     /// Builds whose activity has a window of its own ([`activity_box::windows`]).
     pub activity_windows: Vec<activity_box::PoppedOut>,
     /// Every project's pinned builds, and whether they're running (read by `refresh_pins`).
@@ -868,6 +869,7 @@ impl CraftApp {
             studying: Default::default(),
             study_read: None,
             doc_view: None,
+            docs_tab: false,
             activity_windows: Vec::new(),
             pins_read_at: None,
             open_url: None,
@@ -1405,6 +1407,10 @@ impl CraftApp {
                 let url = v.get("url").and_then(Value::as_str).map(str::to_string);
                 self.preview.clone_from(&url);
                 self.open_url = url;
+            }
+            ("project_play", Ok(v)) if v["url"].is_string() => {
+                self.open_url = v["url"].as_str().map(str::to_string);
+                self.toast(tr("Started: opening it in your browser."), false);
             }
             ("project_play", Ok(v)) if v["already_running"].as_bool() == Some(true) => self.toast(tr("It's already open."), false),
             ("project_play", Ok(v)) if !v["closed_at_once"].is_null() => self.toast(pins::quit_at_once(&v), true),
@@ -2724,9 +2730,6 @@ impl CraftApp {
         settings_ui::show(self, &ctx);
         home::modals(self, &ctx);
         activity_box::windows(self, &ctx);
-        if self.state.screen == Screen::Project {
-            docs_view::window(self, &ctx);
-        }
         self.toasts(&ctx);
         widgets::text_focus_ring(&ctx);
         widgets::text_box_menu(&ctx);
