@@ -1430,6 +1430,7 @@ impl CraftApp {
             ("project_feature_add", r) => self.feature_added(r),
             ("project_feature_assign" | "ai_worker_set", Err(e)) => self.toast(e.for_people(), true),
             ("project_feature_assign", Ok(_)) => self.refresh_side_panel(),
+            ("project_design_export", r) => self.feature_changed(r),
             ("project_study", r) => {
                 if let Some(root) = params["project"].as_str() {
                     self.studying.remove(std::path::Path::new(root));

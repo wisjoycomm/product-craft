@@ -189,6 +189,12 @@ pub(crate) fn workers(app: &mut CraftApp, ui: &mut Ui) {
 }
 
 impl CraftApp {
+    /// Export a feature's screens from the project's design as its reference pictures (`project_design_export`).
+    pub fn export_design(&mut self, feature: String) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        self.act("project_design_export", serde_json::json!({"project": root, "feature": feature}), tr("Export the design"));
+    }
+
     /// Choose the AI that builds one feature (`project_feature_assign`).
     pub fn assign_feature(&mut self, project: PathBuf, feature: String, builder: Option<String>) {
         self.act(

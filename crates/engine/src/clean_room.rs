@@ -65,6 +65,7 @@ pub const TOOLS: &[&str] = &[
     "project_feature_add",
     "project_feature_study",
     "project_feature_approve",
+    "project_design_export",
     "project_duplicate",
     "project_delete",
     "project_questions_set",

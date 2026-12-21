@@ -148,6 +148,17 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_feature_approve,
         },
         ToolSpec {
+            id: "project_design_export",
+            title: "Export a feature's design",
+            summary: "Export each frame of a feature's page in the project's FigCraft design (docs/design/*.figcraft, or a .fig, .penpot, .sketch or .xd FigCraft opens) as a picture, layout and assets drawn together, into docs/design/<feature>/, and list that folder under the spec's Reference images: as layout, or art once the design's art is final. Exporting again replaces the pictures; the spec needs no new approval.",
+            beginner: "Turns the screens you drew into the pictures the build is checked against.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM.union(Effects::LAUNCHES_PROCESS),
+            requires: Requires::Nothing,
+            input_schema: schema_of::<DesignExportParams>,
+            run: project_design_export,
+        },
+        ToolSpec {
             id: "project_rename",
             title: "Rename a project",
             summary: "Give a project a new name (its folder stays where it is).",
@@ -532,6 +543,117 @@ fn project_feature_approve(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutpu
     let feature = crate::features::find(&ws.app_dir(), &p.feature)?;
     let feature = crate::features::set_status(&feature, crate::features::FeatureStatus::Approved, false)?;
     Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature})))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DesignExportParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// The feature's slug (its spec's file name) or title.
+    pub feature: String,
+    /// The design file, from the project folder (default: the one design file in docs/design).
+    #[serde(default)]
+    pub file: Option<String>,
+    /// The page holding the feature's screens, one frame each (default: the feature's title).
+    #[serde(default)]
+    pub page: Option<String>,
+    /// The design's art is final, so its look is compared too (default: as the spec has it, else layout).
+    #[serde(default)]
+    pub art: Option<bool>,
+}
+
+/// Files FigCraft opens as a design.
+const DESIGN_FILES: [&str; 5] = ["figcraft", "fig", "penpot", "sketch", "xd"];
+
+fn project_design_export(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    use crate::features::{self, RefKind};
+    let p: DesignExportParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let app = ws.app_dir();
+    let feature = features::find(&app, &p.feature)?;
+    let design = app.join("docs").join("design");
+    let file = match p.file.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
+        Some(f) if f.contains("..") || std::path::Path::new(f).is_absolute() => {
+            return Err(ToolError::invalid("file is a path inside the project folder, like docs/design/app.figcraft."));
+        }
+        Some(f) => app.join(f),
+        None => {
+            let found: Vec<PathBuf> = std::fs::read_dir(&design)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && p.extension().is_some_and(|x| DESIGN_FILES.contains(&x.to_string_lossy().to_lowercase().as_str())))
+                .collect();
+            match found.as_slice() {
+                [one] => one.clone(),
+                [] => {
+                    return Err(ToolError::new(ErrorCode::NotFound, "No design in docs/design.").with_remediation(
+                        "Save the design there as a .figcraft file (or a .fig FigCraft opens), one page per feature and one frame per screen.",
+                    ));
+                }
+                _ => return Err(ToolError::invalid("docs/design holds more than one design: say which with file.")),
+            }
+        }
+    };
+    if !file.is_file() {
+        return Err(ToolError::new(ErrorCode::NotFound, format!("{} isn't there.", file.display())));
+    }
+    let page = p.page.clone().unwrap_or_else(|| feature.title.clone());
+    let out = design.join(&feature.slug);
+    std::fs::create_dir_all(&out).map_err(|e| ToolError::io(out.display(), e))?;
+    // The folder is this export's: pictures of frames since renamed or removed go.
+    for old in std::fs::read_dir(&out).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "png")) {
+        std::fs::remove_file(&old).map_err(|e| ToolError::io(old.display(), e))?;
+    }
+    let cli = ctx
+        .session
+        .settings
+        .plugins
+        .mcp
+        .iter()
+        .find(|m| m.id == "figcraft" || m.command.to_lowercase().contains("figcraft"))
+        .map(|m| m.command.clone())
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "figcraft-cli".to_string());
+    let run = product_craft_platform::process::Process::new(&cli)
+        .arg("export")
+        .arg(&file)
+        .args(["--page", page.as_str(), "--no-system-fonts", "--out"])
+        .arg(&out)
+        .arg("--automation-read-root")
+        .arg(&app)
+        .arg("--automation-write-root")
+        .arg(&out)
+        .timeout(std::time::Duration::from_secs(300))
+        .label("FigCraft export")
+        .remediation("Add FigCraft as a plugin (plugins_add) or put figcraft-cli on the PATH.")
+        .run()?;
+    if !run.success {
+        return Err(ToolError::new(ErrorCode::ProgramFailed, format!("FigCraft couldn't export page {page:?}: {}", run.end_text()))
+            .with_remediation("Name the page after the feature, or pass page."));
+    }
+    let mut files: Vec<String> = std::fs::read_dir(&out)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.to_lowercase().ends_with(".png"))
+        .collect();
+    files.sort();
+    if files.is_empty() {
+        return Err(ToolError::invalid(format!("Page {page:?} has no frames to export.")).with_remediation("Draw each screen as a frame on it."));
+    }
+    let folder = format!("docs/design/{}/", feature.slug);
+    let kind = match p.art {
+        Some(true) => RefKind::Art,
+        Some(false) => RefKind::Layout,
+        None => feature.images.iter().find(|i| i.path == folder).map_or(RefKind::Layout, |i| i.kind),
+    };
+    let rel = file.strip_prefix(&app).map(|r| r.display().to_string().replace('\\', "/")).unwrap_or_default();
+    let feature = features::set_reference(&feature, &folder, kind, &format!("{} screens, from {rel} page {page:?}", feature.title))?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature, "folder": folder, "files": files, "kind": kind})))
 }
 
 fn project_assets_budget(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {

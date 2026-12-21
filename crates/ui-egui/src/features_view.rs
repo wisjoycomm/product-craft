@@ -73,12 +73,23 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
                 if let Some(choice) = picked {
                     app.assign_feature(ws.root.clone(), f.slug.clone(), choice);
                 }
-                let missing = f.images.iter().any(|i| !i.exists);
-                let pics = ui.label(RichText::new(features::pictures(f)).size(theme::SMALL).color(if missing { t.danger } else { t.text_dim }));
-                if !f.images.is_empty() {
-                    let list: Vec<String> = f.images.iter().map(|i| format!("{} ({:?}){}", i.path, i.kind, if i.exists { "" } else { " ✗" })).collect();
-                    pics.on_hover_text(list.join("\n"));
-                }
+                ui.horizontal(|ui| {
+                    let missing = f.images.iter().any(|i| !i.exists);
+                    let pics = ui.label(RichText::new(features::pictures(f)).size(theme::SMALL).color(if missing { t.danger } else { t.text_dim }));
+                    if !f.images.is_empty() {
+                        let list: Vec<String> = f.images.iter().map(|i| format!("{} ({:?}){}", i.path, i.kind, if i.exists { "" } else { " ✗" })).collect();
+                        pics.on_hover_text(list.join("\n"));
+                    }
+                    if app.facts.design
+                        && widgets::secondary(ui, Some("layers"), "Export design")
+                            .on_hover_text(tr(
+                                "Exports each screen of its page in the design, layout and assets together, as the pictures its build is compared with.",
+                            ))
+                            .clicked()
+                    {
+                        app.export_design(f.slug.clone());
+                    }
+                });
                 ui.label(RichText::new(f.last_build.as_deref().unwrap_or("-")).size(theme::SMALL).color(t.text_dim));
                 next_step(app, ui, &ws.root, f);
                 ui.end_row();

@@ -328,6 +328,44 @@ pub fn set_status(feature: &Feature, status: FeatureStatus, reviewed: bool) -> R
     read(&feature.path)
 }
 
+/// Make `path` one of a feature's reference images, of `kind`, for `screen`: its line under
+/// `## Reference images` is replaced when there, else added (with the heading when the spec has none).
+pub fn set_reference(feature: &Feature, path: &str, kind: RefKind, screen: &str) -> Result<Feature, ToolError> {
+    let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = parse(&text);
+    let word = match kind {
+        RefKind::Original => "original",
+        RefKind::Layout => "layout",
+        RefKind::Art => "art",
+    };
+    let line = format!("- {path} ({word}): {screen}");
+    let mut lines: Vec<String> = spec.body.lines().map(String::from).collect();
+    let heading =
+        lines.iter().position(|l| l.trim().trim_start_matches('#').trim().eq_ignore_ascii_case("reference images") && l.trim_start().starts_with('#'));
+    match heading {
+        Some(h) => {
+            let end = lines.iter().skip(h + 1).position(|l| l.trim_start().starts_with('#')).map_or(lines.len(), |i| h + 1 + i);
+            let same = (h + 1..end).find(|&i| lines[i].trim().strip_prefix("- ").is_some_and(|r| r.trim_start_matches('`').starts_with(path)));
+            match same {
+                Some(i) => lines[i] = line,
+                None => {
+                    let last = (h + 1..end).rev().find(|&i| !lines[i].trim().is_empty()).unwrap_or(h);
+                    lines.insert(last + 1, line);
+                }
+            }
+        }
+        None => {
+            lines.push(String::new());
+            lines.push("## Reference images".to_string());
+            lines.push(line);
+        }
+    }
+    spec.body = lines.join("\n") + "\n";
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
+    read(&feature.path)
+}
+
 /// Choose the AI that builds a feature (`None`: the one its area or the project gets), keeping its spec.
 pub fn set_builder(feature: &Feature, builder: Option<&str>) -> Result<Feature, ToolError> {
     let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
@@ -536,5 +574,12 @@ mod tests {
             ]
         );
         assert_eq!(pictures(&f), "3 (1 missing)", "a folder counts the pictures in it and under it");
+        let f = set_reference(&f, "docs/design/home.png", RefKind::Art, "home").unwrap();
+        let f = set_reference(&f, "docs/design/new/", RefKind::Layout, "new screens").unwrap();
+        let kinds: Vec<(&str, RefKind)> = f.images.iter().map(|i| (i.path.as_str(), i.kind)).collect();
+        assert_eq!(kinds[1], ("docs/design/home.png", RefKind::Art), "its line is replaced, not repeated");
+        assert_eq!((kinds.len(), kinds[3]), (4, ("docs/design/new/", RefKind::Layout)), "a new one goes at the end of the list");
+        let text = std::fs::read_to_string(&f.path).unwrap();
+        assert!(text.contains("## Acceptance cases\n- a (original): not a picture"), "the rest is kept: {text}");
     }
 }

@@ -98,6 +98,7 @@ const ACTIONS: &[Action] = &[
     a("open_doc",            "read one of a project's docs in a window",    Tool(&["project_features_list"])),
     a("approve_feature",     "approve a feature's spec",                     Tool(&["project_feature_approve"])),
     a("assign_feature",      "choose the AI that builds one feature",          Tool(&["project_feature_assign"])),
+    a("export_design",       "export a feature's screens as its pictures",     Tool(&["project_design_export"])),
     a("build_feature",       "build one approved feature by the AI that suits it", Tool(&["project_feature_build"])),
     a("add_feature",         "add a feature by its title, then study it",     Tool(&["project_feature_add", "project_study"])),
     a("study_project",       "write and review a project's own docs from its code", Tool(&["project_study"])),

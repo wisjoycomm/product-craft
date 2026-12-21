@@ -1169,6 +1169,8 @@ pub struct Facts {
     pub docs: Vec<crate::docs_view::DocRow>,
     /// Its features, from their specs.
     pub features: Vec<product_craft_engine::features::Feature>,
+    /// It has a design in docs/design that FigCraft opens.
+    pub design: bool,
 }
 
 impl Facts {
@@ -1192,6 +1194,9 @@ impl Facts {
                 crate::docs_view::rows(&dir)
             },
             features: product_craft_engine::features::list(&dir),
+            design: std::fs::read_dir(dir.join("docs").join("design")).into_iter().flatten().flatten().any(|e| {
+                e.path().extension().is_some_and(|x| ["figcraft", "fig", "penpot", "sketch", "xd"].contains(&x.to_string_lossy().to_lowercase().as_str()))
+            }),
             parts: if ws.manifest.target == TargetRef::None { product_craft_engine::outputs::runnable_parts(&dir) } else { Vec::new() },
             docs_pending: ws.manifest.target == TargetRef::None && ws.manifest.app_in_root && {
                 let specs = product_craft_engine::features::list(&dir);
