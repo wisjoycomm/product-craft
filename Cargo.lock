@@ -6665,7 +6665,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "craft-nightly",
  "eframe",
@@ -6682,7 +6682,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-ai"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
@@ -6709,7 +6709,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-analysis"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "product-craft-disasm",
  "product-craft-evidence",
@@ -6722,7 +6722,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-cli"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -6745,7 +6745,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-disasm"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "iced-x86",
  "product-craft-formats",
@@ -6760,7 +6760,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-engine"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "bitflags 2.13.2",
@@ -6793,7 +6793,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-engines"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -6818,7 +6818,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-evidence"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "hex",
  "serde",
@@ -6829,7 +6829,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-formats"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "bzip2-rs",
  "craft-android-res",
@@ -6873,7 +6873,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-js"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "hex",
  "oxc_allocator",
@@ -6894,7 +6894,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-mcp"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "craft-jsonrpc",
  "craft-mcp-server",
@@ -6909,7 +6909,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-platform"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -6933,7 +6933,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-setup"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "log",
  "product-craft-engine",
@@ -6952,7 +6952,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-testkit"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "p256 0.13.2",
@@ -6966,7 +6966,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-ui-egui"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "arboard",
  "craft-ui",
@@ -6993,7 +6993,7 @@ dependencies = [
 
 [[package]]
 name = "product-craft-web"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "eframe",
  "egui",
@@ -10496,7 +10496,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "proc-macro2",
  "product-craft-engine",
