@@ -7,6 +7,8 @@
 //! feature: Web chat
 //! status: approved          # draft · needs_approval · approved
 //! review_rounds: 2
+//! area: frontend            # what kind of work it is: who builds it (optional)
+//! builder: Codex            # the AI that builds it, chosen for this feature (optional)
 //! ---
 //! # Web chat
 //! …the spec…
@@ -61,6 +63,12 @@ pub struct Feature {
     pub title: String,
     pub status: FeatureStatus,
     pub review_rounds: u32,
+    /// What kind of work it is (`frontend`, `backend`…), as its study wrote: which worker builds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
+    /// The AI chosen to build this feature, over the one its area or the project would get.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub builder: Option<String>,
     pub path: PathBuf,
 }
 
@@ -69,12 +77,14 @@ struct Spec {
     title: Option<String>,
     status: FeatureStatus,
     review_rounds: u32,
+    area: Option<String>,
+    builder: Option<String>,
     body: String,
 }
 
 fn parse(text: &str) -> Spec {
     let text = text.replace("\r\n", "\n");
-    let mut spec = Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, body: text.clone() };
+    let mut spec = Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, area: None, builder: None, body: text.clone() };
     if let Some(rest) = text.strip_prefix("---\n")
         && let Some((head, body)) = rest.split_once("\n---\n")
     {
@@ -84,6 +94,8 @@ fn parse(text: &str) -> Spec {
                 "feature" if !value.is_empty() => spec.title = Some(value.to_string()),
                 "status" => spec.status = FeatureStatus::parse(value),
                 "review_rounds" => spec.review_rounds = value.parse().unwrap_or(0),
+                "area" if !value.is_empty() => spec.area = Some(value.to_lowercase()),
+                "builder" if !value.is_empty() => spec.builder = Some(value.to_string()),
                 _ => {}
             }
         }
@@ -92,8 +104,16 @@ fn parse(text: &str) -> Spec {
     spec
 }
 
-fn render(title: &str, status: FeatureStatus, review_rounds: u32, body: &str) -> String {
-    format!("---\nfeature: {title}\nstatus: {}\nreview_rounds: {review_rounds}\n---\n{body}", status.word())
+fn render(title: &str, spec: &Spec) -> String {
+    let optional = |key: &str, v: &Option<String>| v.as_ref().map(|v| format!("{key}: {v}\n")).unwrap_or_default();
+    format!(
+        "---\nfeature: {title}\nstatus: {}\nreview_rounds: {}\n{}{}---\n{}",
+        spec.status.word(),
+        spec.review_rounds,
+        optional("area", &spec.area),
+        optional("builder", &spec.builder),
+        spec.body
+    )
 }
 
 /// A file name for `title`: lower-case letters and digits (any script), `-` between words.
@@ -116,7 +136,7 @@ pub fn read(path: &Path) -> Result<Feature, ToolError> {
     let slug = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let heading = || spec.body.lines().find_map(|l| l.strip_prefix("# ")).map(|t| t.trim().to_string());
     let title = spec.title.clone().or_else(heading).unwrap_or_else(|| slug.clone());
-    Ok(Feature { slug, title, status: spec.status, review_rounds: spec.review_rounds, path: path.to_path_buf() })
+    Ok(Feature { slug, title, status: spec.status, review_rounds: spec.review_rounds, area: spec.area, builder: spec.builder, path: path.to_path_buf() })
 }
 
 /// `docs/specs` in `app`, with this system's separators.
@@ -156,16 +176,27 @@ pub fn add(app: &Path, title: &str, request: Option<&str>) -> Result<Feature, To
         );
     }
     let asked = request.map(str::trim).filter(|r| !r.is_empty()).map(|r| format!("\n> {r}\n")).unwrap_or_default();
-    write_atomic(&path, render(title, FeatureStatus::Draft, 0, &format!("# {title}\n{asked}")).as_bytes())?;
+    let spec = Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, area: None, builder: None, body: format!("# {title}\n{asked}") };
+    write_atomic(&path, render(title, &spec).as_bytes())?;
     read(&path)
 }
 
 /// Change a feature's status, keeping its spec. `reviewed` counts one more review round.
 pub fn set_status(feature: &Feature, status: FeatureStatus, reviewed: bool) -> Result<Feature, ToolError> {
     let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
-    let spec = parse(&text);
-    let rounds = spec.review_rounds + u32::from(reviewed);
-    write_atomic(&feature.path, render(&feature.title, status, rounds, &spec.body).as_bytes())?;
+    let mut spec = parse(&text);
+    spec.status = status;
+    spec.review_rounds += u32::from(reviewed);
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    read(&feature.path)
+}
+
+/// Choose the AI that builds a feature (`None`: the one its area or the project gets), keeping its spec.
+pub fn set_builder(feature: &Feature, builder: Option<&str>) -> Result<Feature, ToolError> {
+    let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = parse(&text);
+    spec.builder = builder.map(str::trim).filter(|b| !b.is_empty()).map(String::from);
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
     read(&feature.path)
 }
 
@@ -187,6 +218,11 @@ mod tests {
         assert_eq!((reviewed.review_rounds, approved.status, approved.review_rounds), (1, FeatureStatus::Approved, 1));
         let again = set_status(&approved, FeatureStatus::Draft, false).unwrap();
         assert_eq!(again.status, FeatureStatus::Draft);
+        let chosen = set_builder(&again, Some("Codex")).unwrap();
+        let kept_area = std::fs::read_to_string(&chosen.path).unwrap().replace("review_rounds: 1\n", "review_rounds: 1\narea: Frontend\n");
+        std::fs::write(&chosen.path, kept_area).unwrap();
+        let after = set_status(&read(&chosen.path).unwrap(), FeatureStatus::Draft, false).unwrap();
+        assert_eq!((after.builder.as_deref(), after.area.as_deref()), (Some("Codex"), Some("frontend")), "a status change keeps who builds it");
         let kept = std::fs::read_to_string(&again.path).unwrap();
         assert!(kept.contains("> Block subagent tools") && kept.ends_with(body), "{kept}");
     }

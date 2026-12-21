@@ -70,6 +70,28 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_study,
         },
         ToolSpec {
+            id: "project_feature_build",
+            title: "Build one feature",
+            summary: "Build one approved feature of a project, as its spec says: a follow-up run asked to change only what the feature needs and pass its acceptance cases. It's built by the feature's own builder (its spec's `builder`), else the worker for its `area` (`ai_workers_list`), else the project's builder. Refused for a spec that isn't approved.",
+            beginner: "Builds one feature from its approved spec.",
+            toolset: Toolset::Projects,
+            effects: Effects::LAUNCHES_PROCESS.union(Effects::ACCESSES_NETWORK).union(Effects::WRITES_FILESYSTEM).union(Effects::EXECUTES_FOREIGN_CODE),
+            requires: Requires::Nothing,
+            input_schema: schema_of::<FeatureBuildParams>,
+            run: project_feature_build,
+        },
+        ToolSpec {
+            id: "project_feature_assign",
+            title: "Choose who builds a feature",
+            summary: "Choose the AI (an enabled backend's name) that builds one feature, kept in its spec's front matter (`builder:`). With no builder, the worker for its area (or the project's builder) builds it again. Returns who builds it now.",
+            beginner: "Chooses which AI builds this feature.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<FeatureAssignParams>,
+            run: project_feature_assign,
+        },
+        ToolSpec {
             id: "rebuild_activity_show",
             title: "Show a build's activity",
             summary: "What a project's builds did, line by line, newest last: each stage, every command and file the builder touched and how it ended, what it said, and what programs printed outside the conversation. Secrets are hidden. Works while a build runs and after. `limit` lines (200 by default, at most 2000), `offset` lines back from the newest.",
@@ -470,11 +492,15 @@ fn project_study(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErr
             .with_remediation("Use project_study on a project of your own (one made with no target)."));
     }
     let cfg = crate::AiConfig::from_settings(&ctx.session.settings);
-    let writer = super::builder_backend(&cfg, super::project_builder(&cfg, &ws))?;
+    // The planner writes the docs when there is one; else the project's builder.
+    let writer = match super::workers::worker(&cfg, "planner") {
+        Some((b, _)) => b,
+        None => super::builder_backend(&cfg, super::project_builder(&cfg, &ws))?,
+    };
     let reviewer = match p.reviewer.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         Some(n) => super::builder_backend(&cfg, Some(n))?,
         // The reviewer role in Settings → AI, when it's set; else the writer reviews too.
-        None => cfg.backend_for(crate::Role::Reviewer).cloned().unwrap_or_else(|| writer.clone()),
+        None => super::workers::worker(&cfg, "reviewer").map_or_else(|| writer.clone(), |(b, _)| b),
     };
     let logs = Some(crate::failure_log::dir_in(&ctx.session.config_dir()));
     let cancel = ctx.cancel.clone();
@@ -482,6 +508,60 @@ fn project_study(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErr
     let plan = super::docs_study::StudyPlan { writer: &writer, reviewer: &reviewer, logs, rounds: p.rounds.unwrap_or(2), notes: p.notes, feature: p.feature };
     let out = super::docs_study::study(&hub, &plan, &mut ws, &cancel, &|s| ctx.report(None, s))?;
     Ok(ToolOutput::Value(json!({"project": ws.root, "study": out})))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FeatureBuildParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// The feature's slug or title.
+    pub feature: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FeatureAssignParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// The feature's slug or title.
+    pub feature: String,
+    /// An enabled AI backend's name; left out: its area's worker builds it.
+    #[serde(default)]
+    pub builder: Option<String>,
+}
+
+/// Build one approved feature, by the AI that suits it.
+fn project_feature_build(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: FeatureBuildParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let feature = product_craft_engine::features::find(&ws.app_dir(), &p.feature)?;
+    if feature.status != product_craft_engine::features::FeatureStatus::Approved {
+        return Err(ToolError::invalid(format!("{}'s spec isn't approved yet.", feature.title))
+            .with_remediation("Read it and approve it (project_feature_approve), or study it again."));
+    }
+    let cfg = crate::AiConfig::from_settings(&ctx.session.settings);
+    let backend = super::workers::feature_builder(&cfg, &feature);
+    let ToolOutput::Value(mut out) = rebuild_start(ctx, json!({"project": ws.root, "request": super::workers::build_request(&feature), "backend": backend}))?
+    else {
+        return Err(ToolError::internal("rebuild_start returned no value"));
+    };
+    out["feature"] = json!(feature.slug);
+    out["builder"] = json!(backend);
+    Ok(ToolOutput::Value(out))
+}
+
+fn project_feature_assign(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: FeatureAssignParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let cfg = crate::AiConfig::from_settings(&ctx.session.settings);
+    let name = p.builder.as_deref().map(str::trim).filter(|b| !b.is_empty());
+    if let Some(n) = name {
+        builder_backend(&cfg, Some(n))?;
+    }
+    let feature = product_craft_engine::features::set_builder(&product_craft_engine::features::find(&ws.app_dir(), &p.feature)?, name)?;
+    let builds = super::workers::feature_builder(&cfg, &feature);
+    Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature, "builds": builds})))
 }
 
 fn rebuild_questions_list(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {

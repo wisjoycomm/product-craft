@@ -639,6 +639,7 @@ pub fn tools() -> Vec<product_craft_engine::ToolSpec> {
     v.extend(key_tools::specs());
     v.extend(model_tools::specs());
     v.extend(model_options::specs());
+    v.extend(rebuild::workers::specs());
     v
 }
 

@@ -65,6 +65,7 @@ mod study;
 #[cfg(test)]
 mod tests;
 pub mod tools;
+pub mod workers;
 
 use brief::*;
 pub use kinds::{

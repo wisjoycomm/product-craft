@@ -1216,6 +1216,25 @@ impl CraftApp {
         self.act("project_study", serde_json::json!({"project": root, "notes": notes, "feature": feature}), title);
     }
 
+    /// Build one approved feature of the open project, by the AI that suits it (as
+    /// `project_feature_build` chooses): a follow-up asked to keep to its spec.
+    pub fn build_feature(&mut self, slug: String) {
+        let Some(ws) = self.workspace.clone() else { return };
+        let feature = match product_craft_engine::features::find(&ws.app_dir(), &slug) {
+            Ok(f) if f.status == product_craft_engine::features::FeatureStatus::Approved => f,
+            Ok(f) => return self.toast(trf("{feature}'s spec isn't approved yet.", &[("feature", &f.title)]), true),
+            Err(e) => return self.toast(e.for_people(), true),
+        };
+        let wanted = product_craft_ai::rebuild::workers::feature_builder(&self.hub.config(), &feature).or_else(|| ws.manifest.builder.clone());
+        let Some(backend) = self.builder_backend(wanted.as_deref()) else { return self.need_builder(false) };
+        let message = product_craft_ai::rebuild::workers::build_request(&feature);
+        self.docs_tab = false;
+        self.state.feed.push(FeedItem::User(UserItem::new(message.clone(), Vec::new())));
+        let ws = Workspace::open(&ws.root).unwrap_or(ws);
+        let opts = self.run_options(Some(backend), Some(message.clone()), Some(message), Vec::new());
+        self.start_run_with(ws, opts);
+    }
+
     /// Start one part of the open project (`project_play` with `part`).
     pub fn run_part(&mut self, root: &Path, part: &str) {
         self.act("project_play", serde_json::json!({"project": root, "part": part}), trf("Run {part}", &[("part", part)]));

@@ -75,6 +75,7 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
             app.add_feature(app.state.new_feature.clone());
         }
     });
+    workers(app, ui);
     ui.add_space(theme::space::SM);
     if rows.is_empty() {
         ui.add_space(theme::space::LG);
@@ -151,6 +152,9 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
                     app.open_doc_outside(&ws.root, &view.row.path);
                 }
             });
+            if let Some((slug, status)) = &view.row.feature {
+                builder_line(app, ui, &ws.root, slug, *status);
+            }
             ui.label(RichText::new(view.row.path.display().to_string()).color(t.text_faint).size(theme::CAPTION));
             ui.separator();
             egui::ScrollArea::vertical().id_salt("docs-reader").auto_shrink([false, false]).show(ui, |ui| chat::rich_text(ui, &view.text, false));
@@ -158,7 +162,87 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     });
 }
 
+/// Who builds the open feature, a choice of another AI, and its Build button once it's approved.
+fn builder_line(app: &mut CraftApp, ui: &mut Ui, root: &Path, slug: &str, status: FeatureStatus) {
+    let t = Tokens::get(ui.ctx());
+    let cfg = app.hub.config();
+    let Ok(feature) = features::find(&app.workspace.as_ref().map(|w| w.app_dir()).unwrap_or_default(), slug) else { return };
+    let builds = product_craft_ai::rebuild::workers::feature_builder(&cfg, &feature);
+    let agents: Vec<String> =
+        cfg.backends.iter().filter(|b| b.config.enabled && b.config.kind == product_craft_ai::BackendKind::AgentCli).map(|b| b.config.name.clone()).collect();
+    ui.horizontal_wrapped(|ui| {
+        let area = feature.area.as_deref().map(|a| format!(" · {a}")).unwrap_or_default();
+        ui.label(RichText::new(format!("{}{area}", tr("Built by"))).color(t.text_dim).size(theme::SMALL));
+        let shown = builds.clone().unwrap_or_else(|| tr("the project's builder"));
+        let mut picked: Option<Option<String>> = None;
+        widgets::combo(ui, widgets::dropdown(("feature-builder", slug)), 220.0, shown, |ui| {
+            if widgets::menu_item(ui, feature.builder.is_none(), tr("Who suits its area")).clicked() {
+                picked = Some(None);
+            }
+            for a in &agents {
+                if widgets::menu_item(ui, feature.builder.as_deref() == Some(a), a).clicked() {
+                    picked = Some(Some(a.clone()));
+                }
+            }
+        });
+        if let Some(choice) = picked {
+            app.assign_feature(root.to_path_buf(), slug.to_string(), choice);
+        }
+        if status == FeatureStatus::Approved
+            && !app.studying_open()
+            && widgets::primary(ui, "Build this feature").on_hover_text(tr("Builds only what this spec says, by the AI shown here.")).clicked()
+        {
+            app.build_feature(slug.to_string());
+        }
+    });
+}
+
+/// Which AI does which kind of work: the person's choice, or the one its strengths suggest.
+fn workers(app: &mut CraftApp, ui: &mut Ui) {
+    let cfg = app.hub.config();
+    let agents: Vec<String> =
+        cfg.backends.iter().filter(|b| b.config.enabled && b.config.kind == product_craft_ai::BackendKind::AgentCli).map(|b| b.config.name.clone()).collect();
+    egui::CollapsingHeader::new(RichText::new(tr("Who does what")).font(theme::semibold(theme::SMALL)))
+        .id_salt("docs-workers")
+        .icon(widgets::disclosure_icon)
+        .show(ui, |ui| {
+            for w in product_craft_ai::rebuild::workers::workers(&cfg) {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr(&w.covers)).size(theme::SMALL)).on_hover_text(&w.work);
+                    let shown = match (&w.backend, w.chosen) {
+                        (Some(b), true) => b.clone(),
+                        (Some(b), false) => format!("{b} ({})", tr("suggested")),
+                        (None, _) => tr("the project's builder"),
+                    };
+                    let mut picked: Option<Option<String>> = None;
+                    widgets::combo(ui, widgets::dropdown(("worker", &w.work)), 220.0, shown, |ui| {
+                        if widgets::menu_item(ui, !w.chosen, tr("Suggested by its strengths")).clicked() {
+                            picked = Some(None);
+                        }
+                        for a in &agents {
+                            if widgets::menu_item(ui, w.chosen && w.backend.as_deref() == Some(a), a).clicked() {
+                                picked = Some(Some(a.clone()));
+                            }
+                        }
+                    });
+                    if let Some(choice) = picked {
+                        app.act("ai_worker_set", serde_json::json!({"work": w.work, "backend": choice}), tr("Choose who does a kind of work"));
+                    }
+                });
+            }
+        });
+}
+
 impl CraftApp {
+    /// Choose the AI that builds one feature (`project_feature_assign`).
+    pub fn assign_feature(&mut self, project: PathBuf, feature: String, builder: Option<String>) {
+        self.act(
+            "project_feature_assign",
+            serde_json::json!({"project": project, "feature": feature, "builder": builder}),
+            tr("Choose who builds the feature"),
+        );
+    }
+
     /// Open a doc in the app the computer uses for Markdown (`project_open_folder` with `doc`).
     pub fn open_doc_outside(&mut self, root: &Path, path: &Path) {
         let Some(rel) = self.workspace.as_ref().and_then(|w| path.strip_prefix(w.app_dir()).ok()) else { return };
