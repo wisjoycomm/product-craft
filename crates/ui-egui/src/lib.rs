@@ -55,6 +55,9 @@ use product_craft_ai::{AgentEvent, AiHub, BackendConfig, BackendEntry, BackendOp
 use product_craft_engine::evidence::{ErrorCode, Evidence, ToolError, Unknown};
 use product_craft_engine::tools::site_sign_in::{self, SIGN_IN_TOOL, SIGN_OUT_TOOL};
 use product_craft_engine::{CallOptions, Caller, Consent, Effects, Engine, Mode, Settings, TargetKind, ToolOutput, clean_room};
+
+/// Tools that run in an engine of their own (see [`CraftApp::act_with`]).
+const ON_THEIR_OWN: &[&str] = &["project_study", "project_feature_test", "project_design_export"];
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use state::{CenterTab, ChatItem, ConsentAnswer, Fill, GameJob, RailKind, Screen, UiState};
@@ -1345,7 +1348,16 @@ impl CraftApp {
     /// workspace's `investigation.cany` before the tool runs. A tool that writes the open project
     /// is tracked until it finishes, so project reads don't race it.
     pub(crate) fn act_with(&mut self, tool: &'static str, params: Value, title: String, detach_workspace: bool) -> u64 {
-        let engine = self.engine.clone();
+        // A tool that works on a project's own files for many minutes (an AI study, a test) runs in
+        // an engine of its own: in the app's it would hold the session, and every other button
+        // would wait for it.
+        let engine = if ON_THEIR_OWN.contains(&tool) {
+            let settings = self.settings.clone();
+            self.engine
+                .for_a_run(move || product_craft_engine::Session::for_a_run_from(settings, Settings::path().parent().map(std::path::Path::to_path_buf), None))
+        } else {
+            self.engine.clone()
+        };
         let scope = params.clone();
         let writes = self.changes_project_list(tool, &params);
         let job = self.jobs.spawn(title, false, move |j| {
