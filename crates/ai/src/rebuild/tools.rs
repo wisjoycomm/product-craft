@@ -61,7 +61,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_study",
             title: "Study your own project",
-            summary: "Study a person's own project (one with no original to recreate): map its parts and docs, have its builder write the docs (overview, architecture, one spec per feature) from the code, and a reviewer check them against the code, up to `rounds` rounds (default 2) or until no blocking point is left. The person's `notes` (and notes typed while it works) go to the writer first. Both AIs read the code and may research the web (never in Clean room); they change nothing: the docs are written under `docs/` and each review under `docs/reviews/`. Approved specs are left as they are; the others then wait for the person's approval (`project_feature_approve`). Needs a coding agent that can be held to reading, such as Claude Code.",
+            summary: "Study a person's own project (one with no original to recreate): map its parts and docs, have its builder write the docs (overview, architecture, one spec per feature) from the code, and a reviewer check them against the code, up to `rounds` rounds (default 2) or until no blocking point is left. The person's `notes` (and notes typed while it works) go to the writer first. Both AIs read the code and may research the web (never in Clean room); they change nothing: the docs are written under `docs/` and each review under `docs/reviews/`. Approved specs are left as they are; the others then wait for the person's approval (`project_feature_approve`). With `feature`, studies only that feature's spec (its reviews are `docs/reviews/<slug>-round-N.md`). Needs a coding agent that can be held to reading, such as Claude Code.",
             beginner: "Writes your project's docs from its code, with a second AI checking them.",
             toolset: Toolset::Projects,
             effects: Effects::LAUNCHES_PROCESS.union(Effects::ACCESSES_NETWORK).union(Effects::WRITES_FILESYSTEM),
@@ -446,12 +446,16 @@ pub struct StudyParams {
     /// Most write-and-review rounds, 1 to 5 (default 2).
     #[serde(default)]
     pub rounds: Option<u32>,
-    /// The AI backend that reviews, by name; the project's builder when left out.
+    /// The AI backend that reviews, by name; the reviewer role when left out, else the project's builder.
     #[serde(default)]
     pub reviewer: Option<String>,
     /// The person's notes on the docs (what to add, fix or research), ahead of the reviewer's.
     #[serde(default)]
     pub notes: Option<String>,
+    /// Study only this feature's spec (its slug or title) instead of the whole project. An
+    /// approved spec studied again waits for the person's approval again.
+    #[serde(default)]
+    pub feature: Option<String>,
 }
 
 /// Study a person's own project: its docs written and reviewed, waiting for the person.
@@ -469,12 +473,13 @@ fn project_study(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErr
     let writer = super::builder_backend(&cfg, super::project_builder(&cfg, &ws))?;
     let reviewer = match p.reviewer.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         Some(n) => super::builder_backend(&cfg, Some(n))?,
-        None => writer.clone(),
+        // The reviewer role in Settings → AI, when it's set; else the writer reviews too.
+        None => cfg.backend_for(crate::Role::Reviewer).cloned().unwrap_or_else(|| writer.clone()),
     };
     let logs = Some(crate::failure_log::dir_in(&ctx.session.config_dir()));
     let cancel = ctx.cancel.clone();
     let hub = AiHub::new(engine);
-    let plan = super::docs_study::StudyPlan { writer: &writer, reviewer: &reviewer, logs, rounds: p.rounds.unwrap_or(2), notes: p.notes };
+    let plan = super::docs_study::StudyPlan { writer: &writer, reviewer: &reviewer, logs, rounds: p.rounds.unwrap_or(2), notes: p.notes, feature: p.feature };
     let out = super::docs_study::study(&hub, &plan, &mut ws, &cancel, &|s| ctx.report(None, s))?;
     Ok(ToolOutput::Value(json!({"project": ws.root, "study": out})))
 }

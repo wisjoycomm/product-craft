@@ -6345,3 +6345,19 @@ fn a_cancelled_notes_step_is_logged_apart_from_a_failed_status_save() {
         assert!(!logged.contains(private), "the log repeats {private}: {logged}");
     }
 }
+
+/// The builder is told which specs are agreed and which aren't, so it builds the approved ones.
+#[test]
+fn the_brief_names_the_approved_specs_apart_from_the_waiting_ones() {
+    use product_craft_engine::features::{self, FeatureStatus};
+    let d = tempfile::tempdir().unwrap();
+    let ws = Workspace::create(d.path(), "Shop", "Keep building", TargetRef::None).unwrap();
+    assert!(super::brief::specs_note(&ws).is_none(), "no specs, no note");
+    let chat = features::add(&ws.app_dir(), "Web chat", None).unwrap();
+    features::add(&ws.app_dir(), "Deploy", None).unwrap();
+    features::set_status(&chat, FeatureStatus::Approved, false).unwrap();
+    let note = super::brief::specs_note(&ws).unwrap();
+    let (approved, waiting) = note.split_once("Not agreed yet").unwrap();
+    assert!(approved.contains("docs/specs/web-chat.md") && !approved.contains("deploy.md"), "{note}");
+    assert!(waiting.contains("docs/specs/deploy.md"), "{note}");
+}

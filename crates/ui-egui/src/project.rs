@@ -1203,16 +1203,17 @@ pub struct FactsReader {
 impl CraftApp {
     /// Study the open project: its docs written from its code and reviewed (`project_study`).
     pub fn study_project(&mut self) {
-        self.study_with(None);
+        self.study_with(None, None);
     }
 
     /// Study the open project with the person's `notes` for the writer. Once at a time per project.
-    fn study_with(&mut self, notes: Option<String>) {
+    pub(crate) fn study_with(&mut self, notes: Option<String>, feature: Option<String>) {
         let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
         if !self.studying.insert(root.clone()) {
             return;
         }
-        self.act("project_study", serde_json::json!({"project": root, "notes": notes}), tr("Study the project"));
+        let title = if feature.is_some() { tr("Study the feature") } else { tr("Study the project") };
+        self.act("project_study", serde_json::json!({"project": root, "notes": notes, "feature": feature}), title);
     }
 
     /// Start one part of the open project (`project_play` with `part`).
@@ -3150,7 +3151,7 @@ impl CraftApp {
                     Err(e) => self.toast(format!("{} {}", tr("Couldn't keep your note:"), e.for_people()), true),
                 };
             }
-            return self.study_with(Some(message));
+            return self.study_with(Some(message), None);
         }
         let shown = [text.clone(), prompt_box::attached_line(&files)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
         match self.open_run() {

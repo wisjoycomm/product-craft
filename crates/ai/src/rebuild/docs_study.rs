@@ -36,6 +36,9 @@ pub struct StudyPlan<'a> {
     pub rounds: u32,
     /// The person's notes on the docs, ahead of the reviewer's.
     pub notes: Option<String>,
+    /// Study only this feature's spec (its slug or title); the other docs are context. An
+    /// approved spec studied again waits for approval again.
+    pub feature: Option<String>,
 }
 
 /// What a study did.
@@ -193,8 +196,30 @@ pub fn study(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Can
 /// Study `ws`: map it, write and review its docs for up to `rounds` rounds, and leave its specs
 /// waiting for the person. `writer` and `reviewer` are the AIs that write and review.
 fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &CancelToken, report: &dyn Fn(&str)) -> Result<StudyOutcome, ToolError> {
-    let StudyPlan { writer, reviewer, logs, rounds, notes } = plan;
+    let StudyPlan { writer, reviewer, logs, rounds, notes, feature } = plan;
     let app = ws.app_dir();
+    let only = match feature.as_deref() {
+        Some(name) => {
+            let f = features::find(&app, name)?;
+            Some(if f.status == FeatureStatus::Approved { features::set_status(&f, FeatureStatus::Draft, false)? } else { f })
+        }
+        None => None,
+    };
+    let only_path = only.as_ref().map(|f| format!("docs/specs/{}.md", f.slug));
+    let scope = match &only {
+        Some(f) => format!(
+            "\n\nStudy only the feature \"{}\": return {} alone; the other docs are context, leave them.",
+            f.title,
+            only_path.as_deref().unwrap_or_default()
+        ),
+        None => String::new(),
+    };
+    let review_scope = match &only_path {
+        Some(p) => format!("\n\nReview only {p}; read the other docs only for context."),
+        None => String::new(),
+    };
+    // A feature's reviews are kept apart from the whole project's.
+    let prefix = only.as_ref().map_or_else(|| "round-".to_string(), |f| format!("{}-round-", f.slug));
     note(ws, Status::Inspecting, "Mapping the project…")?;
     let map = project_map(&app);
     let capture = ws.capture_dir();
@@ -209,7 +234,9 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
     let mut review = String::new();
     let rounds = (*rounds).clamp(1, 5);
     // Reviews are numbered on from an earlier study's, so none is written over.
-    let first = std::fs::read_dir(rel_path(&app, REVIEWS_DIR)).map(|d| d.flatten().count() as u32).unwrap_or(0);
+    let first = std::fs::read_dir(rel_path(&app, REVIEWS_DIR))
+        .map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).count() as u32)
+        .unwrap_or(0);
     let inbox_notes = super::notes::notes_dir(&ws.inbox_dir());
     let mut asked: Vec<String> = notes.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(String::from).into_iter().collect();
     let mut done = 0;
@@ -218,7 +245,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
         report(&format!("Writing the docs, round {round}"));
         let approved: Vec<String> =
             features::list(&app).into_iter().filter(|f| f.status == FeatureStatus::Approved).map(|f| format!("docs/specs/{}.md", f.slug)).collect();
-        let mut prompt = format!("{WRITER}\n\n{map}");
+        let mut prompt = format!("{WRITER}{scope}\n\n{map}");
         if !approved.is_empty() {
             let _ = write!(prompt, "\n\nApproved specs, leave them as they are: {}.", approved.join(", "));
         }
@@ -228,17 +255,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
         // What the person wrote, in the call or in the box while it worked: read at this step.
         asked.extend(super::notes::claim(&inbox_notes));
         if !asked.is_empty() {
-            let _ = write!(
-                prompt,
-                "
-
-The person's notes on the docs. Follow them; they come before the reviewer's:
-- {}",
-                asked.join(
-                    "
-- "
-                )
-            );
+            let _ = write!(prompt, "\n\nThe person's notes on the docs. Follow them; they come before the reviewer's:\n- {}", asked.join("\n- "));
         }
         if !review.is_empty() {
             let _ = write!(
@@ -249,7 +266,7 @@ The person's notes on the docs. Follow them; they come before the reviewer's:
         let (answer, cost) = turn(hub, writer, logs.clone(), ws, &prompt, cancel)?;
         add_cost(cost);
         for (rel, text) in returned_files(&answer) {
-            if approved.contains(&rel) {
+            if approved.contains(&rel) || only_path.as_ref().is_some_and(|p| *p != rel) {
                 continue;
             }
             product_craft_platform::write_atomic(&rel_path(&app, &rel), text.as_bytes())?;
@@ -259,9 +276,9 @@ The person's notes on the docs. Follow them; they come before the reviewer's:
         }
         note(ws, Status::Inspecting, &format!("Reviewing the docs against the code (round {round})…"))?;
         report(&format!("Reviewing, round {round}"));
-        let (text, cost) = turn(hub, reviewer, logs.clone(), ws, &format!("{REVIEWER}\n\n{}", project_map(&app)), cancel)?;
+        let (text, cost) = turn(hub, reviewer, logs.clone(), ws, &format!("{REVIEWER}{review_scope}\n\n{}", project_map(&app)), cancel)?;
         add_cost(cost);
-        let rel = format!("{REVIEWS_DIR}/round-{}.md", first + round);
+        let rel = format!("{REVIEWS_DIR}/{prefix}{}.md", first + round);
         product_craft_platform::write_atomic(&rel_path(&app, &rel), format!("{}\n", text.trim_end()).as_bytes())?;
         out.reviews.push(PathBuf::from(rel));
         out.blocking_left = blocking(&text);
@@ -273,15 +290,16 @@ The person's notes on the docs. Follow them; they come before the reviewer's:
     }
     // ponytail: counts one review per study, however many rounds ran; count each round when the
     // feature page shows them.
-    for f in features::list(&app).iter().filter(|f| f.status != FeatureStatus::Approved) {
+    let studied = |f: &&features::Feature| only.as_ref().is_none_or(|o| o.slug == f.slug);
+    for f in features::list(&app).iter().filter(|f| f.status != FeatureStatus::Approved).filter(studied) {
         features::set_status(f, FeatureStatus::NeedsApproval, done > 0)?;
     }
     out.features = features::list(&app);
     let waiting = out.features.iter().filter(|f| f.status == FeatureStatus::NeedsApproval).count();
     let left = match out.blocking_left {
         Some(0) => "no blocking points left".to_string(),
-        Some(n) => format!("{n} blocking point(s) left, see {REVIEWS_DIR}/round-{done}.md"),
-        None => format!("the last review didn't count its blocking points, see {REVIEWS_DIR}/round-{done}.md"),
+        Some(n) => format!("{n} blocking point(s) left, see {REVIEWS_DIR}/{prefix}{done}.md"),
+        None => format!("the last review didn't count its blocking points, see {REVIEWS_DIR}/{prefix}{done}.md"),
     };
     note(ws, Status::NeedsYou, &format!("The docs are ready for you: {waiting} feature spec(s) wait for your approval; {left}."))?;
     Ok(out)

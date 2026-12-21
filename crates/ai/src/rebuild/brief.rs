@@ -255,6 +255,9 @@ fn assemble(kind: &dyn TargetKind, cx: &BriefCx, stage: Option<BuildStage>, extr
     if let Some(note) = start_files_note(m) {
         s.push_str(&format!("\n\n{note}"));
     }
+    if let Some(note) = specs_note(ws) {
+        s.push_str(&format!("\n\n{note}"));
+    }
     if cx.sandboxed {
         s.push_str(&format!("\n\n{FLATPAK_NOTE}"));
     }
@@ -262,6 +265,33 @@ fn assemble(kind: &dyn TargetKind, cx: &BriefCx, stage: Option<BuildStage>, extr
         s.push_str(&format!("\n\nThe person also said: \"{e}\""));
     }
     s
+}
+
+/// The project's feature specs (`docs/specs`): the approved ones are what to build, each checked by
+/// its acceptance cases; the others aren't agreed yet. Nothing when it has none.
+pub(super) fn specs_note(ws: &Workspace) -> Option<String> {
+    use product_craft_engine::features::{self, FeatureStatus};
+    let all = features::list(&ws.app_dir());
+    if all.is_empty() {
+        return None;
+    }
+    let name = |f: &features::Feature| format!("{} (docs/specs/{}.md)", f.title, f.slug);
+    let (approved, waiting): (Vec<_>, Vec<_>) = all.iter().partition(|f| f.status == FeatureStatus::Approved);
+    let mut s = String::from(
+        "The person approved these feature specs: build what they say, keep to them, and make each acceptance case pass. Read a spec before you change its feature. ",
+    );
+    s.push_str(&if approved.is_empty() {
+        "None is approved yet.".to_string()
+    } else {
+        format!("Approved: {}.", approved.iter().map(|f| name(f)).collect::<Vec<_>>().join("; "))
+    });
+    if !waiting.is_empty() {
+        s.push_str(&format!(
+            " Not agreed yet, so don't build what only these describe unless the request asks for it: {}. When the code and an approved spec disagree, say so in your reply instead of guessing.",
+            waiting.iter().map(|f| name(f)).collect::<Vec<_>>().join("; ")
+        ));
+    }
+    Some(s)
 }
 
 /// The person's own files, when the project started in a folder that had them: the app to edit
