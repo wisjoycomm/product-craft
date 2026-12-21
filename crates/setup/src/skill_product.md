@@ -66,8 +66,12 @@ the chat.
 
 ## Testing: report and evidence
 
-Every test run writes `docs/tests/runs/<date-time>/`, which holds `report.md`, `evidence/` (the
-`core_evidence_export` bundle), `shots/` and `logs/`.
+`project_feature_test` tests one feature and writes `docs/tests/runs/<date-time>-<feature>/` with
+`report.md`, `shots/` and `logs/`; a build that ends ready runs it by itself. It checks the project's
+own tests, and each reference picture against ours of the same screen, which the build saves to
+`docs/tests/shots/<feature>/<the picture's name>`. Acceptance cases are listed as not checked until
+a tester that runs them exists. A build that ends ready makes a feature `built`; only a test that
+checked and passed every case makes it `done`, a failed case makes it `failing`.
 
 - For each case, record the spec and case, the steps, the expected and actual result, the status
   (`pass`, `fail` or `unmeasured`), and the evidence: `ev_…` ids plus picture and log paths.

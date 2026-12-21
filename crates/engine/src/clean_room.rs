@@ -74,6 +74,7 @@ pub const TOOLS: &[&str] = &[
     "project_stack_set",
     "project_study",
     "project_feature_build",
+    "project_feature_test",
     "project_feature_assign",
     "project_build_finish",
     "project_pin_create",
@@ -211,6 +212,7 @@ mod tests {
             "project_stack_",
             "project_study",
             "project_feature_build",
+            "project_feature_test",
             "project_feature_assign",
         ];
         for id in TOOLS {

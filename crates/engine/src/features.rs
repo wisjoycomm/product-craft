@@ -5,11 +5,12 @@
 //! ```text
 //! ---
 //! feature: Web chat
-//! status: approved          # draft · needs_approval · approved · building · failing · done
+//! status: approved          # draft · needs_approval · approved · building · built · failing · done
 //! review_rounds: 2
 //! area: frontend            # what kind of work it is: who builds it (optional)
 //! builder: Codex            # the AI that builds it, chosen for this feature (optional)
 //! last_build: 2026-12-21 · a1b2c3d · ready: 5 of 5 checks passed   # written by its builds
+//! last_test: 2026-12-21 · a1b2c3d · passed 7 of 7 · docs/tests/runs/…   # written by its tests
 //! ---
 //! # Web chat
 //! …the spec…
@@ -59,9 +60,11 @@ pub enum FeatureStatus {
     Approved,
     /// Its build started and hasn't ended yet.
     Building,
-    /// Its last build ended without being ready: `last_build` says why. Build it again to retry.
+    /// Its build ended ready; its test hasn't passed it yet (or couldn't check everything).
+    Built,
+    /// Its last build or test failed: `last_build` or `last_test` says why. Build it again to retry.
     Failing,
-    /// Its build ended ready: every check passed.
+    /// Its test passed: every acceptance case and picture checked.
     Done,
 }
 
@@ -72,6 +75,7 @@ impl FeatureStatus {
             Self::NeedsApproval => "needs_approval",
             Self::Approved => "approved",
             Self::Building => "building",
+            Self::Built => "built",
             Self::Failing => "failing",
             Self::Done => "done",
         }
@@ -79,13 +83,14 @@ impl FeatureStatus {
 
     /// The person agreed to the spec: approved, being built or built.
     pub fn agreed(self) -> bool {
-        matches!(self, Self::Approved | Self::Building | Self::Failing | Self::Done)
+        matches!(self, Self::Approved | Self::Building | Self::Built | Self::Failing | Self::Done)
     }
 
     fn parse(s: &str) -> Self {
         match s.trim() {
             "approved" => Self::Approved,
             "building" => Self::Building,
+            "built" => Self::Built,
             "failing" => Self::Failing,
             "done" => Self::Done,
             "needs_approval" => Self::NeedsApproval,
@@ -136,6 +141,9 @@ pub struct Feature {
     /// When its last build ended, at which commit, and how: written by its builds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_build: Option<String>,
+    /// When its last test ran, at which commit, its result and its report: written by its tests.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_test: Option<String>,
     /// The pictures its screens are compared with (`Reference images`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<RefImage>,
@@ -150,12 +158,14 @@ struct Spec {
     area: Option<String>,
     builder: Option<String>,
     last_build: Option<String>,
+    last_test: Option<String>,
     body: String,
 }
 
 fn parse(text: &str) -> Spec {
     let text = text.replace("\r\n", "\n");
-    let mut spec = Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, area: None, builder: None, last_build: None, body: text.clone() };
+    let mut spec =
+        Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, area: None, builder: None, last_build: None, last_test: None, body: text.clone() };
     if let Some(rest) = text.strip_prefix("---\n")
         && let Some((head, body)) = rest.split_once("\n---\n")
     {
@@ -168,6 +178,7 @@ fn parse(text: &str) -> Spec {
                 "area" if !value.is_empty() => spec.area = Some(value.to_lowercase()),
                 "builder" if !value.is_empty() => spec.builder = Some(value.to_string()),
                 "last_build" if !value.is_empty() => spec.last_build = Some(value.to_string()),
+                "last_test" if !value.is_empty() => spec.last_test = Some(value.to_string()),
                 _ => {}
             }
         }
@@ -179,12 +190,13 @@ fn parse(text: &str) -> Spec {
 fn render(title: &str, spec: &Spec) -> String {
     let optional = |key: &str, v: &Option<String>| v.as_ref().map(|v| format!("{key}: {v}\n")).unwrap_or_default();
     format!(
-        "---\nfeature: {title}\nstatus: {}\nreview_rounds: {}\n{}{}{}---\n{}",
+        "---\nfeature: {title}\nstatus: {}\nreview_rounds: {}\n{}{}{}{}---\n{}",
         spec.status.word(),
         spec.review_rounds,
         optional("area", &spec.area),
         optional("builder", &spec.builder),
         optional("last_build", &spec.last_build),
+        optional("last_test", &spec.last_test),
         spec.body
     )
 }
@@ -218,6 +230,7 @@ pub fn read(path: &Path) -> Result<Feature, ToolError> {
         builder: spec.builder,
         images: ref_images(&spec.body, path),
         last_build: spec.last_build,
+        last_test: spec.last_test,
         path: path.to_path_buf(),
     })
 }
@@ -310,8 +323,16 @@ pub fn add(app: &Path, title: &str, request: Option<&str>) -> Result<Feature, To
         );
     }
     let asked = request.map(str::trim).filter(|r| !r.is_empty()).map(|r| format!("\n> {r}\n")).unwrap_or_default();
-    let spec =
-        Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, area: None, builder: None, last_build: None, body: format!("# {title}\n{asked}") };
+    let spec = Spec {
+        title: None,
+        status: FeatureStatus::Draft,
+        review_rounds: 0,
+        area: None,
+        builder: None,
+        last_build: None,
+        last_test: None,
+        body: format!("# {title}\n{asked}"),
+    };
     write_atomic(&path, render(title, &spec).as_bytes())?;
     write_plan(app);
     read(&path)
@@ -387,7 +408,8 @@ fn plan_beside(spec: &Path) {
 }
 
 /// The features that were building: their build ended, `ready` or not, with `note` saying how.
-/// Each keeps when, at which commit and how in `last_build`; a ready one is done, the others failing.
+/// Each keeps when, at which commit and how in `last_build`; a ready one is built (its test makes it
+/// done), the others failing.
 pub fn record_build(app: &Path, ready: bool, note: &str) -> Result<Vec<Feature>, ToolError> {
     let building: Vec<Feature> = list(app).into_iter().filter(|f| f.status == FeatureStatus::Building).collect();
     if building.is_empty() {
@@ -397,7 +419,7 @@ pub fn record_build(app: &Path, ready: bool, note: &str) -> Result<Vec<Feature>,
     let commit = head_commit(app).map(|c| format!(" · {c}")).unwrap_or_default();
     let note: String = note.lines().next().unwrap_or_default().trim().chars().take(160).collect();
     let line = format!("{date}{commit} · {}: {note}", if ready { "ready" } else { "failed" });
-    let status = if ready { FeatureStatus::Done } else { FeatureStatus::Failing };
+    let status = if ready { FeatureStatus::Built } else { FeatureStatus::Failing };
     building
         .iter()
         .map(|f| {
@@ -410,6 +432,60 @@ pub fn record_build(app: &Path, ready: bool, note: &str) -> Result<Vec<Feature>,
         })
         .collect::<Result<Vec<_>, _>>()
         .inspect(|_| write_plan(app))
+}
+
+/// How a feature's test ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TestVerdict {
+    /// Every case was checked and passed: the feature is done.
+    Passed,
+    /// A case failed: the feature is failing, to build again.
+    Failed,
+    /// Nothing failed, but not everything could be checked: the feature stays as it was.
+    Unmeasured,
+}
+
+/// Keep a test's result (`line`: its counts and report) in the spec: passed is done, failed is failing.
+pub fn record_test(feature: &Feature, verdict: TestVerdict, line: &str) -> Result<Feature, ToolError> {
+    let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = parse(&text);
+    let app = feature.path.parent().and_then(Path::parent).and_then(Path::parent).unwrap_or(Path::new("."));
+    let (_, date, _) = crate::journal::now_utc();
+    let commit = head_commit(app).map(|c| format!(" · {c}")).unwrap_or_default();
+    spec.last_test = Some(format!("{date}{commit} · {line}"));
+    match verdict {
+        TestVerdict::Passed => spec.status = FeatureStatus::Done,
+        TestVerdict::Failed => spec.status = FeatureStatus::Failing,
+        TestVerdict::Unmeasured => {}
+    }
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
+    read(&feature.path)
+}
+
+/// The items under a spec's `Acceptance cases` heading: its bullets and numbered lines.
+pub fn acceptance_cases(feature: &Feature) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(&feature.path) else { return Vec::new() };
+    let mut inside = false;
+    let mut out = Vec::new();
+    for line in parse(&text).body.lines() {
+        let t = line.trim();
+        if t.starts_with('#') {
+            inside = t.trim_start_matches('#').trim().to_lowercase().starts_with("acceptance");
+            continue;
+        }
+        if !inside || line.starts_with("  ") || line.starts_with('\t') {
+            continue;
+        }
+        let numbered = t.split_once(['.', ')']).is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        if let Some(item) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+            out.push(item.trim().to_string());
+        } else if numbered {
+            out.push(t.split_once(['.', ')']).map(|(_, r)| r.trim().to_string()).unwrap_or_default());
+        }
+    }
+    out
 }
 
 /// A feature's pictures for the plan: how many, and how many of them are missing.
@@ -452,26 +528,28 @@ pub fn write_plan(app: &Path) {
     let rank = |s: FeatureStatus| match s {
         FeatureStatus::Building => 0,
         FeatureStatus::Failing => 1,
-        FeatureStatus::NeedsApproval => 2,
-        FeatureStatus::Approved => 3,
-        FeatureStatus::Draft => 4,
-        FeatureStatus::Done => 5,
+        FeatureStatus::Built => 2,
+        FeatureStatus::NeedsApproval => 3,
+        FeatureStatus::Approved => 4,
+        FeatureStatus::Draft => 5,
+        FeatureStatus::Done => 6,
     };
     let mut sorted: Vec<&Feature> = all.iter().collect();
     sorted.sort_by_key(|f| rank(f.status));
     let (done, open): (Vec<&Feature>, Vec<&Feature>) = sorted.into_iter().partition(|f| f.status == FeatureStatus::Done);
     let cell = |v: &Option<String>| v.as_deref().unwrap_or("-").replace('|', "/");
     let table = |rows: &[&Feature]| {
-        let mut s = String::from("| Feature | Status | Area | Built by | Pictures | Last build | Spec |\n|---|---|---|---|---|---|---|\n");
+        let mut s = String::from("| Feature | Status | Area | Built by | Pictures | Last build | Last test | Spec |\n|---|---|---|---|---|---|---|---|\n");
         for f in rows {
             s.push_str(&format!(
-                "| {} | {} | {} | {} | {} | {} | [spec](specs/{}.md) |\n",
+                "| {} | {} | {} | {} | {} | {} | {} | [spec](specs/{}.md) |\n",
                 f.title.replace('|', "/"),
                 f.status.word(),
                 cell(&f.area),
                 cell(&f.builder),
                 pictures(f),
                 cell(&f.last_build),
+                cell(&f.last_test),
                 f.slug
             ));
         }
@@ -543,7 +621,11 @@ mod tests {
         assert_eq!(failed[0].status, FeatureStatus::Failing);
         assert!(failed[0].last_build.as_deref().is_some_and(|l| l.ends_with("failed: test A2 failed")), "{:?}", failed[0].last_build);
         set_status(&failed[0], FeatureStatus::Building, false).unwrap();
-        record_build(d.path(), true, "5 of 5 checks passed").unwrap();
+        let built = record_build(d.path(), true, "5 of 5 checks passed").unwrap();
+        assert_eq!(built[0].status, FeatureStatus::Built, "a build alone doesn't make it done");
+        let unsure = record_test(&built[0], TestVerdict::Unmeasured, "1 case not run").unwrap();
+        assert_eq!(unsure.status, FeatureStatus::Built, "what wasn't checked isn't done");
+        record_test(&unsure, TestVerdict::Passed, "passed 3 of 3").unwrap();
         assert!(section("## Done").contains("| Web chat | done") && !section("## In work").contains("Web chat"), "{}", plan());
         assert!(set_status(&deploy, FeatureStatus::Draft, false).unwrap().last_build.is_none(), "only the feature being built gets the result");
         std::fs::write(d.path().join("docs/PLAN.md"), "# My own plan\n").unwrap();
@@ -581,5 +663,15 @@ mod tests {
         assert_eq!((kinds.len(), kinds[3]), (4, ("docs/design/new/", RefKind::Layout)), "a new one goes at the end of the list");
         let text = std::fs::read_to_string(&f.path).unwrap();
         assert!(text.contains("## Acceptance cases\n- a (original): not a picture"), "the rest is kept: {text}");
+    }
+
+    #[test]
+    fn a_specs_acceptance_cases_are_its_bullets_and_numbered_lines() {
+        let d = tempfile::tempdir().unwrap();
+        let f = add(d.path(), "Chat", None).unwrap();
+        let body =
+            "\n## Acceptance cases\n- A1: send a message, it shows\n  - a detail, not a case\n2. A2: empty input is refused\n\n## Open points\n- not a case\n";
+        std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
+        assert_eq!(acceptance_cases(&f), ["A1: send a message, it shows", "A2: empty input is refused"]);
     }
 }

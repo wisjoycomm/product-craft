@@ -121,6 +121,14 @@ fn next_step(app: &mut CraftApp, ui: &mut Ui, root: &std::path::Path, f: &Featur
                 app.build_feature(f.slug.clone());
             }
         }
+        FeatureStatus::Built if !busy => {
+            if widgets::primary(ui, "Test")
+                .on_hover_text(tr("Checks it against its spec: the project's tests, its pictures and its acceptance cases, with a report and evidence."))
+                .clicked()
+            {
+                app.test_feature(f.slug.clone());
+            }
+        }
         FeatureStatus::Done if !busy => {
             if widgets::secondary(ui, Some("book-open"), "Study again").on_hover_text(tr("Change it: its spec is studied again, then waits for you.")).clicked()
             {

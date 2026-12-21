@@ -63,6 +63,7 @@ mod spending;
 pub mod stacks;
 pub mod stand_in;
 mod study;
+pub mod tester;
 #[cfg(test)]
 mod tests;
 pub mod tools;
@@ -1481,8 +1482,14 @@ impl Worker {
             n => summary.push_str(&format!(" {n} questions about the original are still open.")),
         }
         ws.set_status(Status::Ready, summary.clone())?;
-        // A feature being built is done once its build ends ready.
-        features::record_build(&ws.app_dir(), true, &summary)?;
+        // A feature being built is built once its build ends ready, and its test runs then: done
+        // only when every case was checked and passed.
+        for f in features::record_build(&ws.app_dir(), true, &summary)? {
+            match tester::test_feature(ws, &f, &CancelToken::default()) {
+                Ok(run) => self.emit(RunEvent::Step { step: Step::Done, text: format!("Tested {}: {}", f.title, run.feature.last_test.unwrap_or_default()) }),
+                Err(e) => log::warn!("{} wasn't tested: {}", f.slug, e.message),
+            }
+        }
         self.emit(RunEvent::Step { step: Step::Done, text: summary.clone() });
         if matches!(ws.manifest.target, TargetRef::Website { .. }) {
             let list = match kinds::carry_over::pages(ws) {

@@ -92,5 +92,11 @@ names the computer, OS, git commit and app version.
 - Passes keep their evidence too, not only failures.
 - Reports are committed with the project, so another computer or a reviewer sees the same run.
 
-Still to build: the tool that reads the cases in `docs/product/specs/`, runs them and writes this
-report.
+`project_feature_test` (the **Test** button on a built feature) writes this run to
+`docs/tests/runs/<date-time>-<feature>/` for one feature, and a build that ends ready runs it by
+itself. It checks the project's own tests and each reference picture against ours of the same
+screen (saved by the build in `docs/tests/shots/<feature>/`), with a bar by kind: original 90%, art
+85%, layout 70%. A built feature is `done` only when every case was checked and passed.
+
+Still to build: a tester that drives the app to run each acceptance case; until then they are
+reported as not checked.

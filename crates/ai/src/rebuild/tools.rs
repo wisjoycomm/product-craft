@@ -81,6 +81,17 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_feature_build,
         },
         ToolSpec {
+            id: "project_feature_test",
+            title: "Test one feature",
+            summary: "Test one feature as a tester would and write the report and evidence to docs/tests/runs/<when>-<feature>/: the project's own tests, each reference picture against ours of the same screen (saved by the build in docs/tests/shots/<feature>/), and its acceptance cases (listed as not checked until a tester that runs them exists). Passed makes the feature done, failed makes it failing; otherwise it stays as it was and the report says what couldn't be checked. A build that ends ready runs this by itself.",
+            beginner: "Checks one feature against its spec and says what passed, with proof.",
+            toolset: Toolset::Projects,
+            effects: Effects::LAUNCHES_PROCESS.union(Effects::WRITES_FILESYSTEM).union(Effects::EXECUTES_FOREIGN_CODE),
+            requires: Requires::Nothing,
+            input_schema: schema_of::<FeatureBuildParams>,
+            run: project_feature_test,
+        },
+        ToolSpec {
             id: "project_feature_assign",
             title: "Choose who builds a feature",
             summary: "Choose the AI (an enabled backend's name) that builds one feature, kept in its spec's front matter (`builder:`). With no builder, the worker for its area (or the project's builder) builds it again. Returns who builds it now.",
@@ -550,6 +561,14 @@ fn project_feature_build(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
     out["feature"] = json!(feature.slug);
     out["builder"] = json!(backend);
     Ok(ToolOutput::Value(out))
+}
+
+fn project_feature_test(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: FeatureBuildParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let feature = product_craft_engine::features::find(&ws.app_dir(), &p.feature)?;
+    let run = super::tester::test_feature(&ws, &feature, &ctx.cancel)?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "run": run})))
 }
 
 fn project_feature_assign(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {

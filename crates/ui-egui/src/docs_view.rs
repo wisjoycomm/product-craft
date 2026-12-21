@@ -60,6 +60,7 @@ pub(crate) fn status_word(s: FeatureStatus) -> String {
         FeatureStatus::NeedsApproval => tr("Waiting for you"),
         FeatureStatus::Approved => tr("Approved"),
         FeatureStatus::Building => tr("Building"),
+        FeatureStatus::Built => tr("Built, to test"),
         FeatureStatus::Failing => tr("Failing"),
         FeatureStatus::Done => tr("Done"),
     }
@@ -189,6 +190,12 @@ pub(crate) fn workers(app: &mut CraftApp, ui: &mut Ui) {
 }
 
 impl CraftApp {
+    /// Test a feature: its report and evidence go to docs/tests/runs (`project_feature_test`).
+    pub fn test_feature(&mut self, feature: String) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        self.act("project_feature_test", serde_json::json!({"project": root, "feature": feature}), tr("Test the feature"));
+    }
+
     /// Export a feature's screens from the project's design as its reference pictures (`project_design_export`).
     pub fn export_design(&mut self, feature: String) {
         let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };

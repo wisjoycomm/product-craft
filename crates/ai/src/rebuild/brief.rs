@@ -292,7 +292,7 @@ pub(super) fn specs_note(ws: &Workspace) -> Option<String> {
         ));
     }
     if all.iter().any(|f| !f.images.is_empty()) {
-        s.push_str(" A spec's Reference images are what its screens must match: an original's screen exactly, a layout in places and sizes, final art in its look (art replaces the layout of the same screen). Compare your screens with them before you say a feature is done.");
+        s.push_str(" A spec's Reference images are what its screens must match: an original's screen exactly, a layout in places and sizes, final art in its look (art replaces the layout of the same screen). Compare your screens with them before you say a feature is done, and save your picture of each screen to docs/tests/shots/<the feature's slug>/<the reference picture's name> (a folder's pictures by their path inside it): the tester compares those.");
     }
     Some(s)
 }
