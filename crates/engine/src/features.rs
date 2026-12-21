@@ -5,7 +5,7 @@
 //! ```text
 //! ---
 //! feature: Web chat
-//! status: approved          # draft · needs_approval · approved
+//! status: approved          # draft · needs_approval · approved · building · done
 //! review_rounds: 2
 //! area: frontend            # what kind of work it is: who builds it (optional)
 //! builder: Codex            # the AI that builds it, chosen for this feature (optional)
@@ -16,6 +16,10 @@
 //!
 //! A spec written by hand with no front matter is still a feature: titled by its first `# `
 //! heading, in draft.
+//!
+//! `docs/PLAN.md` lists the features still in work and `docs/PLAN_ARCHIVE.md` the done ones, one
+//! row each. Both are written from the specs after every change here, so they never drift; a
+//! file of that name the person wrote is left alone.
 
 use product_craft_evidence::ToolError;
 use product_craft_platform::write_atomic;
@@ -26,7 +30,7 @@ use std::path::{Path, PathBuf};
 /// Where specs live, under the app's folder.
 pub const SPECS_DIR: &str = "docs/specs";
 
-/// Where a feature's study stands. Build and check progress are run records, not kept here.
+/// Where a feature stands: its study, then its build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FeatureStatus {
@@ -36,6 +40,10 @@ pub enum FeatureStatus {
     NeedsApproval,
     /// The person approved the spec: the feature can be built.
     Approved,
+    /// Its build started and hasn't ended ready yet (a failed build stays here to try again).
+    Building,
+    /// Its build ended ready: every check passed.
+    Done,
 }
 
 impl FeatureStatus {
@@ -44,12 +52,21 @@ impl FeatureStatus {
             Self::Draft => "draft",
             Self::NeedsApproval => "needs_approval",
             Self::Approved => "approved",
+            Self::Building => "building",
+            Self::Done => "done",
         }
+    }
+
+    /// The person agreed to the spec: approved, being built or built.
+    pub fn agreed(self) -> bool {
+        matches!(self, Self::Approved | Self::Building | Self::Done)
     }
 
     fn parse(s: &str) -> Self {
         match s.trim() {
             "approved" => Self::Approved,
+            "building" => Self::Building,
+            "done" => Self::Done,
             "needs_approval" => Self::NeedsApproval,
             _ => Self::Draft,
         }
@@ -178,6 +195,7 @@ pub fn add(app: &Path, title: &str, request: Option<&str>) -> Result<Feature, To
     let asked = request.map(str::trim).filter(|r| !r.is_empty()).map(|r| format!("\n> {r}\n")).unwrap_or_default();
     let spec = Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, area: None, builder: None, body: format!("# {title}\n{asked}") };
     write_atomic(&path, render(title, &spec).as_bytes())?;
+    write_plan(app);
     read(&path)
 }
 
@@ -188,6 +206,7 @@ pub fn set_status(feature: &Feature, status: FeatureStatus, reviewed: bool) -> R
     spec.status = status;
     spec.review_rounds += u32::from(reviewed);
     write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
     read(&feature.path)
 }
 
@@ -197,7 +216,53 @@ pub fn set_builder(feature: &Feature, builder: Option<&str>) -> Result<Feature, 
     let mut spec = parse(&text);
     spec.builder = builder.map(str::trim).filter(|b| !b.is_empty()).map(String::from);
     write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
     read(&feature.path)
+}
+
+/// The first line of a plan this writes: a file without it is the person's and stays.
+const PLAN_MARK: &str = "<!-- Written by Product Craft from docs/specs; edit the specs, not this file. -->";
+
+/// The plan files for the app that `spec` (`<app>/docs/specs/x.md`) belongs to.
+fn plan_beside(spec: &Path) {
+    if let Some(app) = spec.parent().and_then(Path::parent).and_then(Path::parent) {
+        write_plan(app);
+    }
+}
+
+/// Write `docs/PLAN.md` (features in work, the ones being built first) and `docs/PLAN_ARCHIVE.md`
+/// (done ones) from the specs. A plan that can't be written is logged: the spec change stands.
+pub fn write_plan(app: &Path) {
+    let all = list(app);
+    let rank = |s: FeatureStatus| match s {
+        FeatureStatus::Building => 0,
+        FeatureStatus::NeedsApproval => 1,
+        FeatureStatus::Approved => 2,
+        FeatureStatus::Draft => 3,
+        FeatureStatus::Done => 4,
+    };
+    let mut open: Vec<&Feature> = all.iter().filter(|f| f.status != FeatureStatus::Done).collect();
+    open.sort_by_key(|f| rank(f.status));
+    let done: Vec<&Feature> = all.iter().filter(|f| f.status == FeatureStatus::Done).collect();
+    let cell = |v: &Option<String>| v.as_deref().unwrap_or("-").replace('|', "/");
+    let row = |f: &Feature| {
+        format!("| {} | {} | {} | {} | [spec](specs/{}.md) |\n", f.title.replace('|', "/"), f.status.word(), cell(&f.area), cell(&f.builder), f.slug)
+    };
+    let table = |title: &str, rows: &[&Feature]| {
+        let mut s = format!("{PLAN_MARK}\n# {title}\n\n| Feature | Status | Area | Built by | Spec |\n|---|---|---|---|---|\n");
+        s.extend(rows.iter().map(|f| row(f)));
+        s
+    };
+    let docs = app.join("docs");
+    for (name, text) in [("PLAN.md", table("Plan", &open)), ("PLAN_ARCHIVE.md", table("Done", &done))] {
+        let path = docs.join(name);
+        let ours = std::fs::read_to_string(&path).map(|t| t.starts_with(PLAN_MARK)).unwrap_or(true);
+        if !ours {
+            log::warn!("{} was written by hand: left as it is", path.display());
+        } else if let Err(e) = write_atomic(&path, text.as_bytes()) {
+            log::warn!("{} not written: {e}", path.display());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -237,5 +302,22 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!((all[0].title.as_str(), all[0].status), ("T-13: The guard", FeatureStatus::Draft));
         assert_eq!(slug("  Phòng ban / Skills! "), "phòng-ban-skills");
+    }
+
+    #[test]
+    fn the_plan_follows_the_specs_and_done_features_move_to_the_archive() {
+        let d = tempfile::tempdir().unwrap();
+        let chat = add(d.path(), "Web chat", None).unwrap();
+        add(d.path(), "Deploy", None).unwrap();
+        let plan = || std::fs::read_to_string(d.path().join("docs/PLAN.md")).unwrap();
+        let archive = || std::fs::read_to_string(d.path().join("docs/PLAN_ARCHIVE.md")).unwrap();
+        assert!(plan().contains("| Web chat | draft") && plan().contains("| Deploy | draft"), "{}", plan());
+        let building = set_status(&chat, FeatureStatus::Building, false).unwrap();
+        assert!(plan().find("Web chat").unwrap() < plan().find("Deploy").unwrap(), "what is being built comes first: {}", plan());
+        set_status(&building, FeatureStatus::Done, false).unwrap();
+        assert!(!plan().contains("Web chat") && archive().contains("| Web chat | done"), "{}\n{}", plan(), archive());
+        std::fs::write(d.path().join("docs/PLAN.md"), "# My own plan\n").unwrap();
+        add(d.path(), "Export", None).unwrap();
+        assert_eq!(plan(), "# My own plan\n", "a plan the person wrote is never written over");
     }
 }

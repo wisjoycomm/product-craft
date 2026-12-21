@@ -25,7 +25,7 @@ pub struct DocView {
     pub text: String,
 }
 
-/// The docs in `app_dir`, in reading order: overview, architecture, other docs, specs, reviews.
+/// The docs in `app_dir`, in reading order: overview, architecture, the plan, other docs, specs, reviews.
 pub fn rows(app_dir: &Path) -> Vec<DocRow> {
     let docs = app_dir.join("docs");
     let plain = |p: PathBuf| {
@@ -39,11 +39,13 @@ pub fn rows(app_dir: &Path) -> Vec<DocRow> {
         v
     };
     let mut top = md_in(&docs);
-    // Overview and architecture first, as a reader would start.
+    // Overview and architecture first, as a reader would start, then where the features stand.
     top.sort_by_key(|p| match p.file_stem().and_then(|s| s.to_str()) {
         Some("overview") => 0,
         Some("architecture") => 1,
-        _ => 2,
+        Some("PLAN") => 2,
+        Some("PLAN_ARCHIVE") => 3,
+        _ => 4,
     });
     let mut out: Vec<DocRow> = top.into_iter().map(plain).collect();
     out.extend(features::list(app_dir).into_iter().map(|f| DocRow { path: f.path, title: f.title, feature: Some((f.slug, f.status)) }));
@@ -58,6 +60,8 @@ fn status_word(s: FeatureStatus) -> String {
         FeatureStatus::Draft => tr("Draft"),
         FeatureStatus::NeedsApproval => tr("Waiting for you"),
         FeatureStatus::Approved => tr("Approved"),
+        FeatureStatus::Building => tr("Building"),
+        FeatureStatus::Done => tr("Done"),
     }
 }
 
@@ -130,8 +134,7 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
             });
             ui.horizontal_wrapped(|ui| {
                 if let Some((slug, status)) = &view.row.feature {
-                    if *status != FeatureStatus::Approved
-                        && widgets::primary(ui, "Approve").on_hover_text(tr("This spec is right: its feature can be built from it.")).clicked()
+                    if !status.agreed() && widgets::primary(ui, "Approve").on_hover_text(tr("This spec is right: its feature can be built from it.")).clicked()
                     {
                         app.approve_feature(ws.root.clone(), slug.clone());
                     }
@@ -188,7 +191,7 @@ fn builder_line(app: &mut CraftApp, ui: &mut Ui, root: &Path, slug: &str, status
         if let Some(choice) = picked {
             app.assign_feature(root.to_path_buf(), slug.to_string(), choice);
         }
-        if status == FeatureStatus::Approved
+        if status.agreed()
             && !app.studying_open()
             && widgets::primary(ui, "Build this feature").on_hover_text(tr("Builds only what this spec says, by the AI shown here.")).clicked()
         {
@@ -313,6 +316,6 @@ mod tests {
         }
         features::add(d.path(), "Web chat", None).unwrap();
         let names: Vec<String> = rows(d.path()).iter().map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["overview.md", "architecture.md", "zeta.md", "web-chat.md", "round-2.md", "round-1.md"]);
+        assert_eq!(names, ["overview.md", "architecture.md", "PLAN.md", "PLAN_ARCHIVE.md", "zeta.md", "web-chat.md", "round-2.md", "round-1.md"]);
     }
 }

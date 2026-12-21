@@ -19,6 +19,7 @@
 
 use crate::cli_agents::{Builder, CliSpec};
 use crate::{AgentEvent, AiHub, BackendKind, Conversation, Role};
+use product_craft_engine::features;
 use product_craft_engine::inbox::{Answer, Inbox, InboxDir, Request};
 use product_craft_engine::project::{Project, Purpose};
 use product_craft_engine::questions::AskedQuestion;
@@ -1480,6 +1481,10 @@ impl Worker {
             n => summary.push_str(&format!(" {n} questions about the original are still open.")),
         }
         ws.set_status(Status::Ready, summary.clone())?;
+        // A feature being built is done once its build ends ready.
+        for f in features::list(&ws.app_dir()).iter().filter(|f| f.status == features::FeatureStatus::Building) {
+            features::set_status(f, features::FeatureStatus::Done, false)?;
+        }
         self.emit(RunEvent::Step { step: Step::Done, text: summary.clone() });
         if matches!(ws.manifest.target, TargetRef::Website { .. }) {
             let list = match kinds::carry_over::pages(ws) {

@@ -201,7 +201,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
     let only = match feature.as_deref() {
         Some(name) => {
             let f = features::find(&app, name)?;
-            Some(if f.status == FeatureStatus::Approved { features::set_status(&f, FeatureStatus::Draft, false)? } else { f })
+            Some(if f.status.agreed() { features::set_status(&f, FeatureStatus::Draft, false)? } else { f })
         }
         None => None,
     };
@@ -243,8 +243,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
     for round in 1..=rounds {
         note(ws, Status::Inspecting, &format!("Writing the docs (round {round} of up to {rounds})…"))?;
         report(&format!("Writing the docs, round {round}"));
-        let approved: Vec<String> =
-            features::list(&app).into_iter().filter(|f| f.status == FeatureStatus::Approved).map(|f| format!("docs/specs/{}.md", f.slug)).collect();
+        let approved: Vec<String> = features::list(&app).into_iter().filter(|f| f.status.agreed()).map(|f| format!("docs/specs/{}.md", f.slug)).collect();
         let mut prompt = format!("{WRITER}{scope}\n\n{map}");
         if !approved.is_empty() {
             let _ = write!(prompt, "\n\nApproved specs, leave them as they are: {}.", approved.join(", "));
@@ -299,7 +298,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
     // ponytail: counts one review per study, however many rounds ran; count each round when the
     // feature page shows them.
     let studied = |f: &&features::Feature| only.as_ref().is_none_or(|o| o.slug == f.slug);
-    for f in features::list(&app).iter().filter(|f| f.status != FeatureStatus::Approved).filter(studied) {
+    for f in features::list(&app).iter().filter(|f| !f.status.agreed()).filter(studied) {
         features::set_status(f, FeatureStatus::NeedsApproval, done > 0)?;
     }
     out.features = features::list(&app);

@@ -16,6 +16,7 @@ Everything about the product lives in the project folder, so it moves with git a
 | Path | Holds |
 |---|---|
 | `docs/specs/<feature>.md` | One feature per file: what it does, where it came from, how faithful it must be, acceptance cases |
+| `docs/PLAN.md`, `docs/PLAN_ARCHIVE.md` | Where each feature stands (draft, needs_approval, approved, building, done). Written from the specs' front matter: read them, change the specs, never edit them by hand |
 | `docs/references/<name>.md` | What was studied: name and version, where it came from, what was taken |
 | `docs/design/` | `.figcraft` files and the PNGs rendered from them |
 | `docs/tests/` | Test cases written from the specs, and the report of each run |

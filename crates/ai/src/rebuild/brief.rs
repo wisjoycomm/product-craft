@@ -270,13 +270,13 @@ fn assemble(kind: &dyn TargetKind, cx: &BriefCx, stage: Option<BuildStage>, extr
 /// The project's feature specs (`docs/specs`): the approved ones are what to build, each checked by
 /// its acceptance cases; the others aren't agreed yet. Nothing when it has none.
 pub(super) fn specs_note(ws: &Workspace) -> Option<String> {
-    use product_craft_engine::features::{self, FeatureStatus};
+    use product_craft_engine::features;
     let all = features::list(&ws.app_dir());
     if all.is_empty() {
         return None;
     }
     let name = |f: &features::Feature| format!("{} (docs/specs/{}.md)", f.title, f.slug);
-    let (approved, waiting): (Vec<_>, Vec<_>) = all.iter().partition(|f| f.status == FeatureStatus::Approved);
+    let (approved, waiting): (Vec<_>, Vec<_>) = all.iter().partition(|f| f.status.agreed());
     let mut s = String::from(
         "The person approved these feature specs: build what they say, keep to them, and make each acceptance case pass. Read a spec before you change its feature. ",
     );

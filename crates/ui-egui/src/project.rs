@@ -1186,7 +1186,7 @@ impl Facts {
             parts: if ws.manifest.target == TargetRef::None { product_craft_engine::outputs::runnable_parts(&dir) } else { Vec::new() },
             docs_pending: ws.manifest.target == TargetRef::None && ws.manifest.app_in_root && {
                 let specs = product_craft_engine::features::list(&dir);
-                specs.is_empty() || specs.iter().any(|f| f.status != product_craft_engine::features::FeatureStatus::Approved)
+                specs.is_empty() || specs.iter().any(|f| !f.status.agreed())
             },
         }
     }
@@ -1221,7 +1221,7 @@ impl CraftApp {
     pub fn build_feature(&mut self, slug: String) {
         let Some(ws) = self.workspace.clone() else { return };
         let feature = match product_craft_engine::features::find(&ws.app_dir(), &slug) {
-            Ok(f) if f.status == product_craft_engine::features::FeatureStatus::Approved => f,
+            Ok(f) if f.status.agreed() => f,
             Ok(f) => return self.toast(trf("{feature}'s spec isn't approved yet.", &[("feature", &f.title)]), true),
             Err(e) => return self.toast(e.for_people(), true),
         };
@@ -1230,6 +1230,9 @@ impl CraftApp {
         let message = product_craft_ai::rebuild::workers::build_request(&feature);
         self.docs_tab = false;
         self.state.feed.push(FeedItem::User(UserItem::new(message.clone(), Vec::new())));
+        if let Err(e) = product_craft_engine::features::set_status(&feature, product_craft_engine::features::FeatureStatus::Building, false) {
+            log::warn!("{} not marked as building: {}", feature.slug, e.message);
+        }
         let ws = Workspace::open(&ws.root).unwrap_or(ws);
         let opts = self.run_options(Some(backend), Some(message.clone()), Some(message), Vec::new());
         self.start_run_with(ws, opts);

@@ -536,7 +536,7 @@ fn project_feature_build(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
     let p: FeatureBuildParams = parse_params(params)?;
     let ws = open(&p.project)?;
     let feature = product_craft_engine::features::find(&ws.app_dir(), &p.feature)?;
-    if feature.status != product_craft_engine::features::FeatureStatus::Approved {
+    if !feature.status.agreed() {
         return Err(ToolError::invalid(format!("{}'s spec isn't approved yet.", feature.title))
             .with_remediation("Read it and approve it (project_feature_approve), or study it again."));
     }
@@ -546,6 +546,7 @@ fn project_feature_build(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
     else {
         return Err(ToolError::internal("rebuild_start returned no value"));
     };
+    product_craft_engine::features::set_status(&feature, product_craft_engine::features::FeatureStatus::Building, false)?;
     out["feature"] = json!(feature.slug);
     out["builder"] = json!(backend);
     Ok(ToolOutput::Value(out))
