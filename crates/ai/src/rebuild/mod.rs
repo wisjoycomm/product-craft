@@ -1482,9 +1482,7 @@ impl Worker {
         }
         ws.set_status(Status::Ready, summary.clone())?;
         // A feature being built is done once its build ends ready.
-        for f in features::list(&ws.app_dir()).iter().filter(|f| f.status == features::FeatureStatus::Building) {
-            features::set_status(f, features::FeatureStatus::Done, false)?;
-        }
+        features::record_build(&ws.app_dir(), true, &summary)?;
         self.emit(RunEvent::Step { step: Step::Done, text: summary.clone() });
         if matches!(ws.manifest.target, TargetRef::Website { .. }) {
             let list = match kinds::carry_over::pages(ws) {
@@ -2390,13 +2388,22 @@ fn run_outcome(result: Result<Result<String, ToolError>, Box<dyn std::any::Any +
         Ok(Err(e)) => {
             let msg = e.for_people();
             let _ = ws.set_status(Status::NeedsYou, msg.clone());
+            failed_features(ws, &msg);
             (false, msg, false)
         }
         Err(_) => {
             let msg = "The workflow hit a bug and stopped safely. Your files are untouched.".to_string();
             let _ = ws.set_status(Status::NeedsYou, msg.clone());
+            failed_features(ws, &msg);
             (false, msg, false)
         }
+    }
+}
+
+/// A build that ended without being ready leaves the feature it was building failing, saying why.
+fn failed_features(ws: &Workspace, why: &str) {
+    if let Err(e) = features::record_build(&ws.app_dir(), false, why) {
+        log::warn!("the features being built weren't marked failing: {}", e.message);
     }
 }
 

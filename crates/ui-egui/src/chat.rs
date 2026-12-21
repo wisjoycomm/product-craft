@@ -639,13 +639,21 @@ fn item_ui(ui: &mut Ui, item: &ChatItem, beginner: bool, dense: bool, open: bool
     }
 }
 
-/// Light Markdown (headings, bullets, code fences, **bold**) with glossary hovers when `glossary`.
+/// Light Markdown (headings, bullets, tables, code fences, **bold**) with glossary hovers when `glossary`.
 pub fn rich_text(ui: &mut Ui, text: &str, with_glossary: bool) {
     let t = Tokens::get(ui.ctx());
     let body = ui.style().text_styles.get(&egui::TextStyle::Body).cloned().unwrap_or_else(|| egui::FontId::proportional(theme::SMALL));
     let mut in_code = false;
     let mut code = String::new();
+    let mut table: Vec<Vec<String>> = Vec::new();
     for line in text.lines() {
+        if !in_code && let Some(cells) = table_cells(line) {
+            table.extend(cells);
+            continue;
+        }
+        if !table.is_empty() {
+            table_grid(ui, &std::mem::take(&mut table), &body, &t);
+        }
         if line.trim_start().starts_with("```") {
             if in_code {
                 code_block(ui, &code, &t);
@@ -664,6 +672,10 @@ pub fn rich_text(ui: &mut Ui, text: &str, with_glossary: bool) {
             ui.add_space(theme::space::XS);
             continue;
         }
+        // A whole-line HTML comment is a note to whoever edits the file, not text to read.
+        if trimmed.starts_with("<!--") && trimmed.ends_with("-->") {
+            continue;
+        }
         if let Some(h) = trimmed.strip_prefix("### ").or_else(|| trimmed.strip_prefix("## ")).or_else(|| trimmed.strip_prefix("# ")) {
             ui.add(egui::Label::new(RichText::new(h).font(theme::semibold(body.size + 2.0))).wrap());
             continue;
@@ -674,9 +686,36 @@ pub fn rich_text(ui: &mut Ui, text: &str, with_glossary: bool) {
         };
         paragraph(ui, rest, bullet, with_glossary, &body, &t);
     }
+    if !table.is_empty() {
+        table_grid(ui, &table, &body, &t);
+    }
     if in_code && !code.is_empty() {
         code_block(ui, &code, &t);
     }
+}
+
+/// A Markdown table line's cells: `None` for a line that isn't one, no cells for the `|---|` rule.
+fn table_cells(line: &str) -> Option<Vec<Vec<String>>> {
+    let inner = line.trim().strip_prefix('|')?.strip_suffix('|')?;
+    let cells: Vec<String> = inner.split('|').map(|c| c.trim().to_string()).collect();
+    let rule = cells.iter().all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':')));
+    Some(if rule { Vec::new() } else { vec![cells] })
+}
+
+/// A table: its first row bold, the rest as text, in columns.
+fn table_grid(ui: &mut Ui, rows: &[Vec<String>], body: &egui::FontId, t: &Tokens) {
+    egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
+        egui::Grid::new(ui.next_auto_id()).striped(true).spacing([theme::space::LG, theme::space::XS]).show(ui, |ui| {
+            for (i, row) in rows.iter().enumerate() {
+                for cell in row {
+                    let text = cell.replace("**", "").replace('`', "");
+                    let font = if i == 0 { theme::semibold(body.size) } else { body.clone() };
+                    ui.label(RichText::new(text).font(font).color(t.text));
+                }
+                ui.end_row();
+            }
+        });
+    });
 }
 
 struct GlossarySpan {
@@ -788,6 +827,13 @@ fn code_block(ui: &mut Ui, code: &str, t: &Tokens) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_table_line_gives_its_cells_and_its_rule_none() {
+        assert_eq!(table_cells("| Feature | Status |"), Some(vec![vec!["Feature".to_string(), "Status".to_string()]]));
+        assert_eq!(table_cells("|---|:--:|"), Some(Vec::new()));
+        assert_eq!(table_cells("a | b"), None);
+    }
 
     /// #825: the person's message and the answer each have a button that copies all of it.
     #[test]

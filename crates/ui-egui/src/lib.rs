@@ -16,6 +16,7 @@ pub mod detect_tabs;
 pub mod docs_view;
 pub mod engine_ui;
 pub mod evidence_ui;
+pub mod features_view;
 pub mod first_run;
 pub mod folders;
 pub mod game_files;
@@ -666,9 +667,9 @@ pub struct CraftApp {
     /// Projects being studied (`project_study`), and when the open one's feed was last read.
     pub studying: std::collections::HashSet<PathBuf>,
     pub study_read: Option<std::time::Instant>,
-    /// The project doc being read, and whether the project shows its Docs tab.
+    /// The project doc being read, and which project tab shows (`features_view::TAB_*`).
     pub doc_view: Option<docs_view::DocView>,
-    pub docs_tab: bool,
+    pub project_tab: usize,
     /// Builds whose activity has a window of its own ([`activity_box::windows`]).
     pub activity_windows: Vec<activity_box::PoppedOut>,
     /// Every project's pinned builds, and whether they're running (read by `refresh_pins`).
@@ -869,7 +870,7 @@ impl CraftApp {
             studying: Default::default(),
             study_read: None,
             doc_view: None,
-            docs_tab: false,
+            project_tab: features_view::TAB_CONVERSATION,
             activity_windows: Vec::new(),
             pins_read_at: None,
             open_url: None,

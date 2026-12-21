@@ -44,8 +44,7 @@ pub fn rows(app_dir: &Path) -> Vec<DocRow> {
         Some("overview") => 0,
         Some("architecture") => 1,
         Some("PLAN") => 2,
-        Some("PLAN_ARCHIVE") => 3,
-        _ => 4,
+        _ => 3,
     });
     let mut out: Vec<DocRow> = top.into_iter().map(plain).collect();
     out.extend(features::list(app_dir).into_iter().map(|f| DocRow { path: f.path, title: f.title, feature: Some((f.slug, f.status)) }));
@@ -55,12 +54,13 @@ pub fn rows(app_dir: &Path) -> Vec<DocRow> {
     out
 }
 
-fn status_word(s: FeatureStatus) -> String {
+pub(crate) fn status_word(s: FeatureStatus) -> String {
     match s {
         FeatureStatus::Draft => tr("Draft"),
         FeatureStatus::NeedsApproval => tr("Waiting for you"),
         FeatureStatus::Approved => tr("Approved"),
         FeatureStatus::Building => tr("Building"),
+        FeatureStatus::Failing => tr("Failing"),
         FeatureStatus::Done => tr("Done"),
     }
 }
@@ -71,16 +71,6 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let Some(ws) = app.workspace.clone() else { return };
     let rows = app.facts.docs.clone();
-    // A new feature: its title here, then its spec is written and reviewed.
-    ui.horizontal(|ui| {
-        let field = ui.add(egui::TextEdit::singleline(&mut app.state.new_feature).hint_text(tr("New feature, e.g. \"Export to PDF\"")).desired_width(280.0));
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if (widgets::secondary(ui, Some("plus"), "Add a feature").clicked() || enter) && !app.studying_open() {
-            app.add_feature(app.state.new_feature.clone());
-        }
-    });
-    workers(app, ui);
-    ui.add_space(theme::space::SM);
     if rows.is_empty() {
         ui.add_space(theme::space::LG);
         ui.label(RichText::new(tr("No docs yet. Study the project to write them from its code.")).color(t.text_dim));
@@ -155,9 +145,6 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
                     app.open_doc_outside(&ws.root, &view.row.path);
                 }
             });
-            if let Some((slug, status)) = &view.row.feature {
-                builder_line(app, ui, &ws.root, slug, *status);
-            }
             ui.label(RichText::new(view.row.path.display().to_string()).color(t.text_faint).size(theme::CAPTION));
             ui.separator();
             egui::ScrollArea::vertical().id_salt("docs-reader").auto_shrink([false, false]).show(ui, |ui| chat::rich_text(ui, &view.text, false));
@@ -165,43 +152,8 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     });
 }
 
-/// Who builds the open feature, a choice of another AI, and its Build button once it's approved.
-fn builder_line(app: &mut CraftApp, ui: &mut Ui, root: &Path, slug: &str, status: FeatureStatus) {
-    let t = Tokens::get(ui.ctx());
-    let cfg = app.hub.config();
-    let Ok(feature) = features::find(&app.workspace.as_ref().map(|w| w.app_dir()).unwrap_or_default(), slug) else { return };
-    let builds = product_craft_ai::rebuild::workers::feature_builder(&cfg, &feature);
-    let agents: Vec<String> =
-        cfg.backends.iter().filter(|b| b.config.enabled && b.config.kind == product_craft_ai::BackendKind::AgentCli).map(|b| b.config.name.clone()).collect();
-    ui.horizontal_wrapped(|ui| {
-        let area = feature.area.as_deref().map(|a| format!(" · {a}")).unwrap_or_default();
-        ui.label(RichText::new(format!("{}{area}", tr("Built by"))).color(t.text_dim).size(theme::SMALL));
-        let shown = builds.clone().unwrap_or_else(|| tr("the project's builder"));
-        let mut picked: Option<Option<String>> = None;
-        widgets::combo(ui, widgets::dropdown(("feature-builder", slug)), 220.0, shown, |ui| {
-            if widgets::menu_item(ui, feature.builder.is_none(), tr("Who suits its area")).clicked() {
-                picked = Some(None);
-            }
-            for a in &agents {
-                if widgets::menu_item(ui, feature.builder.as_deref() == Some(a), a).clicked() {
-                    picked = Some(Some(a.clone()));
-                }
-            }
-        });
-        if let Some(choice) = picked {
-            app.assign_feature(root.to_path_buf(), slug.to_string(), choice);
-        }
-        if status.agreed()
-            && !app.studying_open()
-            && widgets::primary(ui, "Build this feature").on_hover_text(tr("Builds only what this spec says, by the AI shown here.")).clicked()
-        {
-            app.build_feature(slug.to_string());
-        }
-    });
-}
-
 /// Which AI does which kind of work: the person's choice, or the one its strengths suggest.
-fn workers(app: &mut CraftApp, ui: &mut Ui) {
+pub(crate) fn workers(app: &mut CraftApp, ui: &mut Ui) {
     let cfg = app.hub.config();
     let agents: Vec<String> =
         cfg.backends.iter().filter(|b| b.config.enabled && b.config.kind == product_craft_ai::BackendKind::AgentCli).map(|b| b.config.name.clone()).collect();
@@ -316,6 +268,6 @@ mod tests {
         }
         features::add(d.path(), "Web chat", None).unwrap();
         let names: Vec<String> = rows(d.path()).iter().map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["overview.md", "architecture.md", "PLAN.md", "PLAN_ARCHIVE.md", "zeta.md", "web-chat.md", "round-2.md", "round-1.md"]);
+        assert_eq!(names, ["overview.md", "architecture.md", "PLAN.md", "zeta.md", "web-chat.md", "round-2.md", "round-1.md"]);
     }
 }
