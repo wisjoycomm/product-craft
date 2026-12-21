@@ -118,6 +118,21 @@ pub(crate) fn claude_sign_in(status: &serde_json::Value) -> Option<SignIn> {
     Some(SignIn { signed_in, billing, account })
 }
 
+/// Whether Claude Code sends its requests to a service other than Anthropic's: its
+/// `ANTHROPIC_BASE_URL`, from the environment or else the `env` of its `settings.json`, names
+/// another host. Such a gateway bills each request to its key, whatever `claude auth status` calls
+/// the token (it says `oauth_token` for `ANTHROPIC_AUTH_TOKEN`).
+pub(crate) fn claude_on_gateway(env_url: Option<&str>, settings: Option<&str>) -> bool {
+    let from_settings = settings
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|v| v.get("env")?.get("ANTHROPIC_BASE_URL")?.as_str().map(str::to_string));
+    let url = env_url.map(str::to_string).or(from_settings);
+    let Some(url) = url.as_deref().map(str::trim).filter(|u| !u.is_empty()) else { return false };
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let host = rest.split(['/', ':', '?']).next().unwrap_or_default().to_ascii_lowercase();
+    !host.is_empty() && host != "anthropic.com" && !host.ends_with(".anthropic.com")
+}
+
 /// Billing in `codex login status`'s answer: "Logged in using ChatGPT" for a plan, "Logged in
 /// using an API key - …" for a key (whose shown part is never read past these words).
 pub(crate) fn codex_billing(text: &str) -> Option<Billing> {
@@ -198,5 +213,15 @@ mod tests {
         assert_eq!(codex_billing("Logged in using an API key - sk-test***"), Some(Billing::ApiKey));
         assert_eq!(codex_billing("Logged in"), None);
         assert_eq!(codex_billing("Not logged in"), None);
+    }
+
+    #[test]
+    fn claude_code_on_a_gateway_is_billed_to_its_key() {
+        let settings = |url: &str| format!("{{\"env\":{{\"ANTHROPIC_BASE_URL\":\"{url}\"}}}}");
+        assert!(claude_on_gateway(None, Some(&settings("https://ai.adnx.vn"))));
+        assert!(claude_on_gateway(Some("http://localhost:4000/v1"), None));
+        assert!(!claude_on_gateway(None, Some(&settings("https://api.anthropic.com"))));
+        assert!(!claude_on_gateway(None, Some("{}")), "no base address: Anthropic itself");
+        assert!(!claude_on_gateway(Some("https://api.anthropic.com/"), Some(&settings("https://ai.adnx.vn"))), "the environment wins");
     }
 }

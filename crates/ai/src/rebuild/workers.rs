@@ -58,6 +58,19 @@ pub fn worker(cfg: &AiConfig, work: &str) -> Option<(BackendEntry, bool)> {
     wanted.iter().find_map(|w| agents(cfg).find(|b| text(b).contains(w))).map(|b| (b.clone(), false))
 }
 
+/// The coding agents that take over when the one at work can't go on: those in the fallback chain
+/// (Settings → AI) first, then the other enabled ones, in their listed order.
+pub fn standby(cfg: &AiConfig) -> Vec<BackendEntry> {
+    let chained = cfg.fallback_chain.iter().filter_map(|n| cfg.get(n));
+    let mut out: Vec<BackendEntry> = Vec::new();
+    for b in chained.chain(agents(cfg)).filter(|b| b.config.enabled && b.config.kind == BackendKind::AgentCli) {
+        if !out.iter().any(|o| o.config.name == b.config.name) {
+            out.push(b.clone());
+        }
+    }
+    out
+}
+
 /// Every kind of work and who does it.
 pub fn workers(cfg: &AiConfig) -> Vec<Worker> {
     WORKS
@@ -206,5 +219,21 @@ mod tests {
         assert_eq!(feature_builder(&cfg, &f).as_deref(), Some("Codex"), "the spec's own choice wins");
         f.builder = Some("Gone".into());
         assert_eq!(feature_builder(&cfg, &f).as_deref(), Some("Claude Sonnet"), "an unknown choice falls back to the area");
+    }
+
+    #[test]
+    fn the_standby_is_the_fallback_chain_first_then_the_other_coding_agents() {
+        let mut cfg = AiConfig::default();
+        cfg.upsert(agent("Claude", None));
+        let mut off = agent("Off", None);
+        off.config.enabled = false;
+        cfg.upsert(off);
+        let mut api = agent("adnx", None);
+        api.config.kind = BackendKind::OpenaiCompatible;
+        cfg.upsert(api);
+        cfg.upsert(agent("Codex", None));
+        cfg.fallback_chain = vec!["Codex".into(), "adnx".into(), "Gone".into()];
+        let names: Vec<String> = standby(&cfg).into_iter().map(|b| b.config.name).collect();
+        assert_eq!(names, ["Codex", "Claude"], "no API backend, nothing turned off, none twice");
     }
 }

@@ -353,14 +353,17 @@ pub struct Driver {
 }
 
 impl Driver {
-    /// The tester for `ws`: the AI chosen for testing, else the project's builder. Only Claude
-    /// Code, which can be held to our tools alone.
+    /// The tester for `ws`: the AI chosen for testing, the project's builder or any other coding
+    /// agent, the first that is Claude Code, which can be held to our tools alone.
     // ponytail: Claude Code only (`--tools ToolSearch` keeps its own file and shell tools away);
     // add another agent once it can be held the same way.
     pub fn pick(cfg: &crate::AiConfig, keys: &crate::keys::KeyStore, ws: &Workspace, logs: Option<PathBuf>) -> Option<Driver> {
-        let entry = super::workers::worker(cfg, "tester").map(|(b, _)| b).or_else(|| builder_backend(cfg, project_builder(cfg, ws)).ok())?;
-        let claude = entry.config.kind == BackendKind::AgentCli && crate::cli_agents::adapter_for(&entry.config.model).ids().contains(&"claude-code");
-        claude.then(|| Driver { key: crate::cli_agents::acp::key_for(keys, &entry.config.model, &entry.config.name, entry.config.kind), entry, logs })
+        let claude =
+            |e: &crate::BackendEntry| e.config.kind == BackendKind::AgentCli && crate::cli_agents::adapter_for(&e.config.model).ids().contains(&"claude-code");
+        // The chosen tester, the project's builder, then any other coding agent: the first that is Claude Code.
+        let chosen = super::workers::worker(cfg, "tester").map(|(b, _)| b).into_iter().chain(builder_backend(cfg, project_builder(cfg, ws)).ok());
+        let entry = chosen.chain(super::workers::standby(cfg)).find(|e| claude(e))?;
+        Some(Driver { key: crate::cli_agents::acp::key_for(keys, &entry.config.model, &entry.config.name, entry.config.kind), entry, logs })
     }
 
     /// Run `cases` of `feature` and say what was found, saving pictures to `dir`'s shots.

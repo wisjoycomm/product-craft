@@ -461,6 +461,8 @@ impl RebuildRun {
         };
         let r2 = running.clone();
         let key_store = hub.keys.clone();
+        // The coding agents that take over when this one can't go on.
+        let standby: Vec<crate::BackendEntry> = workers::standby(&cfg).into_iter().filter(|b| b.config.name != entry.config.name).collect();
         std::thread::Builder::new()
             .name("rebuild".into())
             .spawn(move || {
@@ -471,7 +473,23 @@ impl RebuildRun {
                 let _here = self_check::BuildingHere::new(&ws.root);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     ctx.load_asset_keys(&key_store);
-                    ctx.run(&mut ws, entry, api, extractor, kept_without_api, &opts)
+                    let (mut entry, mut api, mut extractor) = (entry, api, extractor);
+                    let mut tried = vec![entry.config.name.clone()];
+                    loop {
+                        let name = entry.config.name.clone();
+                        let r = ctx.run(&mut ws, entry, api.take(), extractor.take(), kept_without_api, &opts);
+                        let next = standby.iter().find(|b| !tried.contains(&b.config.name));
+                        match (r, next) {
+                            (Err(e), Some(next)) if hands_over(&e) && !ctx.stop.is_cancelled() => {
+                                let text = format!("{name} can't go on ({}). {} carries on with the build.", e.message, next.config.name);
+                                ctx.emit(RunEvent::Agent(AgentEvent::Status { text }));
+                                tried.push(next.config.name.clone());
+                                entry = next.clone();
+                                ctx.spend = Default::default();
+                            }
+                            (r, _) => break r,
+                        }
+                    }
                 }));
                 let (ok, message, paused) = run_outcome(result, &mut ws);
                 ctx.record_usage(None, &[]);
@@ -1130,7 +1148,7 @@ impl Worker {
                 adapter.check_remote_options(&entry.options, host, &stop)?;
             } else {
                 crate::cli_agents::check_builder_tools(adapter.as_ref(), &entry.config.model, &entry.options, &ws.root, &self.stop)?;
-                let program = crate::cli_agents::program_of(&entry.config, &entry.options)?;
+                let program = crate::cli_agents::program_of(&entry.config, &entry.options).map_err(another_ai)?;
                 // A saved path that's gone (an update moved it) or would start the wrong app runs another program: say which (#721).
                 if let Some(saved) = crate::cli_agents::replaced_program(&entry.options, &program) {
                     self.emit(RunEvent::Agent(AgentEvent::Status {
@@ -1139,8 +1157,10 @@ impl Worker {
                 }
                 let status = adapter.sign_in(&program);
                 if status.as_ref().map(|s| s.signed_in) == Some(false) {
-                    return Err(ToolError::new(ErrorCode::BadSettings, not_signed_in(&entry.config.model, adapter.signed_in_before()))
-                        .with_remediation(adapter.sign_in_fix().unwrap_or_default()));
+                    return Err(another_ai(
+                        ToolError::new(ErrorCode::BadSettings, not_signed_in(&entry.config.model, adapter.signed_in_before()))
+                            .with_remediation(adapter.sign_in_fix().unwrap_or_default()),
+                    ));
                 }
                 agent_billing = status.and_then(|s| s.billing);
             }
@@ -2051,8 +2071,10 @@ impl Worker {
                     let rate_limited = failure.kind == crate::FailureKind::RateLimited;
                     if rate_limited && limited >= RATE_LIMIT_TRIES {
                         let m = format!("The AI's rate limit hadn't lifted after {RATE_LIMIT_TRIES} more tries, so the build stopped. {}", e.message);
-                        return Err(ToolError::new(e.code, m)
-                            .with_remediation("Check the limits of this AI's account or plan, or choose another AI, then press Try again."));
+                        return Err(another_ai(
+                            ToolError::new(e.code, m)
+                                .with_remediation("Check the limits of this AI's account or plan, or choose another AI, then press Try again."),
+                        ));
                     }
                     let count = if rate_limited { &mut limited } else { &mut tries };
                     *count += 1;
@@ -2093,6 +2115,11 @@ impl Worker {
                     self.check_unknown_try(ws)?;
                     self.refresh_agent_cap(ws)?;
                     retry = true;
+                }
+                // The AI itself can't go on (signed out, out of credit, its allowance used up): the
+                // run hands the build to another one.
+                Err(e) if e.code == ErrorCode::ProgramFailed && agent.last_failure().is_some_and(crate::failure::TurnFailure::another_ai_may_work) => {
+                    return Err(another_ai(e));
                 }
                 r => return r,
             }
@@ -2576,6 +2603,21 @@ pub fn replaced_builder_notice(saved: &str, used: &str) -> String {
 /// The backend that builds: the one named while it is set up and on, else the Builder role's,
 /// else an agent app, else any enabled AI backend (which builds with our own agent loop and the
 /// Build tools).
+/// `e` marked as a failure another AI may get past (see [`hands_over`]).
+fn another_ai(e: ToolError) -> ToolError {
+    let mut details = e.details.clone().unwrap_or_else(|| json!({}));
+    if let Some(m) = details.as_object_mut() {
+        m.insert("another_ai".into(), json!(true));
+    }
+    e.with_details(details)
+}
+
+/// The builder stopped for a reason of its own (signed out, out of credit, its allowance used up,
+/// rate limited past our tries, not installed): another coding agent may carry on.
+fn hands_over(e: &ToolError) -> bool {
+    e.details.as_ref().and_then(|d| d.get("another_ai")).and_then(Value::as_bool) == Some(true)
+}
+
 pub fn builder_backend(cfg: &crate::AiConfig, named: Option<&str>) -> Result<crate::BackendEntry, ToolError> {
     if let Some(n) = named {
         let Some(entry) = cfg.get(n) else {

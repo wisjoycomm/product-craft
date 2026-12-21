@@ -516,7 +516,15 @@ fn project_study(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErr
     let logs = Some(crate::failure_log::dir_in(&ctx.session.config_dir()));
     let cancel = ctx.cancel.clone();
     let hub = AiHub::new(engine);
-    let plan = super::docs_study::StudyPlan { writer: &writer, reviewer: &reviewer, logs, rounds: p.rounds.unwrap_or(2), notes: p.notes, feature: p.feature };
+    let plan = super::docs_study::StudyPlan {
+        writer: &writer,
+        reviewer: &reviewer,
+        logs,
+        rounds: p.rounds.unwrap_or(2),
+        notes: p.notes,
+        feature: p.feature,
+        standby: super::workers::standby(&cfg),
+    };
     let out = super::docs_study::study(&hub, &plan, &mut ws, &cancel, &|s| ctx.report(None, s))?;
     Ok(ToolOutput::Value(json!({"project": ws.root, "study": out})))
 }

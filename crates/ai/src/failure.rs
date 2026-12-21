@@ -54,6 +54,15 @@ impl TurnFailure {
         Self { kind, retry_after_secs: None }
     }
 
+    /// The AI itself can't go on (signed out, out of credit, its plan's allowance used up, rate
+    /// limited, not installed): another AI may, so work carries on with the next one available.
+    pub fn another_ai_may_work(self) -> bool {
+        matches!(
+            self.kind,
+            FailureKind::Authentication | FailureKind::Billing | FailureKind::UsageLimit | FailureKind::RateLimited | FailureKind::MissingProgram
+        )
+    }
+
     pub fn retryable(self) -> bool {
         matches!(self.kind, FailureKind::Transient | FailureKind::RateLimited)
     }
