@@ -36,6 +36,15 @@ the chat.
    `core_unknown_add` instead of guessing.
 4. A `same as original` spec needs at least one acceptance case that compares our build with the
    original, side by side.
+5. A feature with screens lists its pictures under `## Reference images`, one per line:
+   `- <path> (<kind>): <screen>`. Kind `original`: the original's screen, matched exactly (put the
+   screenshots in `docs/references/<feature>/`). Kind `layout`: our own layout, matched in places and
+   sizes (a FigCraft render in `docs/design/`). Kind `art`: our final art, which replaces the layout
+   of the same screen. When the layout or the art changes, replace the picture at the same path or
+   add the `art` line; the spec and its acceptance cases keep comparing against it. A screen with no
+   picture is an open point for the user, never skipped. Many screens (a game) take one line naming
+   their folder, each picture named by its screen: adding a picture to it changes no spec and needs
+   no new approval.
 
 ## Taking from the original
 

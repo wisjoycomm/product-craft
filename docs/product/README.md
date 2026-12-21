@@ -32,6 +32,12 @@ person approves it before it is saved.
   committed to this repository or put in a release.
 - Whatever we take from the original must match it. A spec that says "same as the original" needs
   an acceptance case that compares the two side by side.
+- Every feature with screens lists the pictures they are compared with, under `## Reference images`
+  in its spec: `- <path> (original|layout|art): <screen>`. A copy is compared with the original's
+  screenshots; a product of our own with its layout (a FigCraft render) and, once there, its final
+  art, which replaces the layout. Updating the layout or art means replacing the picture at the same
+  path, so the spec keeps comparing against the current one. The Features tab and `docs/PLAN.md`
+  show how many pictures each feature has and which are missing.
 
 ## FigCraft
 

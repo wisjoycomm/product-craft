@@ -18,6 +18,22 @@
 //! A spec written by hand with no front matter is still a feature: titled by its first `# `
 //! heading, in draft.
 //!
+//! A feature with screens lists the pictures they're compared with, under a `Reference images`
+//! heading, one per line: the path (from the project folder), what it is in brackets, then the
+//! screen. `original`: the original's screen, matched exactly; `layout`: our layout (a FigCraft
+//! render), matched in position and size; `art`: our final art, which replaces the layout it covers.
+//!
+//! ```text
+//! ## Reference images
+//! - docs/references/web-chat/home.png (original): home, empty chat
+//! - docs/design/web-chat-home.png (layout): home, empty chat
+//! - docs/references/battle/ (original): every battle screen, one picture each
+//! ```
+//!
+//! A line can name a folder: its pictures are all references of that kind, each screen named by
+//! its file name, so a game's hundreds of screens are one line and a picture added to the folder
+//! needs no spec change (nor a new approval).
+//!
 //! `docs/PLAN.md` lists the features, one row each: the ones in work, then the done ones. It is
 //! written from the specs after every change here and when the project is read, so it never
 //! drifts and a merge conflict in it mends itself; a `PLAN.md` the person wrote is left alone.
@@ -78,6 +94,32 @@ impl FeatureStatus {
     }
 }
 
+/// What a reference image is: what our screen must match in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RefKind {
+    /// The original's screen: ours looks the same.
+    Original,
+    /// Our layout: the same places and sizes.
+    Layout,
+    /// Our final art: the same look. It replaces the layout of the same screen.
+    Art,
+}
+
+/// One picture a feature's screen is compared with.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct RefImage {
+    /// From the project folder, with `/`.
+    pub path: String,
+    pub kind: RefKind,
+    /// The screen or state it shows.
+    pub screen: String,
+    /// The file is there, or the folder has a picture in it.
+    pub exists: bool,
+    /// How many pictures: one for a file, those inside for a folder.
+    pub files: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Feature {
     /// The spec's file name without `.md`: how tools name the feature.
@@ -94,6 +136,9 @@ pub struct Feature {
     /// When its last build ended, at which commit, and how: written by its builds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_build: Option<String>,
+    /// The pictures its screens are compared with (`Reference images`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<RefImage>,
     pub path: PathBuf,
 }
 
@@ -171,9 +216,61 @@ pub fn read(path: &Path) -> Result<Feature, ToolError> {
         review_rounds: spec.review_rounds,
         area: spec.area,
         builder: spec.builder,
+        images: ref_images(&spec.body, path),
         last_build: spec.last_build,
         path: path.to_path_buf(),
     })
+}
+
+/// The `Reference images` lines of a spec's body. `spec` is its file, in `<app>/docs/specs`.
+fn ref_images(body: &str, spec: &Path) -> Vec<RefImage> {
+    let app = spec.parent().and_then(Path::parent).and_then(Path::parent).unwrap_or(Path::new(""));
+    let mut inside = false;
+    let mut out = Vec::new();
+    for line in body.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            inside = line.trim_start_matches('#').trim().eq_ignore_ascii_case("reference images");
+            continue;
+        }
+        let Some(item) = line.strip_prefix("- ").filter(|_| inside) else { continue };
+        let Some((path, rest)) = item.split_once('(') else { continue };
+        let Some((kind, screen)) = rest.split_once(')') else { continue };
+        let kind = match kind.trim().to_lowercase().as_str() {
+            "original" => RefKind::Original,
+            "layout" => RefKind::Layout,
+            "art" => RefKind::Art,
+            _ => continue,
+        };
+        let path = path.trim().trim_matches('`').replace('\\', "/");
+        let full = path.split('/').filter(|p| !p.is_empty()).fold(app.to_path_buf(), |p, part| p.join(part));
+        let files = if path.contains("..") {
+            0
+        } else if full.is_dir() {
+            pictures_in(&full)
+        } else {
+            usize::from(full.is_file())
+        };
+        out.push(RefImage { exists: files > 0, files, path, kind, screen: screen.trim_start_matches(':').trim().to_string() });
+    }
+    out
+}
+
+/// The pictures in `dir` and the folders under it.
+fn pictures_in(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| e.path())
+        .map(|p| {
+            if p.is_dir() {
+                pictures_in(&p)
+            } else {
+                let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+                usize::from(matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp"))
+            }
+        })
+        .sum()
 }
 
 /// `docs/specs` in `app`, with this system's separators.
@@ -277,6 +374,16 @@ pub fn record_build(app: &Path, ready: bool, note: &str) -> Result<Vec<Feature>,
         .inspect(|_| write_plan(app))
 }
 
+/// A feature's pictures for the plan: how many, and how many of them are missing.
+pub fn pictures(f: &Feature) -> String {
+    let missing = f.images.iter().filter(|i| !i.exists).count();
+    match (f.images.iter().map(|i| i.files).sum::<usize>(), missing) {
+        (0, 0) => "-".to_string(),
+        (n, 0) => n.to_string(),
+        (n, m) => format!("{n} ({m} missing)"),
+    }
+}
+
 /// The short id of the commit `app` is at, when it's a git checkout.
 fn head_commit(app: &Path) -> Option<String> {
     let out = product_craft_platform::process::Process::new("git")
@@ -317,14 +424,15 @@ pub fn write_plan(app: &Path) {
     let (done, open): (Vec<&Feature>, Vec<&Feature>) = sorted.into_iter().partition(|f| f.status == FeatureStatus::Done);
     let cell = |v: &Option<String>| v.as_deref().unwrap_or("-").replace('|', "/");
     let table = |rows: &[&Feature]| {
-        let mut s = String::from("| Feature | Status | Area | Built by | Last build | Spec |\n|---|---|---|---|---|---|\n");
+        let mut s = String::from("| Feature | Status | Area | Built by | Pictures | Last build | Spec |\n|---|---|---|---|---|---|---|\n");
         for f in rows {
             s.push_str(&format!(
-                "| {} | {} | {} | {} | {} | [spec](specs/{}.md) |\n",
+                "| {} | {} | {} | {} | {} | {} | [spec](specs/{}.md) |\n",
                 f.title.replace('|', "/"),
                 f.status.word(),
                 cell(&f.area),
                 cell(&f.builder),
+                pictures(f),
                 cell(&f.last_build),
                 f.slug
             ));
@@ -403,5 +511,30 @@ mod tests {
         std::fs::write(d.path().join("docs/PLAN.md"), "# My own plan\n").unwrap();
         add(d.path(), "Export", None).unwrap();
         assert_eq!(plan(), "# My own plan\n", "a plan the person wrote is never written over");
+    }
+
+    #[test]
+    fn a_spec_lists_its_reference_images_and_says_which_are_missing() {
+        let d = tempfile::tempdir().unwrap();
+        let f = add(d.path(), "Home", None).unwrap();
+        std::fs::create_dir_all(d.path().join("docs/references")).unwrap();
+        std::fs::write(d.path().join("docs/references/home.png"), b"png").unwrap();
+        std::fs::create_dir_all(d.path().join("docs/references/battle/win")).unwrap();
+        for p in ["battle/a.png", "battle/win/b.JPG", "battle/notes.txt"] {
+            std::fs::write(d.path().join("docs/references").join(p), b"x").unwrap();
+        }
+        let body = "\n## Reference images\n- docs/references/home.png (original): home, empty\n- `docs/design/home.png` (Layout) home\n- docs/references/battle/ (original): battles\n- docs/x.png (sketch): not a kind\n\n## Acceptance cases\n- a (original): not a picture\n";
+        std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
+        let f = read(&f.path).unwrap();
+        let got: Vec<(&str, RefKind, bool)> = f.images.iter().map(|i| (i.path.as_str(), i.kind, i.exists)).collect();
+        assert_eq!(
+            got,
+            [
+                ("docs/references/home.png", RefKind::Original, true),
+                ("docs/design/home.png", RefKind::Layout, false),
+                ("docs/references/battle/", RefKind::Original, true)
+            ]
+        );
+        assert_eq!(pictures(&f), "3 (1 missing)", "a folder counts the pictures in it and under it");
     }
 }

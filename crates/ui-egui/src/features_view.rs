@@ -7,7 +7,7 @@ use crate::i18n::tr;
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, widgets};
 use egui::{RichText, Ui};
-use product_craft_engine::features::{Feature, FeatureStatus};
+use product_craft_engine::features::{self, Feature, FeatureStatus};
 
 /// The project tabs: what the conversation, features and docs are at.
 pub const TAB_CONVERSATION: usize = 0;
@@ -46,7 +46,7 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     let rows: Vec<&Feature> = all.iter().filter(|f| (f.status == FeatureStatus::Done) == show_done).collect();
     egui::ScrollArea::both().id_salt("features-table").auto_shrink([false, false]).show(ui, |ui| {
         egui::Grid::new("features-grid").striped(true).spacing([theme::space::LG, theme::space::SM]).show(ui, |ui| {
-            for head in ["Feature", "Status", "Area", "Built by", "Last build", ""] {
+            for head in ["Feature", "Status", "Area", "Built by", "Pictures", "Last build", ""] {
                 ui.label(RichText::new(tr(head)).font(theme::semibold(theme::SMALL)).color(t.text_dim));
             }
             ui.end_row();
@@ -72,6 +72,12 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
                 });
                 if let Some(choice) = picked {
                     app.assign_feature(ws.root.clone(), f.slug.clone(), choice);
+                }
+                let missing = f.images.iter().any(|i| !i.exists);
+                let pics = ui.label(RichText::new(features::pictures(f)).size(theme::SMALL).color(if missing { t.danger } else { t.text_dim }));
+                if !f.images.is_empty() {
+                    let list: Vec<String> = f.images.iter().map(|i| format!("{} ({:?}){}", i.path, i.kind, if i.exists { "" } else { " ✗" })).collect();
+                    pics.on_hover_text(list.join("\n"));
                 }
                 ui.label(RichText::new(f.last_build.as_deref().unwrap_or("-")).size(theme::SMALL).color(t.text_dim));
                 next_step(app, ui, &ws.root, f);
