@@ -67,6 +67,10 @@ pub struct ServerOptions {
     pub allow_web: bool,
     /// Allow website capture tools (`web_site_capture`, `web_page_states_capture`) in restricted mode.
     pub allow_capture: bool,
+    /// Only these tools are listed and run (by id); empty: no such limit. It only narrows what the
+    /// rest allows: a tester that drives the app gets the tools that run and look at it, nothing
+    /// that reads code or changes files.
+    pub only: Vec<String>,
     pub max_response_bytes: usize,
     /// Lower the budget for a client known to take less (Claude Code), from its name in
     /// `initialize`. Off when the budget was set explicitly.
@@ -92,6 +96,7 @@ impl Default for ServerOptions {
             restricted: false,
             allow_web: false,
             allow_capture: false,
+            only: Vec::new(),
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
             budget_for_client: true,
         }
@@ -417,6 +422,12 @@ impl Server {
         Ok(args)
     }
 
+    /// `name` isn't one of the tools this server was limited to (`--only`).
+    fn outside_only(&self, name: &str) -> bool {
+        let id = self.engine.registry().canonical(name).unwrap_or(name);
+        !self.opts.only.is_empty() && !self.opts.only.iter().any(|t| t == id)
+    }
+
     fn visible(&self, set: Toolset) -> bool {
         self.opts.all_tools || self.enabled.lock().unwrap_or_else(PoisonError::into_inner).contains(&set)
     }
@@ -425,7 +436,7 @@ impl Server {
     /// one Clean room runs (the rest would only be refused). In restricted mode, tools that act on
     /// the machine or reach the network without allowance are omitted.
     fn listed(&self, s: &product_craft_engine::ToolSpec, clean: bool) -> bool {
-        if self.restricted_refusal(s.id).is_some() {
+        if self.restricted_refusal(s.id).is_some() || self.outside_only(s.id) {
             return false;
         }
         self.visible(s.toolset) && (!clean || product_craft_engine::clean_room::allows(s.id))
@@ -557,6 +568,10 @@ impl Server {
     }
 
     fn call_engine(&self, name: &str, args: Value, token: &CancelToken, progress_token: Option<&Value>, seq: Arc<AtomicU64>) -> Result<ToolOutput, ToolError> {
+        if self.outside_only(name) {
+            return Err(ToolError::new(product_craft_evidence::ErrorCode::FeatureMissing, format!("{name} isn't one of the tools this server runs."))
+                .with_details(json!({"reason": "not_in_only", "tool": name})));
+        }
         if let Some(err) = self.restricted_refusal(name) {
             return Err(err);
         }

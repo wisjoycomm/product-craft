@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// Folder name under each skills directory.
 pub const SKILL_DIR: &str = "product-craft";
 /// Bumped whenever the skill text changes.
-pub const SKILL_VERSION: &str = "4";
+pub const SKILL_VERSION: &str = "5";
 /// How an installed SKILL.md identifies itself as ours.
 pub const SKILL_PREFIX: &str = "---\nname: product-craft\n";
 const REFERENCE_MARKER: &str = "<!-- product-craft skill reference -->";

@@ -32,6 +32,12 @@ person approves it before it is saved.
   committed to this repository or put in a release.
 - Whatever we take from the original must match it. A spec that says "same as the original" needs
   an acceptance case that compares the two side by side.
+- Every feature with screens lists the pictures they are compared with, under `## Reference images`
+  in its spec: `- <path> (original|layout|art): <screen>`. A copy is compared with the original's
+  screenshots; a product of our own with its layout (a FigCraft render) and, once there, its final
+  art, which replaces the layout. Updating the layout or art means replacing the picture at the same
+  path, so the spec keeps comparing against the current one. The Features tab and `docs/PLAN.md`
+  show how many pictures each feature has and which are missing.
 
 ## FigCraft
 
@@ -86,5 +92,14 @@ names the computer, OS, git commit and app version.
 - Passes keep their evidence too, not only failures.
 - Reports are committed with the project, so another computer or a reviewer sees the same run.
 
-Still to build: the tool that reads the cases in `docs/product/specs/`, runs them and writes this
-report.
+`project_feature_test` (the **Test** button on a built feature) writes this run to
+`docs/tests/runs/<date-time>-<feature>/` for one feature, and a build that ends ready runs it by
+itself. It checks the project's own tests and each reference picture against ours of the same
+screen (saved by the build in `docs/tests/shots/<feature>/`), with a bar by kind: original 90%, art
+85%, layout 70%. A built feature is `done` only when every case was checked and passed.
+
+Each acceptance case is run by an AI tester (the **tester** work under Who does what; Claude Code
+only), from outside as a person would: it starts or opens what was built, clicks through it and
+takes pictures, with only the tools that do that (it can't read the code or change a file). It
+writes its steps, what it saw and its evidence for each case; a case it passes without evidence
+that's there is not counted as passed. With no such AI the cases are reported as not checked.

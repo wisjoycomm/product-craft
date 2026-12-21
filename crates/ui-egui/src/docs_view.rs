@@ -25,7 +25,7 @@ pub struct DocView {
     pub text: String,
 }
 
-/// The docs in `app_dir`, in reading order: overview, architecture, other docs, specs, reviews.
+/// The docs in `app_dir`, in reading order: overview, architecture, the plan, other docs, specs, reviews.
 pub fn rows(app_dir: &Path) -> Vec<DocRow> {
     let docs = app_dir.join("docs");
     let plain = |p: PathBuf| {
@@ -39,11 +39,12 @@ pub fn rows(app_dir: &Path) -> Vec<DocRow> {
         v
     };
     let mut top = md_in(&docs);
-    // Overview and architecture first, as a reader would start.
+    // Overview and architecture first, as a reader would start, then where the features stand.
     top.sort_by_key(|p| match p.file_stem().and_then(|s| s.to_str()) {
         Some("overview") => 0,
         Some("architecture") => 1,
-        _ => 2,
+        Some("PLAN") => 2,
+        _ => 3,
     });
     let mut out: Vec<DocRow> = top.into_iter().map(plain).collect();
     out.extend(features::list(app_dir).into_iter().map(|f| DocRow { path: f.path, title: f.title, feature: Some((f.slug, f.status)) }));
@@ -53,11 +54,15 @@ pub fn rows(app_dir: &Path) -> Vec<DocRow> {
     out
 }
 
-fn status_word(s: FeatureStatus) -> String {
+pub(crate) fn status_word(s: FeatureStatus) -> String {
     match s {
         FeatureStatus::Draft => tr("Draft"),
         FeatureStatus::NeedsApproval => tr("Waiting for you"),
         FeatureStatus::Approved => tr("Approved"),
+        FeatureStatus::Building => tr("Building"),
+        FeatureStatus::Built => tr("Built, to test"),
+        FeatureStatus::Failing => tr("Failing"),
+        FeatureStatus::Done => tr("Done"),
     }
 }
 
@@ -67,15 +72,6 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let Some(ws) = app.workspace.clone() else { return };
     let rows = app.facts.docs.clone();
-    // A new feature: its title here, then its spec is written and reviewed.
-    ui.horizontal(|ui| {
-        let field = ui.add(egui::TextEdit::singleline(&mut app.state.new_feature).hint_text(tr("New feature, e.g. \"Export to PDF\"")).desired_width(280.0));
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if (widgets::secondary(ui, Some("plus"), "Add a feature").clicked() || enter) && !app.studying_open() {
-            app.add_feature(app.state.new_feature.clone());
-        }
-    });
-    ui.add_space(theme::space::SM);
     if rows.is_empty() {
         ui.add_space(theme::space::LG);
         ui.label(RichText::new(tr("No docs yet. Study the project to write them from its code.")).color(t.text_dim));
@@ -129,8 +125,7 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
             });
             ui.horizontal_wrapped(|ui| {
                 if let Some((slug, status)) = &view.row.feature {
-                    if *status != FeatureStatus::Approved
-                        && widgets::primary(ui, "Approve").on_hover_text(tr("This spec is right: its feature can be built from it.")).clicked()
+                    if !status.agreed() && widgets::primary(ui, "Approve").on_hover_text(tr("This spec is right: its feature can be built from it.")).clicked()
                     {
                         app.approve_feature(ws.root.clone(), slug.clone());
                     }
@@ -158,7 +153,64 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     });
 }
 
+/// Which AI does which kind of work: the person's choice, or the one its strengths suggest.
+pub(crate) fn workers(app: &mut CraftApp, ui: &mut Ui) {
+    let cfg = app.hub.config();
+    let agents: Vec<String> =
+        cfg.backends.iter().filter(|b| b.config.enabled && b.config.kind == product_craft_ai::BackendKind::AgentCli).map(|b| b.config.name.clone()).collect();
+    egui::CollapsingHeader::new(RichText::new(tr("Who does what")).font(theme::semibold(theme::SMALL)))
+        .id_salt("docs-workers")
+        .icon(widgets::disclosure_icon)
+        .show(ui, |ui| {
+            for w in product_craft_ai::rebuild::workers::workers(&cfg) {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr(&w.covers)).size(theme::SMALL)).on_hover_text(&w.work);
+                    let shown = match (&w.backend, w.chosen) {
+                        (Some(b), true) => b.clone(),
+                        (Some(b), false) => format!("{b} ({})", tr("suggested")),
+                        (None, _) => tr("the project's builder"),
+                    };
+                    let mut picked: Option<Option<String>> = None;
+                    widgets::combo(ui, widgets::dropdown(("worker", &w.work)), 220.0, shown, |ui| {
+                        if widgets::menu_item(ui, !w.chosen, tr("Suggested by its strengths")).clicked() {
+                            picked = Some(None);
+                        }
+                        for a in &agents {
+                            if widgets::menu_item(ui, w.chosen && w.backend.as_deref() == Some(a), a).clicked() {
+                                picked = Some(Some(a.clone()));
+                            }
+                        }
+                    });
+                    if let Some(choice) = picked {
+                        app.act("ai_worker_set", serde_json::json!({"work": w.work, "backend": choice}), tr("Choose who does a kind of work"));
+                    }
+                });
+            }
+        });
+}
+
 impl CraftApp {
+    /// Test a feature: its report and evidence go to docs/tests/runs (`project_feature_test`).
+    pub fn test_feature(&mut self, feature: String) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        self.act("project_feature_test", serde_json::json!({"project": root, "feature": feature}), tr("Test the feature"));
+    }
+
+    /// Export a feature's screens from the project's design as its reference pictures (`project_design_export`).
+    pub fn export_design(&mut self, feature: String) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        self.act("project_design_export", serde_json::json!({"project": root, "feature": feature}), tr("Export the design"));
+    }
+
+    /// Choose the AI that builds one feature (`project_feature_assign`).
+    pub fn assign_feature(&mut self, project: PathBuf, feature: String, builder: Option<String>) {
+        self.act(
+            "project_feature_assign",
+            serde_json::json!({"project": project, "feature": feature, "builder": builder}),
+            tr("Choose who builds the feature"),
+        );
+    }
+
     /// Open a doc in the app the computer uses for Markdown (`project_open_folder` with `doc`).
     pub fn open_doc_outside(&mut self, root: &Path, path: &Path) {
         let Some(rel) = self.workspace.as_ref().and_then(|w| path.strip_prefix(w.app_dir()).ok()) else { return };
@@ -229,6 +281,6 @@ mod tests {
         }
         features::add(d.path(), "Web chat", None).unwrap();
         let names: Vec<String> = rows(d.path()).iter().map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["overview.md", "architecture.md", "zeta.md", "web-chat.md", "round-2.md", "round-1.md"]);
+        assert_eq!(names, ["overview.md", "architecture.md", "PLAN.md", "zeta.md", "web-chat.md", "round-2.md", "round-1.md"]);
     }
 }

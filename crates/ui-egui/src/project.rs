@@ -1167,6 +1167,10 @@ pub struct Facts {
     pub parts: Vec<String>,
     /// Its own docs, in reading order.
     pub docs: Vec<crate::docs_view::DocRow>,
+    /// Its features, from their specs.
+    pub features: Vec<product_craft_engine::features::Feature>,
+    /// It has a design in docs/design that FigCraft opens.
+    pub design: bool,
 }
 
 impl Facts {
@@ -1182,11 +1186,21 @@ impl Facts {
             // A failed generation that may have been charged has a cost but no file.
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
             open_questions: product_craft_ai::rebuild::self_check::open_questions(ws).into_iter().map(|u| u.question).collect(),
-            docs: crate::docs_view::rows(&dir),
+            docs: {
+                // The plan follows the specs, also after a merge brought new ones in.
+                if ws.manifest.app_in_root {
+                    product_craft_engine::features::write_plan(&dir);
+                }
+                crate::docs_view::rows(&dir)
+            },
+            features: product_craft_engine::features::list(&dir),
+            design: std::fs::read_dir(dir.join("docs").join("design")).into_iter().flatten().flatten().any(|e| {
+                e.path().extension().is_some_and(|x| ["figcraft", "fig", "penpot", "sketch", "xd"].contains(&x.to_string_lossy().to_lowercase().as_str()))
+            }),
             parts: if ws.manifest.target == TargetRef::None { product_craft_engine::outputs::runnable_parts(&dir) } else { Vec::new() },
             docs_pending: ws.manifest.target == TargetRef::None && ws.manifest.app_in_root && {
                 let specs = product_craft_engine::features::list(&dir);
-                specs.is_empty() || specs.iter().any(|f| f.status != product_craft_engine::features::FeatureStatus::Approved)
+                specs.is_empty() || specs.iter().any(|f| !f.status.agreed())
             },
         }
     }
@@ -1214,6 +1228,28 @@ impl CraftApp {
         }
         let title = if feature.is_some() { tr("Study the feature") } else { tr("Study the project") };
         self.act("project_study", serde_json::json!({"project": root, "notes": notes, "feature": feature}), title);
+    }
+
+    /// Build one approved feature of the open project, by the AI that suits it (as
+    /// `project_feature_build` chooses): a follow-up asked to keep to its spec.
+    pub fn build_feature(&mut self, slug: String) {
+        let Some(ws) = self.workspace.clone() else { return };
+        let feature = match product_craft_engine::features::find(&ws.app_dir(), &slug) {
+            Ok(f) if f.status.agreed() => f,
+            Ok(f) => return self.toast(trf("{feature}'s spec isn't approved yet.", &[("feature", &f.title)]), true),
+            Err(e) => return self.toast(e.for_people(), true),
+        };
+        let wanted = product_craft_ai::rebuild::workers::feature_builder(&self.hub.config(), &feature).or_else(|| ws.manifest.builder.clone());
+        let Some(backend) = self.builder_backend(wanted.as_deref()) else { return self.need_builder(false) };
+        let message = product_craft_ai::rebuild::workers::build_request(&feature);
+        self.project_tab = crate::features_view::TAB_CONVERSATION;
+        self.state.feed.push(FeedItem::User(UserItem::new(message.clone(), Vec::new())));
+        if let Err(e) = product_craft_engine::features::set_status(&feature, product_craft_engine::features::FeatureStatus::Building, false) {
+            log::warn!("{} not marked as building: {}", feature.slug, e.message);
+        }
+        let ws = Workspace::open(&ws.root).unwrap_or(ws);
+        let opts = self.run_options(Some(backend), Some(message.clone()), Some(message), Vec::new());
+        self.start_run_with(ws, opts);
     }
 
     /// Start one part of the open project (`project_play` with `part`).
@@ -1596,16 +1632,17 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
     }
     let waiting = app.open_run().filter(|r| r.is_running()).map(RebuildRun::waiting).unwrap_or_default();
     egui::CentralPanel::default().frame(egui::Frame::new().fill(t.canvas).inner_margin(chat::PANE_MARGIN)).show(ui, |ui| {
-        // A project with docs of its own reads them in a tab beside the conversation.
-        if !app.facts.docs.is_empty() || app.docs_tab {
-            let picked = widgets::segmented(ui, &["Conversation", "Docs"], usize::from(app.docs_tab), theme::ControlSize::Small);
+        // A project with docs of its own has its features and docs in tabs beside the conversation.
+        if !app.facts.docs.is_empty() || app.project_tab != crate::features_view::TAB_CONVERSATION {
+            let picked = widgets::segmented(ui, &["Conversation", "Features", "Docs"], app.project_tab, theme::ControlSize::Small);
             if let Some(i) = picked {
-                app.docs_tab = i == 1;
+                app.project_tab = i;
             }
             ui.add_space(theme::space::SM);
-            if app.docs_tab {
-                crate::docs_view::tab(app, ui);
-                return;
+            match app.project_tab {
+                crate::features_view::TAB_FEATURES => return crate::features_view::tab(app, ui),
+                crate::features_view::TAB_DOCS => return crate::docs_view::tab(app, ui),
+                _ => {}
             }
         }
         let width = ui.available_width();

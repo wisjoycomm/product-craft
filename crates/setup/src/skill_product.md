@@ -16,6 +16,7 @@ Everything about the product lives in the project folder, so it moves with git a
 | Path | Holds |
 |---|---|
 | `docs/specs/<feature>.md` | One feature per file: what it does, where it came from, how faithful it must be, acceptance cases |
+| `docs/PLAN.md` | Where each feature stands (draft, needs_approval, approved, building, failing, done) and its last build. Written from the specs' front matter: read it, change the specs, never edit it by hand. A failing feature is built again until it passes |
 | `docs/references/<name>.md` | What was studied: name and version, where it came from, what was taken |
 | `docs/design/` | `.figcraft` files and the PNGs rendered from them |
 | `docs/tests/` | Test cases written from the specs, and the report of each run |
@@ -35,6 +36,15 @@ the chat.
    `core_unknown_add` instead of guessing.
 4. A `same as original` spec needs at least one acceptance case that compares our build with the
    original, side by side.
+5. A feature with screens lists its pictures under `## Reference images`, one per line:
+   `- <path> (<kind>): <screen>`. Kind `original`: the original's screen, matched exactly (put the
+   screenshots in `docs/references/<feature>/`). Kind `layout`: our own layout, matched in places and
+   sizes (a FigCraft render in `docs/design/`). Kind `art`: our final art, which replaces the layout
+   of the same screen. When the layout or the art changes, replace the picture at the same path or
+   add the `art` line; the spec and its acceptance cases keep comparing against it. A screen with no
+   picture is an open point for the user, never skipped. Many screens (a game) take one line naming
+   their folder, each picture named by its screen: adding a picture to it changes no spec and needs
+   no new approval.
 
 ## Taking from the original
 
@@ -56,8 +66,13 @@ the chat.
 
 ## Testing: report and evidence
 
-Every test run writes `docs/tests/runs/<date-time>/`, which holds `report.md`, `evidence/` (the
-`core_evidence_export` bundle), `shots/` and `logs/`.
+`project_feature_test` tests one feature and writes `docs/tests/runs/<date-time>-<feature>/` with
+`report.md`, `shots/` and `logs/`; a build that ends ready runs it by itself. It checks the project's
+own tests, and each reference picture against ours of the same screen, which the build saves to
+`docs/tests/shots/<feature>/<the picture's name>`. Each acceptance case is run by an AI tester from
+outside (only the tools that start, look at and click through the app); a pass needs evidence that's
+there, else the case is not checked. A build that ends ready makes a feature `built`; only a test that
+checked and passed every case makes it `done`, a failed case makes it `failing`.
 
 - For each case, record the spec and case, the steps, the expected and actual result, the status
   (`pass`, `fail` or `unmeasured`), and the evidence: `ev_…` ids plus picture and log paths.

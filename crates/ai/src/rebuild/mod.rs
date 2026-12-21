@@ -19,6 +19,7 @@
 
 use crate::cli_agents::{Builder, CliSpec};
 use crate::{AgentEvent, AiHub, BackendKind, Conversation, Role};
+use product_craft_engine::features;
 use product_craft_engine::inbox::{Answer, Inbox, InboxDir, Request};
 use product_craft_engine::project::{Project, Purpose};
 use product_craft_engine::questions::AskedQuestion;
@@ -62,9 +63,11 @@ mod spending;
 pub mod stacks;
 pub mod stand_in;
 mod study;
+pub mod tester;
 #[cfg(test)]
 mod tests;
 pub mod tools;
+pub mod workers;
 
 use brief::*;
 pub use kinds::{
@@ -1479,6 +1482,20 @@ impl Worker {
             n => summary.push_str(&format!(" {n} questions about the original are still open.")),
         }
         ws.set_status(Status::Ready, summary.clone())?;
+        // A feature being built is built once its build ends ready, and its test runs then: done
+        // only when every case was checked and passed.
+        let built = features::record_build(&ws.app_dir(), true, &summary)?;
+        // The session is read and let go before the test, which can take minutes.
+        let driver = (!built.is_empty())
+            .then(|| self.engine.try_session().map(|s| (crate::AiConfig::from_settings(&s.settings), crate::failure_log::dir_in(&s.config_dir()))))
+            .flatten()
+            .and_then(|(cfg, logs)| tester::Driver::pick(&cfg, &self.keys, ws, Some(logs)));
+        for f in built {
+            match tester::test_feature(ws, &f, driver.as_ref(), &self.stop) {
+                Ok(run) => self.emit(RunEvent::Step { step: Step::Done, text: format!("Tested {}: {}", f.title, run.feature.last_test.unwrap_or_default()) }),
+                Err(e) => log::warn!("{} wasn't tested: {}", f.slug, e.message),
+            }
+        }
         self.emit(RunEvent::Step { step: Step::Done, text: summary.clone() });
         if matches!(ws.manifest.target, TargetRef::Website { .. }) {
             let list = match kinds::carry_over::pages(ws) {
@@ -2384,13 +2401,22 @@ fn run_outcome(result: Result<Result<String, ToolError>, Box<dyn std::any::Any +
         Ok(Err(e)) => {
             let msg = e.for_people();
             let _ = ws.set_status(Status::NeedsYou, msg.clone());
+            failed_features(ws, &msg);
             (false, msg, false)
         }
         Err(_) => {
             let msg = "The workflow hit a bug and stopped safely. Your files are untouched.".to_string();
             let _ = ws.set_status(Status::NeedsYou, msg.clone());
+            failed_features(ws, &msg);
             (false, msg, false)
         }
+    }
+}
+
+/// A build that ended without being ready leaves the feature it was building failing, saying why.
+fn failed_features(ws: &Workspace, why: &str) {
+    if let Err(e) = features::record_build(&ws.app_dir(), false, why) {
+        log::warn!("the features being built weren't marked failing: {}", e.message);
     }
 }
 

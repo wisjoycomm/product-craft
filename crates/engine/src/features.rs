@@ -5,8 +5,12 @@
 //! ```text
 //! ---
 //! feature: Web chat
-//! status: approved          # draft · needs_approval · approved
+//! status: approved          # draft · needs_approval · approved · building · built · failing · done
 //! review_rounds: 2
+//! area: frontend            # what kind of work it is: who builds it (optional)
+//! builder: Codex            # the AI that builds it, chosen for this feature (optional)
+//! last_build: 2026-12-21 · a1b2c3d · ready: 5 of 5 checks passed   # written by its builds
+//! last_test: 2026-12-21 · a1b2c3d · passed 7 of 7 · docs/tests/runs/…   # written by its tests
 //! ---
 //! # Web chat
 //! …the spec…
@@ -14,6 +18,26 @@
 //!
 //! A spec written by hand with no front matter is still a feature: titled by its first `# `
 //! heading, in draft.
+//!
+//! A feature with screens lists the pictures they're compared with, under a `Reference images`
+//! heading, one per line: the path (from the project folder), what it is in brackets, then the
+//! screen. `original`: the original's screen, matched exactly; `layout`: our layout (a FigCraft
+//! render), matched in position and size; `art`: our final art, which replaces the layout it covers.
+//!
+//! ```text
+//! ## Reference images
+//! - docs/references/web-chat/home.png (original): home, empty chat
+//! - docs/design/web-chat-home.png (layout): home, empty chat
+//! - docs/references/battle/ (original): every battle screen, one picture each
+//! ```
+//!
+//! A line can name a folder: its pictures are all references of that kind, each screen named by
+//! its file name, so a game's hundreds of screens are one line and a picture added to the folder
+//! needs no spec change (nor a new approval).
+//!
+//! `docs/PLAN.md` lists the features, one row each: the ones in work, then the done ones. It is
+//! written from the specs after every change here and when the project is read, so it never
+//! drifts and a merge conflict in it mends itself; a `PLAN.md` the person wrote is left alone.
 
 use product_craft_evidence::ToolError;
 use product_craft_platform::write_atomic;
@@ -24,7 +48,7 @@ use std::path::{Path, PathBuf};
 /// Where specs live, under the app's folder.
 pub const SPECS_DIR: &str = "docs/specs";
 
-/// Where a feature's study stands. Build and check progress are run records, not kept here.
+/// Where a feature stands: its study, then its build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FeatureStatus {
@@ -34,24 +58,71 @@ pub enum FeatureStatus {
     NeedsApproval,
     /// The person approved the spec: the feature can be built.
     Approved,
+    /// Its build started and hasn't ended yet.
+    Building,
+    /// Its build ended ready; its test hasn't passed it yet (or couldn't check everything).
+    Built,
+    /// Its last build or test failed: `last_build` or `last_test` says why. Build it again to retry.
+    Failing,
+    /// Its test passed: every acceptance case and picture checked.
+    Done,
 }
 
 impl FeatureStatus {
-    fn word(self) -> &'static str {
+    pub fn word(self) -> &'static str {
         match self {
             Self::Draft => "draft",
             Self::NeedsApproval => "needs_approval",
             Self::Approved => "approved",
+            Self::Building => "building",
+            Self::Built => "built",
+            Self::Failing => "failing",
+            Self::Done => "done",
         }
+    }
+
+    /// The person agreed to the spec: approved, being built or built.
+    pub fn agreed(self) -> bool {
+        matches!(self, Self::Approved | Self::Building | Self::Built | Self::Failing | Self::Done)
     }
 
     fn parse(s: &str) -> Self {
         match s.trim() {
             "approved" => Self::Approved,
+            "building" => Self::Building,
+            "built" => Self::Built,
+            "failing" => Self::Failing,
+            "done" => Self::Done,
             "needs_approval" => Self::NeedsApproval,
             _ => Self::Draft,
         }
     }
+}
+
+/// What a reference image is: what our screen must match in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RefKind {
+    /// The original's screen: ours looks the same.
+    Original,
+    /// Our layout: the same places and sizes.
+    Layout,
+    /// Our final art: the same look. It replaces the layout of the same screen.
+    Art,
+}
+
+/// One picture a feature's screen is compared with.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct RefImage {
+    /// From the project folder, with `/`.
+    pub path: String,
+    pub kind: RefKind,
+    /// The screen or state it shows.
+    pub screen: String,
+    /// The file is there, or the folder has a picture in it.
+    pub exists: bool,
+    /// How many pictures: one for a file, those inside for a folder.
+    pub files: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -61,6 +132,21 @@ pub struct Feature {
     pub title: String,
     pub status: FeatureStatus,
     pub review_rounds: u32,
+    /// What kind of work it is (`frontend`, `backend`…), as its study wrote: which worker builds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
+    /// The AI chosen to build this feature, over the one its area or the project would get.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub builder: Option<String>,
+    /// When its last build ended, at which commit, and how: written by its builds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_build: Option<String>,
+    /// When its last test ran, at which commit, its result and its report: written by its tests.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_test: Option<String>,
+    /// The pictures its screens are compared with (`Reference images`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<RefImage>,
     pub path: PathBuf,
 }
 
@@ -69,12 +155,17 @@ struct Spec {
     title: Option<String>,
     status: FeatureStatus,
     review_rounds: u32,
+    area: Option<String>,
+    builder: Option<String>,
+    last_build: Option<String>,
+    last_test: Option<String>,
     body: String,
 }
 
 fn parse(text: &str) -> Spec {
     let text = text.replace("\r\n", "\n");
-    let mut spec = Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, body: text.clone() };
+    let mut spec =
+        Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, area: None, builder: None, last_build: None, last_test: None, body: text.clone() };
     if let Some(rest) = text.strip_prefix("---\n")
         && let Some((head, body)) = rest.split_once("\n---\n")
     {
@@ -84,6 +175,10 @@ fn parse(text: &str) -> Spec {
                 "feature" if !value.is_empty() => spec.title = Some(value.to_string()),
                 "status" => spec.status = FeatureStatus::parse(value),
                 "review_rounds" => spec.review_rounds = value.parse().unwrap_or(0),
+                "area" if !value.is_empty() => spec.area = Some(value.to_lowercase()),
+                "builder" if !value.is_empty() => spec.builder = Some(value.to_string()),
+                "last_build" if !value.is_empty() => spec.last_build = Some(value.to_string()),
+                "last_test" if !value.is_empty() => spec.last_test = Some(value.to_string()),
                 _ => {}
             }
         }
@@ -92,8 +187,18 @@ fn parse(text: &str) -> Spec {
     spec
 }
 
-fn render(title: &str, status: FeatureStatus, review_rounds: u32, body: &str) -> String {
-    format!("---\nfeature: {title}\nstatus: {}\nreview_rounds: {review_rounds}\n---\n{body}", status.word())
+fn render(title: &str, spec: &Spec) -> String {
+    let optional = |key: &str, v: &Option<String>| v.as_ref().map(|v| format!("{key}: {v}\n")).unwrap_or_default();
+    format!(
+        "---\nfeature: {title}\nstatus: {}\nreview_rounds: {}\n{}{}{}{}---\n{}",
+        spec.status.word(),
+        spec.review_rounds,
+        optional("area", &spec.area),
+        optional("builder", &spec.builder),
+        optional("last_build", &spec.last_build),
+        optional("last_test", &spec.last_test),
+        spec.body
+    )
 }
 
 /// A file name for `title`: lower-case letters and digits (any script), `-` between words.
@@ -116,7 +221,69 @@ pub fn read(path: &Path) -> Result<Feature, ToolError> {
     let slug = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let heading = || spec.body.lines().find_map(|l| l.strip_prefix("# ")).map(|t| t.trim().to_string());
     let title = spec.title.clone().or_else(heading).unwrap_or_else(|| slug.clone());
-    Ok(Feature { slug, title, status: spec.status, review_rounds: spec.review_rounds, path: path.to_path_buf() })
+    Ok(Feature {
+        slug,
+        title,
+        status: spec.status,
+        review_rounds: spec.review_rounds,
+        area: spec.area,
+        builder: spec.builder,
+        images: ref_images(&spec.body, path),
+        last_build: spec.last_build,
+        last_test: spec.last_test,
+        path: path.to_path_buf(),
+    })
+}
+
+/// The `Reference images` lines of a spec's body. `spec` is its file, in `<app>/docs/specs`.
+fn ref_images(body: &str, spec: &Path) -> Vec<RefImage> {
+    let app = spec.parent().and_then(Path::parent).and_then(Path::parent).unwrap_or(Path::new(""));
+    let mut inside = false;
+    let mut out = Vec::new();
+    for line in body.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            inside = line.trim_start_matches('#').trim().eq_ignore_ascii_case("reference images");
+            continue;
+        }
+        let Some(item) = line.strip_prefix("- ").filter(|_| inside) else { continue };
+        let Some((path, rest)) = item.split_once('(') else { continue };
+        let Some((kind, screen)) = rest.split_once(')') else { continue };
+        let kind = match kind.trim().to_lowercase().as_str() {
+            "original" => RefKind::Original,
+            "layout" => RefKind::Layout,
+            "art" => RefKind::Art,
+            _ => continue,
+        };
+        let path = path.trim().trim_matches('`').replace('\\', "/");
+        let full = path.split('/').filter(|p| !p.is_empty()).fold(app.to_path_buf(), |p, part| p.join(part));
+        let files = if path.contains("..") {
+            0
+        } else if full.is_dir() {
+            pictures_in(&full)
+        } else {
+            usize::from(full.is_file())
+        };
+        out.push(RefImage { exists: files > 0, files, path, kind, screen: screen.trim_start_matches(':').trim().to_string() });
+    }
+    out
+}
+
+/// The pictures in `dir` and the folders under it.
+fn pictures_in(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| e.path())
+        .map(|p| {
+            if p.is_dir() {
+                pictures_in(&p)
+            } else {
+                let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+                usize::from(matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp"))
+            }
+        })
+        .sum()
 }
 
 /// `docs/specs` in `app`, with this system's separators.
@@ -156,17 +323,249 @@ pub fn add(app: &Path, title: &str, request: Option<&str>) -> Result<Feature, To
         );
     }
     let asked = request.map(str::trim).filter(|r| !r.is_empty()).map(|r| format!("\n> {r}\n")).unwrap_or_default();
-    write_atomic(&path, render(title, FeatureStatus::Draft, 0, &format!("# {title}\n{asked}")).as_bytes())?;
+    let spec = Spec {
+        title: None,
+        status: FeatureStatus::Draft,
+        review_rounds: 0,
+        area: None,
+        builder: None,
+        last_build: None,
+        last_test: None,
+        body: format!("# {title}\n{asked}"),
+    };
+    write_atomic(&path, render(title, &spec).as_bytes())?;
+    write_plan(app);
     read(&path)
 }
 
 /// Change a feature's status, keeping its spec. `reviewed` counts one more review round.
 pub fn set_status(feature: &Feature, status: FeatureStatus, reviewed: bool) -> Result<Feature, ToolError> {
     let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
-    let spec = parse(&text);
-    let rounds = spec.review_rounds + u32::from(reviewed);
-    write_atomic(&feature.path, render(&feature.title, status, rounds, &spec.body).as_bytes())?;
+    let mut spec = parse(&text);
+    spec.status = status;
+    spec.review_rounds += u32::from(reviewed);
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
     read(&feature.path)
+}
+
+/// Make `path` one of a feature's reference images, of `kind`, for `screen`: its line under
+/// `## Reference images` is replaced when there, else added (with the heading when the spec has none).
+pub fn set_reference(feature: &Feature, path: &str, kind: RefKind, screen: &str) -> Result<Feature, ToolError> {
+    let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = parse(&text);
+    let word = match kind {
+        RefKind::Original => "original",
+        RefKind::Layout => "layout",
+        RefKind::Art => "art",
+    };
+    let line = format!("- {path} ({word}): {screen}");
+    let mut lines: Vec<String> = spec.body.lines().map(String::from).collect();
+    let heading =
+        lines.iter().position(|l| l.trim().trim_start_matches('#').trim().eq_ignore_ascii_case("reference images") && l.trim_start().starts_with('#'));
+    match heading {
+        Some(h) => {
+            let end = lines.iter().skip(h + 1).position(|l| l.trim_start().starts_with('#')).map_or(lines.len(), |i| h + 1 + i);
+            let same = (h + 1..end).find(|&i| lines[i].trim().strip_prefix("- ").is_some_and(|r| r.trim_start_matches('`').starts_with(path)));
+            match same {
+                Some(i) => lines[i] = line,
+                None => {
+                    let last = (h + 1..end).rev().find(|&i| !lines[i].trim().is_empty()).unwrap_or(h);
+                    lines.insert(last + 1, line);
+                }
+            }
+        }
+        None => {
+            lines.push(String::new());
+            lines.push("## Reference images".to_string());
+            lines.push(line);
+        }
+    }
+    spec.body = lines.join("\n") + "\n";
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
+    read(&feature.path)
+}
+
+/// Choose the AI that builds a feature (`None`: the one its area or the project gets), keeping its spec.
+pub fn set_builder(feature: &Feature, builder: Option<&str>) -> Result<Feature, ToolError> {
+    let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = parse(&text);
+    spec.builder = builder.map(str::trim).filter(|b| !b.is_empty()).map(String::from);
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
+    read(&feature.path)
+}
+
+/// The first line of a plan this writes: a file without it is the person's and stays.
+const PLAN_MARK: &str = "<!-- Written by Product Craft from docs/specs; edit the specs, not this file. -->";
+
+/// The plan files for the app that `spec` (`<app>/docs/specs/x.md`) belongs to.
+fn plan_beside(spec: &Path) {
+    if let Some(app) = spec.parent().and_then(Path::parent).and_then(Path::parent) {
+        write_plan(app);
+    }
+}
+
+/// The features that were building: their build ended, `ready` or not, with `note` saying how.
+/// Each keeps when, at which commit and how in `last_build`; a ready one is built (its test makes it
+/// done), the others failing.
+pub fn record_build(app: &Path, ready: bool, note: &str) -> Result<Vec<Feature>, ToolError> {
+    let building: Vec<Feature> = list(app).into_iter().filter(|f| f.status == FeatureStatus::Building).collect();
+    if building.is_empty() {
+        return Ok(building);
+    }
+    let (_, date, _) = crate::journal::now_utc();
+    let commit = head_commit(app).map(|c| format!(" · {c}")).unwrap_or_default();
+    let note: String = note.lines().next().unwrap_or_default().trim().chars().take(160).collect();
+    let line = format!("{date}{commit} · {}: {note}", if ready { "ready" } else { "failed" });
+    let status = if ready { FeatureStatus::Built } else { FeatureStatus::Failing };
+    building
+        .iter()
+        .map(|f| {
+            let text = std::fs::read_to_string(&f.path).map_err(|e| ToolError::io(f.path.display(), e))?;
+            let mut spec = parse(&text);
+            spec.status = status;
+            spec.last_build = Some(line.clone());
+            write_atomic(&f.path, render(&f.title, &spec).as_bytes())?;
+            read(&f.path)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .inspect(|_| write_plan(app))
+}
+
+/// How a feature's test ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TestVerdict {
+    /// Every case was checked and passed: the feature is done.
+    Passed,
+    /// A case failed: the feature is failing, to build again.
+    Failed,
+    /// Nothing failed, but not everything could be checked: the feature stays as it was.
+    Unmeasured,
+}
+
+/// Keep a test's result (`line`: its counts and report) in the spec: passed is done, failed is failing.
+pub fn record_test(feature: &Feature, verdict: TestVerdict, line: &str) -> Result<Feature, ToolError> {
+    let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = parse(&text);
+    let app = feature.path.parent().and_then(Path::parent).and_then(Path::parent).unwrap_or(Path::new("."));
+    let (_, date, _) = crate::journal::now_utc();
+    let commit = head_commit(app).map(|c| format!(" · {c}")).unwrap_or_default();
+    spec.last_test = Some(format!("{date}{commit} · {line}"));
+    match verdict {
+        TestVerdict::Passed => spec.status = FeatureStatus::Done,
+        TestVerdict::Failed => spec.status = FeatureStatus::Failing,
+        TestVerdict::Unmeasured => {}
+    }
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
+    read(&feature.path)
+}
+
+/// The items under a spec's `Acceptance cases` heading: its bullets and numbered lines.
+pub fn acceptance_cases(feature: &Feature) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(&feature.path) else { return Vec::new() };
+    let mut inside = false;
+    let mut out = Vec::new();
+    for line in parse(&text).body.lines() {
+        let t = line.trim();
+        if t.starts_with('#') {
+            inside = t.trim_start_matches('#').trim().to_lowercase().starts_with("acceptance");
+            continue;
+        }
+        if !inside || line.starts_with("  ") || line.starts_with('\t') {
+            continue;
+        }
+        let numbered = t.split_once(['.', ')']).is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        if let Some(item) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+            out.push(item.trim().to_string());
+        } else if numbered {
+            out.push(t.split_once(['.', ')']).map(|(_, r)| r.trim().to_string()).unwrap_or_default());
+        }
+    }
+    out
+}
+
+/// A feature's pictures for the plan: how many, and how many of them are missing.
+pub fn pictures(f: &Feature) -> String {
+    let missing = f.images.iter().filter(|i| !i.exists).count();
+    match (f.images.iter().map(|i| i.files).sum::<usize>(), missing) {
+        (0, 0) => "-".to_string(),
+        (n, 0) => n.to_string(),
+        (n, m) => format!("{n} ({m} missing)"),
+    }
+}
+
+/// The short id of the commit `app` is at, when it's a git checkout.
+fn head_commit(app: &Path) -> Option<String> {
+    let out = product_craft_platform::process::Process::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .cwd(app)
+        .timeout(std::time::Duration::from_secs(10))
+        .run()
+        .ok()
+        .filter(|o| o.success)?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|c| !c.is_empty())
+}
+
+/// Write `docs/PLAN.md` from the specs: the features in work (being built and failing first), then
+/// the done ones. A project with no features gets none; a plan that can't be written is logged, as
+/// the spec change stands. Written only when it changed, so reading a project doesn't touch it.
+pub fn write_plan(app: &Path) {
+    let all = list(app);
+    let docs = app.join("docs");
+    let path = docs.join("PLAN.md");
+    let existing = std::fs::read_to_string(&path).ok();
+    if existing.as_deref().is_some_and(|t| !t.starts_with(PLAN_MARK)) {
+        log::warn!("{} was written by hand: left as it is", path.display());
+        return;
+    }
+    if all.is_empty() && existing.is_none() {
+        return;
+    }
+    let rank = |s: FeatureStatus| match s {
+        FeatureStatus::Building => 0,
+        FeatureStatus::Failing => 1,
+        FeatureStatus::Built => 2,
+        FeatureStatus::NeedsApproval => 3,
+        FeatureStatus::Approved => 4,
+        FeatureStatus::Draft => 5,
+        FeatureStatus::Done => 6,
+    };
+    let mut sorted: Vec<&Feature> = all.iter().collect();
+    sorted.sort_by_key(|f| rank(f.status));
+    let (done, open): (Vec<&Feature>, Vec<&Feature>) = sorted.into_iter().partition(|f| f.status == FeatureStatus::Done);
+    let cell = |v: &Option<String>| v.as_deref().unwrap_or("-").replace('|', "/");
+    let table = |rows: &[&Feature]| {
+        let mut s = String::from("| Feature | Status | Area | Built by | Pictures | Last build | Last test | Spec |\n|---|---|---|---|---|---|---|---|\n");
+        for f in rows {
+            s.push_str(&format!(
+                "| {} | {} | {} | {} | {} | {} | {} | [spec](specs/{}.md) |\n",
+                f.title.replace('|', "/"),
+                f.status.word(),
+                cell(&f.area),
+                cell(&f.builder),
+                pictures(f),
+                cell(&f.last_build),
+                cell(&f.last_test),
+                f.slug
+            ));
+        }
+        s
+    };
+    let text = format!("{PLAN_MARK}\n# Plan\n\n## In work\n\n{}\n## Done\n\n{}", table(&open), table(&done));
+    if existing.as_deref() != Some(text.as_str())
+        && let Err(e) = write_atomic(&path, text.as_bytes())
+    {
+        log::warn!("{} not written: {e}", path.display());
+    }
+    // The archive an earlier version kept beside it is in this plan now.
+    let archive = docs.join("PLAN_ARCHIVE.md");
+    if std::fs::read_to_string(&archive).is_ok_and(|t| t.starts_with(PLAN_MARK)) {
+        let _ = std::fs::remove_file(&archive);
+    }
 }
 
 #[cfg(test)]
@@ -187,6 +586,11 @@ mod tests {
         assert_eq!((reviewed.review_rounds, approved.status, approved.review_rounds), (1, FeatureStatus::Approved, 1));
         let again = set_status(&approved, FeatureStatus::Draft, false).unwrap();
         assert_eq!(again.status, FeatureStatus::Draft);
+        let chosen = set_builder(&again, Some("Codex")).unwrap();
+        let kept_area = std::fs::read_to_string(&chosen.path).unwrap().replace("review_rounds: 1\n", "review_rounds: 1\narea: Frontend\n");
+        std::fs::write(&chosen.path, kept_area).unwrap();
+        let after = set_status(&read(&chosen.path).unwrap(), FeatureStatus::Draft, false).unwrap();
+        assert_eq!((after.builder.as_deref(), after.area.as_deref()), (Some("Codex"), Some("frontend")), "a status change keeps who builds it");
         let kept = std::fs::read_to_string(&again.path).unwrap();
         assert!(kept.contains("> Block subagent tools") && kept.ends_with(body), "{kept}");
     }
@@ -201,5 +605,73 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!((all[0].title.as_str(), all[0].status), ("T-13: The guard", FeatureStatus::Draft));
         assert_eq!(slug("  Phòng ban / Skills! "), "phòng-ban-skills");
+    }
+
+    #[test]
+    fn the_plan_follows_the_specs_and_a_build_leaves_its_result() {
+        let d = tempfile::tempdir().unwrap();
+        let chat = add(d.path(), "Web chat", None).unwrap();
+        let deploy = add(d.path(), "Deploy", None).unwrap();
+        let plan = || std::fs::read_to_string(d.path().join("docs/PLAN.md")).unwrap();
+        let section = |name: &str| plan().split(name).nth(1).unwrap_or_default().split("## ").next().unwrap_or_default().to_string();
+        assert!(section("## In work").contains("| Web chat | draft"), "{}", plan());
+        set_status(&chat, FeatureStatus::Building, false).unwrap();
+        assert!(plan().find("Web chat").unwrap() < plan().find("Deploy").unwrap(), "what is being built comes first: {}", plan());
+        let failed = record_build(d.path(), false, "test A2 failed\nmore").unwrap();
+        assert_eq!(failed[0].status, FeatureStatus::Failing);
+        assert!(failed[0].last_build.as_deref().is_some_and(|l| l.ends_with("failed: test A2 failed")), "{:?}", failed[0].last_build);
+        set_status(&failed[0], FeatureStatus::Building, false).unwrap();
+        let built = record_build(d.path(), true, "5 of 5 checks passed").unwrap();
+        assert_eq!(built[0].status, FeatureStatus::Built, "a build alone doesn't make it done");
+        let unsure = record_test(&built[0], TestVerdict::Unmeasured, "1 case not run").unwrap();
+        assert_eq!(unsure.status, FeatureStatus::Built, "what wasn't checked isn't done");
+        record_test(&unsure, TestVerdict::Passed, "passed 3 of 3").unwrap();
+        assert!(section("## Done").contains("| Web chat | done") && !section("## In work").contains("Web chat"), "{}", plan());
+        assert!(set_status(&deploy, FeatureStatus::Draft, false).unwrap().last_build.is_none(), "only the feature being built gets the result");
+        std::fs::write(d.path().join("docs/PLAN.md"), "# My own plan\n").unwrap();
+        add(d.path(), "Export", None).unwrap();
+        assert_eq!(plan(), "# My own plan\n", "a plan the person wrote is never written over");
+    }
+
+    #[test]
+    fn a_spec_lists_its_reference_images_and_says_which_are_missing() {
+        let d = tempfile::tempdir().unwrap();
+        let f = add(d.path(), "Home", None).unwrap();
+        std::fs::create_dir_all(d.path().join("docs/references")).unwrap();
+        std::fs::write(d.path().join("docs/references/home.png"), b"png").unwrap();
+        std::fs::create_dir_all(d.path().join("docs/references/battle/win")).unwrap();
+        for p in ["battle/a.png", "battle/win/b.JPG", "battle/notes.txt"] {
+            std::fs::write(d.path().join("docs/references").join(p), b"x").unwrap();
+        }
+        let body = "\n## Reference images\n- docs/references/home.png (original): home, empty\n- `docs/design/home.png` (Layout) home\n- docs/references/battle/ (original): battles\n- docs/x.png (sketch): not a kind\n\n## Acceptance cases\n- a (original): not a picture\n";
+        std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
+        let f = read(&f.path).unwrap();
+        let got: Vec<(&str, RefKind, bool)> = f.images.iter().map(|i| (i.path.as_str(), i.kind, i.exists)).collect();
+        assert_eq!(
+            got,
+            [
+                ("docs/references/home.png", RefKind::Original, true),
+                ("docs/design/home.png", RefKind::Layout, false),
+                ("docs/references/battle/", RefKind::Original, true)
+            ]
+        );
+        assert_eq!(pictures(&f), "3 (1 missing)", "a folder counts the pictures in it and under it");
+        let f = set_reference(&f, "docs/design/home.png", RefKind::Art, "home").unwrap();
+        let f = set_reference(&f, "docs/design/new/", RefKind::Layout, "new screens").unwrap();
+        let kinds: Vec<(&str, RefKind)> = f.images.iter().map(|i| (i.path.as_str(), i.kind)).collect();
+        assert_eq!(kinds[1], ("docs/design/home.png", RefKind::Art), "its line is replaced, not repeated");
+        assert_eq!((kinds.len(), kinds[3]), (4, ("docs/design/new/", RefKind::Layout)), "a new one goes at the end of the list");
+        let text = std::fs::read_to_string(&f.path).unwrap();
+        assert!(text.contains("## Acceptance cases\n- a (original): not a picture"), "the rest is kept: {text}");
+    }
+
+    #[test]
+    fn a_specs_acceptance_cases_are_its_bullets_and_numbered_lines() {
+        let d = tempfile::tempdir().unwrap();
+        let f = add(d.path(), "Chat", None).unwrap();
+        let body =
+            "\n## Acceptance cases\n- A1: send a message, it shows\n  - a detail, not a case\n2. A2: empty input is refused\n\n## Open points\n- not a case\n";
+        std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
+        assert_eq!(acceptance_cases(&f), ["A1: send a message, it shows", "A2: empty input is refused"]);
     }
 }

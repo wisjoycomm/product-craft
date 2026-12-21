@@ -35,7 +35,7 @@ use std::path::Path;
 
 /// Read settings strictly before a model-selection save; only a missing file uses the current session.
 /// Malformed files and I/O errors are returned rather than replaced by default settings.
-fn settings_for_selection(path: &Path, current: &Settings) -> Result<Settings, ToolError> {
+pub(crate) fn settings_for_selection(path: &Path, current: &Settings) -> Result<Settings, ToolError> {
     match std::fs::read_to_string(path) {
         Ok(text) => product_craft_engine::settings::read_settings(&text).map_err(|e| {
             ToolError::new(ErrorCode::BadSettings, format!("The settings couldn't be read: {e}"))

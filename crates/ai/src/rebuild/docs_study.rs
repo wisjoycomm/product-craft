@@ -21,9 +21,9 @@ const TURN: Duration = Duration::from_secs(20 * 60);
 /// Where each review round is kept, under the app folder.
 pub const REVIEWS_DIR: &str = "docs/reviews";
 
-const WRITER: &str = "You're writing the documentation of a project the person is already building, in Product Craft's study step. Read its code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything: return the files you write as text, each exactly like this:\n\n=== FILE: docs/overview.md\n<the whole file>\n=== END\n\nWrite:\n- docs/overview.md: what the product does, for whom, how and where it runs, and its parts.\n- docs/architecture.md: each part (folder), what it holds, how the parts connect, its data, and how each is built and tested.\n- docs/specs/<slug>.md, one per feature the code already has or the person asked for. Start each with this front matter:\n---\nfeature: <title>\nstatus: draft\nreview_rounds: 0\n---\nthen sections for what it does, its source (the files and lines it lives in), fidelity (ours, unless the person said it copies something), acceptance cases (steps, expected result, how it's checked), and open points.\n\nWrite in depth: a reader who has never seen the code should understand what each part does, why, and how it fits the whole. Where the product depends on outside rules (laws, platform policies, how a platform ranks content), research them on the web and cite each source by its URL. Rules: back every claim with the file and line it comes from, or the URL. What you can't confirm goes under open points, never guessed. Write in the language the project's own docs, README and user-facing text are written in. Return a file only when you write or change it, and keep what's already right in it. Paths are relative to the project folder and stay under docs/.";
+const WRITER: &str = "You're writing the documentation of a project the person is already building, in Product Craft's study step. Read its code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything: return the files you write as text, each exactly like this:\n\n=== FILE: docs/overview.md\n<the whole file>\n=== END\n\nWrite:\n- docs/overview.md: what the product does, for whom, how and where it runs, and its parts.\n- docs/architecture.md: each part (folder), what it holds, how the parts connect, its data, and how each is built and tested.\n- docs/specs/<slug>.md, one per feature the code already has or the person asked for. Start each with this front matter:\n---\nfeature: <title>\nstatus: draft\nreview_rounds: 0\narea: <frontend, backend or infra: the kind of work it mostly is>\n---\nthen sections for what it does, its source (the files and lines it lives in), fidelity (ours, unless the person said it copies something), reference images, acceptance cases (steps, expected result, how it's checked), and open points.\n\nA feature with screens has a section headed exactly \"## Reference images\": one line per picture its screens are compared with, as `- <path from the project folder> (<kind>): <screen or state>`. The kind is original (a screen of the original it copies: ours must look the same), layout (our own layout, such as a FigCraft render in docs/design: ours must match its places and sizes) or art (our final art: it replaces the layout of the same screen). Where a feature has many screens (a game's), give the folder that holds their pictures on one line instead, each picture named by its screen. Look for them in docs/references, docs/design and capture. List only files and folders that are there; a screen with no picture goes under open points, asking the person for one (a screenshot of the original, or a layout). Each screen's acceptance cases compare ours with its picture.\n\nWrite in depth: a reader who has never seen the code should understand what each part does, why, and how it fits the whole. Where the product depends on outside rules (laws, platform policies, how a platform ranks content), research them on the web and cite each source by its URL. Rules: back every claim with the file and line it comes from, or the URL. What you can't confirm goes under open points, never guessed. Write in the language the project's own docs, README and user-facing text are written in. Return a file only when you write or change it, and keep what's already right in it. Paths are relative to the project folder and stay under docs/.";
 
-const REVIEWER: &str = "You're reviewing the draft documentation of a project, in Product Craft's study step, as a critic who checks it against the code. Read the docs and the code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything. For each problem give: where it is (file and section), what's wrong or missing, the evidence (file and line in the code), and a fix you propose. Group them under three headings: Blocking (a wrong claim, a missing feature, an acceptance case that can't be checked), Should fix, and Needs the person (a decision only they can make). Write in the language the docs are written in. End with one line, exactly: BLOCKING: <number of blocking points>";
+const REVIEWER: &str = "You're reviewing the draft documentation of a project, in Product Craft's study step, as a critic who checks it against the code. Read the docs and the code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything. For each problem give: where it is (file and section), what's wrong or missing, the evidence (file and line in the code), and a fix you propose. Group them under three headings: Blocking (a wrong claim, a missing feature, an acceptance case that can't be checked, a reference image whose file isn't there or a screen not compared with its picture), Should fix, and Needs the person (a decision only they can make, or a picture only they can give: a screen with no reference image). Write in the language the docs are written in. End with one line, exactly: BLOCKING: <number of blocking points>";
 
 /// Who studies, and what the person asked of it.
 pub struct StudyPlan<'a> {
@@ -201,7 +201,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
     let only = match feature.as_deref() {
         Some(name) => {
             let f = features::find(&app, name)?;
-            Some(if f.status == FeatureStatus::Approved { features::set_status(&f, FeatureStatus::Draft, false)? } else { f })
+            Some(if f.status.agreed() { features::set_status(&f, FeatureStatus::Draft, false)? } else { f })
         }
         None => None,
     };
@@ -243,8 +243,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
     for round in 1..=rounds {
         note(ws, Status::Inspecting, &format!("Writing the docs (round {round} of up to {rounds})…"))?;
         report(&format!("Writing the docs, round {round}"));
-        let approved: Vec<String> =
-            features::list(&app).into_iter().filter(|f| f.status == FeatureStatus::Approved).map(|f| format!("docs/specs/{}.md", f.slug)).collect();
+        let approved: Vec<String> = features::list(&app).into_iter().filter(|f| f.status.agreed()).map(|f| format!("docs/specs/{}.md", f.slug)).collect();
         let mut prompt = format!("{WRITER}{scope}\n\n{map}");
         if !approved.is_empty() {
             let _ = write!(prompt, "\n\nApproved specs, leave them as they are: {}.", approved.join(", "));
@@ -269,19 +268,40 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
             if approved.contains(&rel) || only_path.as_ref().is_some_and(|p| *p != rel) {
                 continue;
             }
-            product_craft_platform::write_atomic(&rel_path(&app, &rel), text.as_bytes())?;
+            let path = rel_path(&app, &rel);
+            // The person's choice of who builds a feature outlives its spec being written again.
+            let builder = features::read(&path).ok().and_then(|f| f.builder);
+            product_craft_platform::write_atomic(&path, text.as_bytes())?;
+            if let (Some(b), Ok(f)) = (builder, features::read(&path))
+                && rel.starts_with("docs/specs/")
+            {
+                features::set_builder(&f, Some(&b))?;
+            }
             if !out.written.iter().any(|w| w == Path::new(&rel)) {
                 out.written.push(PathBuf::from(rel));
             }
         }
         note(ws, Status::Inspecting, &format!("Reviewing the docs against the code (round {round})…"))?;
         report(&format!("Reviewing, round {round}"));
-        let (text, cost) = turn(hub, reviewer, logs.clone(), ws, &format!("{REVIEWER}{review_scope}\n\n{}", project_map(&app)), cancel)?;
+        // What can be checked without a model is checked here, every round: each cited file and
+        // line is there, each listed picture is there. The reviewer gets the result to judge.
+        let broken = checked(&app, &out.written);
+        let facts = if broken.is_empty() {
+            "Product Craft checked every file:line citation and listed picture in the docs: all are there.".to_string()
+        } else {
+            format!(
+                "Product Craft checked the docs mechanically and found these broken; each is a blocking point unless you show it isn't:\n- {}",
+                broken.join("\n- ")
+            )
+        };
+        let (text, cost) = turn(hub, reviewer, logs.clone(), ws, &format!("{REVIEWER}{review_scope}\n\n{facts}\n\n{}", project_map(&app)), cancel)?;
         add_cost(cost);
         let rel = format!("{REVIEWS_DIR}/{prefix}{}.md", first + round);
+        let text = if broken.is_empty() { text } else { format!("{}\n\n## Checked by Product Craft\n\n- {}\n", text.trim_end(), broken.join("\n- ")) };
         product_craft_platform::write_atomic(&rel_path(&app, &rel), format!("{}\n", text.trim_end()).as_bytes())?;
         out.reviews.push(PathBuf::from(rel));
-        out.blocking_left = blocking(&text);
+        // A broken citation keeps the round from passing, whatever the reviewer counted.
+        out.blocking_left = blocking(&text).map(|n| n.max(broken.len() as u32)).or((!broken.is_empty()).then_some(broken.len() as u32));
         review = text;
         done = first + round;
         if out.blocking_left == Some(0) {
@@ -291,7 +311,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
     // ponytail: counts one review per study, however many rounds ran; count each round when the
     // feature page shows them.
     let studied = |f: &&features::Feature| only.as_ref().is_none_or(|o| o.slug == f.slug);
-    for f in features::list(&app).iter().filter(|f| f.status != FeatureStatus::Approved).filter(studied) {
+    for f in features::list(&app).iter().filter(|f| !f.status.agreed()).filter(studied) {
         features::set_status(f, FeatureStatus::NeedsApproval, done > 0)?;
     }
     out.features = features::list(&app);
@@ -301,13 +321,71 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
         Some(n) => format!("{n} blocking point(s) left, see {REVIEWS_DIR}/{prefix}{done}.md"),
         None => format!("the last review didn't count its blocking points, see {REVIEWS_DIR}/{prefix}{done}.md"),
     };
-    note(ws, Status::NeedsYou, &format!("The docs are ready for you: {waiting} feature spec(s) wait for your approval; {left}."))?;
+    let cost = out.cost_usd.map(|c| format!(" The study cost ${c:.2}.")).unwrap_or_default();
+    note(ws, Status::NeedsYou, &format!("The docs are ready for you: {waiting} feature spec(s) wait for your approval; {left}.{cost}"))?;
     Ok(out)
+}
+
+/// What's broken in the docs `written` (paths from `app`): a cited `file:line` (or `file:a-b`)
+/// whose file or line isn't there, and a spec's listed picture that isn't there.
+fn checked(app: &Path, written: &[PathBuf]) -> Vec<String> {
+    let mut broken = Vec::new();
+    for doc in written {
+        let rel = doc.display().to_string().replace('\\', "/");
+        let Ok(text) = std::fs::read_to_string(rel_path(app, &rel)) else { continue };
+        for (file, line) in citations(&text) {
+            let lines = if file.contains("..") { None } else { std::fs::read_to_string(rel_path(app, &file)).ok().map(|t| t.lines().count()) };
+            match lines {
+                None => broken.push(format!("{rel} cites {file}:{line}, a file that isn't there")),
+                Some(n) if line > n => broken.push(format!("{rel} cites {file}:{line}, past its last line ({n})")),
+                _ => {}
+            }
+        }
+        if rel.starts_with("docs/specs/")
+            && let Ok(f) = features::read(&rel_path(app, &rel))
+        {
+            broken.extend(f.images.iter().filter(|i| !i.exists).map(|i| format!("{rel} lists the picture {}, which isn't there", i.path)));
+        }
+    }
+    broken.dedup();
+    broken
+}
+
+/// The `path:line` and `path:first-last` citations in `text` (the last line for a range). A path
+/// has a `.` in its file name; web addresses aren't citations.
+fn citations(text: &str) -> Vec<(String, usize)> {
+    let mut out = Vec::new();
+    for word in text.split(|c: char| c.is_whitespace() || "`()[]<>,;\"'".contains(c)) {
+        let word = word.trim_end_matches(['.', ':']);
+        let Some((path, lines)) = word.rsplit_once(':') else { continue };
+        let last = lines.rsplit('-').next().unwrap_or_default();
+        let Ok(line) = last.parse::<usize>() else { continue };
+        let name = path.rsplit('/').next().unwrap_or_default();
+        if path.contains("://") || !name.contains('.') || line == 0 {
+            continue;
+        }
+        out.push((path.trim_start_matches("./").to_string(), line));
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cited_lines_and_pictures_that_are_not_there_are_found() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("web/server")).unwrap();
+        std::fs::write(d.path().join("web/server/chat.ts"), "a\nb\nc\n").unwrap();
+        let f = features::add(d.path(), "Chat", None).unwrap();
+        let body = "\nSee `web/server/chat.ts:2`, (web/server/chat.ts:1-3), web/server/chat.ts:9 and gone.ts:1.\nhttps://example.com:443 and 10:30 aren't citations.\n\n## Reference images\n- docs/design/chat/ (layout): chat\n";
+        std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
+        let broken = checked(d.path(), &[PathBuf::from("docs/specs/chat.md")]);
+        assert_eq!(broken.len(), 3, "{broken:?}");
+        assert!(broken[0].contains("chat.ts:9, past its last line (3)") && broken[1].contains("gone.ts:1, a file that isn't there"), "{broken:?}");
+        assert!(broken[2].contains("docs/design/chat/"), "{broken:?}");
+    }
 
     #[test]
     fn only_markdown_under_docs_is_taken_from_a_writers_answer() {

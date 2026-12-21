@@ -186,6 +186,11 @@ pub struct CheckStop {
 }
 
 impl CheckStop {
+    /// A stop that comes only from `stop` (no time limit).
+    pub(crate) fn new(stop: CancelToken) -> CheckStop {
+        CheckStop { stop, until: None }
+    }
+
     /// A stop that also runs out at `until` (a round's time limit).
     #[cfg(all(test, unix))]
     pub(crate) fn limited(until: Instant) -> CheckStop {

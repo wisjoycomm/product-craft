@@ -16,6 +16,7 @@ pub mod detect_tabs;
 pub mod docs_view;
 pub mod engine_ui;
 pub mod evidence_ui;
+pub mod features_view;
 pub mod first_run;
 pub mod folders;
 pub mod game_files;
@@ -666,9 +667,9 @@ pub struct CraftApp {
     /// Projects being studied (`project_study`), and when the open one's feed was last read.
     pub studying: std::collections::HashSet<PathBuf>,
     pub study_read: Option<std::time::Instant>,
-    /// The project doc being read, and whether the project shows its Docs tab.
+    /// The project doc being read, and which project tab shows (`features_view::TAB_*`).
     pub doc_view: Option<docs_view::DocView>,
-    pub docs_tab: bool,
+    pub project_tab: usize,
     /// Builds whose activity has a window of its own ([`activity_box::windows`]).
     pub activity_windows: Vec<activity_box::PoppedOut>,
     /// Every project's pinned builds, and whether they're running (read by `refresh_pins`).
@@ -869,7 +870,7 @@ impl CraftApp {
             studying: Default::default(),
             study_read: None,
             doc_view: None,
-            docs_tab: false,
+            project_tab: features_view::TAB_CONVERSATION,
             activity_windows: Vec::new(),
             pins_read_at: None,
             open_url: None,
@@ -1427,6 +1428,9 @@ impl CraftApp {
             ("rebuild_question_ask", r) => self.question_done(r),
             ("project_feature_approve" | "project_feature_study", r) => self.feature_changed(r),
             ("project_feature_add", r) => self.feature_added(r),
+            ("project_feature_assign" | "ai_worker_set", Err(e)) => self.toast(e.for_people(), true),
+            ("project_feature_assign", Ok(_)) => self.refresh_side_panel(),
+            ("project_design_export" | "project_feature_test", r) => self.feature_changed(r),
             ("project_study", r) => {
                 if let Some(root) = params["project"].as_str() {
                     self.studying.remove(std::path::Path::new(root));

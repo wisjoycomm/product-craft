@@ -129,6 +129,9 @@ pub enum Command {
         /// Target metadata from the desktop (JSON); repeat for each target, active target last.
         #[arg(long = "target")]
         targets: Vec<String>,
+        /// List and run only these tools (comma-separated ids); it narrows, never widens.
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
     },
     /// Connect Product Craft to your coding-agent apps.
     Setup(setup_cmd::SetupArgs),
@@ -675,7 +678,7 @@ fn dispatch(io: &mut Io<'_>, cli: Cli) -> i32 {
                 _ => 0,
             }
         }
-        Command::Mcp { all_tools, restricted, allow_web, allow_capture, inbox, targets } => {
+        Command::Mcp { all_tools, restricted, allow_web, allow_capture, inbox, targets, only } => {
             // The server reads the process's standard input and answers on its standard output
             // (the binary's, protocol only): a given input would be ignored and the real one waited on.
             if !cli.context.process_stdio || cli.context.stdin.is_some() {
@@ -711,6 +714,7 @@ fn dispatch(io: &mut Io<'_>, cli: Cli) -> i32 {
             opts.restricted |= *restricted;
             opts.allow_web |= *allow_web;
             opts.allow_capture |= *allow_capture;
+            opts.only.clone_from(only);
             opts.allow_run = cli.allow_run;
             match product_craft_mcp::serve_stdio(engine, opts) {
                 Ok(()) => 0,
