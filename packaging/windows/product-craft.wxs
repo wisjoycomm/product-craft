@@ -20,13 +20,13 @@
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package
       Name="Product Craft"
-      Manufacturer="Learning Machines LLC"
+      Manufacturer="wisjoycomm"
       Version="$(var.Version)"
-      UpgradeCode="8F69A8B5-4384-479B-B3FF-93C5374BCA51"
+      UpgradeCode="22AD87DF-933E-46E0-BD6C-93CE2C74B9B7"
       Scope="perMachine"
       Compressed="yes"
       Language="1033">
-    <SummaryInformation Description="Product Craft: find out how any software works" Manufacturer="Learning Machines LLC" />
+    <SummaryInformation Description="Product Craft: understand software, then build your own" Manufacturer="wisjoycomm" />
     <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
          (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
     <MajorUpgrade AllowSameVersionUpgrades="yes"
