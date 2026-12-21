@@ -283,12 +283,25 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
         }
         note(ws, Status::Inspecting, &format!("Reviewing the docs against the code (round {round})…"))?;
         report(&format!("Reviewing, round {round}"));
-        let (text, cost) = turn(hub, reviewer, logs.clone(), ws, &format!("{REVIEWER}{review_scope}\n\n{}", project_map(&app)), cancel)?;
+        // What can be checked without a model is checked here, every round: each cited file and
+        // line is there, each listed picture is there. The reviewer gets the result to judge.
+        let broken = checked(&app, &out.written);
+        let facts = if broken.is_empty() {
+            "Product Craft checked every file:line citation and listed picture in the docs: all are there.".to_string()
+        } else {
+            format!(
+                "Product Craft checked the docs mechanically and found these broken; each is a blocking point unless you show it isn't:\n- {}",
+                broken.join("\n- ")
+            )
+        };
+        let (text, cost) = turn(hub, reviewer, logs.clone(), ws, &format!("{REVIEWER}{review_scope}\n\n{facts}\n\n{}", project_map(&app)), cancel)?;
         add_cost(cost);
         let rel = format!("{REVIEWS_DIR}/{prefix}{}.md", first + round);
+        let text = if broken.is_empty() { text } else { format!("{}\n\n## Checked by Product Craft\n\n- {}\n", text.trim_end(), broken.join("\n- ")) };
         product_craft_platform::write_atomic(&rel_path(&app, &rel), format!("{}\n", text.trim_end()).as_bytes())?;
         out.reviews.push(PathBuf::from(rel));
-        out.blocking_left = blocking(&text);
+        // A broken citation keeps the round from passing, whatever the reviewer counted.
+        out.blocking_left = blocking(&text).map(|n| n.max(broken.len() as u32)).or((!broken.is_empty()).then_some(broken.len() as u32));
         review = text;
         done = first + round;
         if out.blocking_left == Some(0) {
@@ -308,13 +321,71 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
         Some(n) => format!("{n} blocking point(s) left, see {REVIEWS_DIR}/{prefix}{done}.md"),
         None => format!("the last review didn't count its blocking points, see {REVIEWS_DIR}/{prefix}{done}.md"),
     };
-    note(ws, Status::NeedsYou, &format!("The docs are ready for you: {waiting} feature spec(s) wait for your approval; {left}."))?;
+    let cost = out.cost_usd.map(|c| format!(" The study cost ${c:.2}.")).unwrap_or_default();
+    note(ws, Status::NeedsYou, &format!("The docs are ready for you: {waiting} feature spec(s) wait for your approval; {left}.{cost}"))?;
     Ok(out)
+}
+
+/// What's broken in the docs `written` (paths from `app`): a cited `file:line` (or `file:a-b`)
+/// whose file or line isn't there, and a spec's listed picture that isn't there.
+fn checked(app: &Path, written: &[PathBuf]) -> Vec<String> {
+    let mut broken = Vec::new();
+    for doc in written {
+        let rel = doc.display().to_string().replace('\\', "/");
+        let Ok(text) = std::fs::read_to_string(rel_path(app, &rel)) else { continue };
+        for (file, line) in citations(&text) {
+            let lines = if file.contains("..") { None } else { std::fs::read_to_string(rel_path(app, &file)).ok().map(|t| t.lines().count()) };
+            match lines {
+                None => broken.push(format!("{rel} cites {file}:{line}, a file that isn't there")),
+                Some(n) if line > n => broken.push(format!("{rel} cites {file}:{line}, past its last line ({n})")),
+                _ => {}
+            }
+        }
+        if rel.starts_with("docs/specs/")
+            && let Ok(f) = features::read(&rel_path(app, &rel))
+        {
+            broken.extend(f.images.iter().filter(|i| !i.exists).map(|i| format!("{rel} lists the picture {}, which isn't there", i.path)));
+        }
+    }
+    broken.dedup();
+    broken
+}
+
+/// The `path:line` and `path:first-last` citations in `text` (the last line for a range). A path
+/// has a `.` in its file name; web addresses aren't citations.
+fn citations(text: &str) -> Vec<(String, usize)> {
+    let mut out = Vec::new();
+    for word in text.split(|c: char| c.is_whitespace() || "`()[]<>,;\"'".contains(c)) {
+        let word = word.trim_end_matches(['.', ':']);
+        let Some((path, lines)) = word.rsplit_once(':') else { continue };
+        let last = lines.rsplit('-').next().unwrap_or_default();
+        let Ok(line) = last.parse::<usize>() else { continue };
+        let name = path.rsplit('/').next().unwrap_or_default();
+        if path.contains("://") || !name.contains('.') || line == 0 {
+            continue;
+        }
+        out.push((path.trim_start_matches("./").to_string(), line));
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cited_lines_and_pictures_that_are_not_there_are_found() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("web/server")).unwrap();
+        std::fs::write(d.path().join("web/server/chat.ts"), "a\nb\nc\n").unwrap();
+        let f = features::add(d.path(), "Chat", None).unwrap();
+        let body = "\nSee `web/server/chat.ts:2`, (web/server/chat.ts:1-3), web/server/chat.ts:9 and gone.ts:1.\nhttps://example.com:443 and 10:30 aren't citations.\n\n## Reference images\n- docs/design/chat/ (layout): chat\n";
+        std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
+        let broken = checked(d.path(), &[PathBuf::from("docs/specs/chat.md")]);
+        assert_eq!(broken.len(), 3, "{broken:?}");
+        assert!(broken[0].contains("chat.ts:9, past its last line (3)") && broken[1].contains("gone.ts:1, a file that isn't there"), "{broken:?}");
+        assert!(broken[2].contains("docs/design/chat/"), "{broken:?}");
+    }
 
     #[test]
     fn only_markdown_under_docs_is_taken_from_a_writers_answer() {
