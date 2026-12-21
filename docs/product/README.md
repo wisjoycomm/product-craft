@@ -60,6 +60,21 @@ config.toml can set it, so an agent cannot give itself a way around Clean room. 
 asks first unless you pass `--allow-run`. To get a
 reference picture for a test, run `figcraft-cli render <file>.figcraft -o <file>.png --scale 2`.
 
+## Which AI does the work
+
+Each kind of work (planner, reviewer, frontend, backend, infra, tester) goes to the coding agent
+chosen for it under **Who does what**, or suggested from its model. When that AI can't go on
+(signed out, out of credit, its plan's allowance used up, rate limited past the retries, not
+installed), the build, the study and the test carry on with the next coding agent available: the
+fallback chain in Settings → AI first, then the other enabled ones. The feed says which AI took
+over and why. An API backend (an endpoint such as a company gateway) chats in the app; studying
+needs a coding agent, and is passed to one.
+
+Claude Code and Codex reach a company gateway through their own settings
+(`ANTHROPIC_BASE_URL` in Claude Code's `settings.json`, a `model_provider` in Codex's
+`config.toml`). Claude Code on a gateway is billed to its key, so the project's spending limit
+holds it.
+
 ## Testing like a tester
 
 Each spec case has steps, an expected result and a way to check it. These tools already do the

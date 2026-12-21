@@ -818,7 +818,14 @@ impl AgentAdapter for ClaudeCode {
                 return None;
             }
         };
-        let status = crate::billing::claude_sign_in(&v);
+        let mut status = crate::billing::claude_sign_in(&v);
+        // A gateway (its own domain in ANTHROPIC_BASE_URL) bills each request to its key.
+        let settings = self.config_dir().and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok());
+        if let Some(s) = status.as_mut().filter(|s| s.signed_in)
+            && crate::billing::claude_on_gateway(std::env::var("ANTHROPIC_BASE_URL").ok().as_deref(), settings.as_deref())
+        {
+            s.billing = Some(crate::billing::Billing::ApiKey);
+        }
         let signed = status.as_ref().map(|s| s.signed_in);
         if signed != Some(true) {
             log::debug!("claude auth status --json: exit {:?}, {} bytes on stdout, loggedIn: {signed:?}", out.code, text.len());

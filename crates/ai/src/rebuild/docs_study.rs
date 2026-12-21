@@ -39,6 +39,9 @@ pub struct StudyPlan<'a> {
     /// Study only this feature's spec (its slug or title); the other docs are context. An
     /// approved spec studied again waits for approval again.
     pub feature: Option<String>,
+    /// The coding agents that take over when the writer or reviewer can't go on
+    /// ([`super::workers::standby`]).
+    pub standby: Vec<crate::BackendEntry>,
 }
 
 /// What a study did.
@@ -148,23 +151,61 @@ fn rel_path(app: &Path, rel: &str) -> PathBuf {
     rel.split('/').fold(app.to_path_buf(), |p, part| p.join(part))
 }
 
+/// One read-only turn by `entry`, or by the first of the plan's standby that can take it: an AI that can't
+/// study (an API backend) is passed over, and one that can't go on (signed out, out of credit, its
+/// allowance used up) hands the turn to the next, saying so through `report`.
+fn turn(
+    hub: &AiHub,
+    entry: &crate::BackendEntry,
+    plan: &StudyPlan<'_>,
+    ws: &Workspace,
+    prompt: &str,
+    cancel: &CancelToken,
+    report: &dyn Fn(&str),
+) -> Result<(String, Option<f64>), ToolError> {
+    // ponytail: coding agents that can be held to reading only; an API backend gets the
+    // ReadOnlyHost loop question.rs uses when someone asks for it.
+    let can = |e: &crate::BackendEntry| e.config.kind == BackendKind::AgentCli && crate::cli_agents::adapter_for(&e.config.model).answers_questions();
+    let mut tried: Vec<&str> = Vec::new();
+    let mut last = None;
+    for e in std::iter::once(entry).chain(&plan.standby) {
+        if tried.contains(&e.config.name.as_str()) {
+            continue;
+        }
+        tried.push(&e.config.name);
+        if !can(e) {
+            continue;
+        }
+        if e.config.name != entry.config.name {
+            report(&format!("{} studies instead of {}.", e.config.name, entry.config.name));
+        }
+        match one_turn(hub, e, plan.logs.clone(), ws, prompt, cancel) {
+            Ok(r) => return Ok(r),
+            Err((error, true)) if !cancel.is_cancelled() => {
+                report(&format!("{} couldn't go on: {}", e.config.name, error.message));
+                last = Some(error);
+            }
+            Err((error, _)) => return Err(error),
+        }
+    }
+    Err(last.unwrap_or_else(|| {
+        ToolError::new(ErrorCode::FeatureMissing, format!("{} can't study a project here, and no coding agent is set up to study instead.", entry.config.name))
+            .with_remediation("Add Claude Code or Codex in Settings → AI (Detect finds them on this computer), then study again.")
+    }))
+}
+
 /// One read-only turn of the AI in `entry`, started fresh (no builder session), in the project's
 /// folder. A person's own project has no original, so reading its files is what Deep mode's
-/// question access allows: Read, Glob and Grep, nothing that writes or runs.
-fn turn(
+/// question access allows: Read, Glob and Grep, nothing that writes or runs. The error says
+/// whether another AI may manage what this one couldn't.
+fn one_turn(
     hub: &AiHub,
     entry: &crate::BackendEntry,
     logs: Option<PathBuf>,
     ws: &Workspace,
     prompt: &str,
     cancel: &CancelToken,
-) -> Result<(String, Option<f64>), ToolError> {
-    if entry.config.kind != BackendKind::AgentCli || !crate::cli_agents::adapter_for(&entry.config.model).answers_questions() {
-        // ponytail: coding agents that can be held to reading only; an API backend gets the
-        // ReadOnlyHost loop question.rs uses when someone asks for it.
-        return Err(ToolError::new(ErrorCode::FeatureMissing, format!("{} can't study a project here.", entry.config.name))
-            .with_remediation("Study with a coding agent that can be held to reading, such as Claude Code."));
-    }
+) -> Result<(String, Option<f64>), (ToolError, bool)> {
     let spec = CliSpec {
         question: true,
         deep: ws.manifest.target == TargetRef::None,
@@ -174,8 +215,13 @@ fn turn(
     };
     let mut conv = crate::cli_agents::conversation(spec);
     conv.send(prompt);
-    let (text, cost, _) = super::question::collect(conv.as_mut(), cancel, TURN)?;
-    Ok((text, cost))
+    match super::question::collect(conv.as_mut(), cancel, TURN) {
+        Ok((text, cost, _)) => Ok((text, cost)),
+        Err(e) => {
+            let switch = conv.last_failure().is_some_and(crate::failure::TurnFailure::another_ai_may_work);
+            Err((e, switch))
+        }
+    }
 }
 
 fn note(ws: &mut Workspace, status: Status, text: &str) -> Result<(), ToolError> {
@@ -196,7 +242,7 @@ pub fn study(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Can
 /// Study `ws`: map it, write and review its docs for up to `rounds` rounds, and leave its specs
 /// waiting for the person. `writer` and `reviewer` are the AIs that write and review.
 fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &CancelToken, report: &dyn Fn(&str)) -> Result<StudyOutcome, ToolError> {
-    let StudyPlan { writer, reviewer, logs, rounds, notes, feature } = plan;
+    let StudyPlan { writer, reviewer, rounds, notes, feature, .. } = plan;
     let app = ws.app_dir();
     let only = match feature.as_deref() {
         Some(name) => {
@@ -262,7 +308,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
                 "\n\nThe reviewer's notes on your last draft. Fix every blocking point and what you agree should be fixed; list what needs the person under open points:\n\n{review}"
             );
         }
-        let (answer, cost) = turn(hub, writer, logs.clone(), ws, &prompt, cancel)?;
+        let (answer, cost) = turn(hub, writer, plan, ws, &prompt, cancel, report)?;
         add_cost(cost);
         for (rel, text) in returned_files(&answer) {
             if approved.contains(&rel) || only_path.as_ref().is_some_and(|p| *p != rel) {
@@ -294,7 +340,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
                 broken.join("\n- ")
             )
         };
-        let (text, cost) = turn(hub, reviewer, logs.clone(), ws, &format!("{REVIEWER}{review_scope}\n\n{facts}\n\n{}", project_map(&app)), cancel)?;
+        let (text, cost) = turn(hub, reviewer, plan, ws, &format!("{REVIEWER}{review_scope}\n\n{facts}\n\n{}", project_map(&app)), cancel, report)?;
         add_cost(cost);
         let rel = format!("{REVIEWS_DIR}/{prefix}{}.md", first + round);
         let text = if broken.is_empty() { text } else { format!("{}\n\n## Checked by Product Craft\n\n- {}\n", text.trim_end(), broken.join("\n- ")) };
