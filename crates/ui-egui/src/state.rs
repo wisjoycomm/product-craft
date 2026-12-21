@@ -488,6 +488,9 @@ pub struct UiState {
     pub feed: Vec<FeedItem>,
     /// The follow-up box on the project screen.
     pub project_input: String,
+    /// A new feature's title, typed in the Docs tab.
+    #[serde(default)]
+    pub new_feature: String,
     /// Pictures attached to the next follow-up message.
     #[serde(default)]
     pub project_attachments: Vec<PathBuf>,
@@ -726,6 +729,7 @@ impl Default for UiState {
             make: MakeDraft::default(),
             feed: Vec::new(),
             project_input: String::new(),
+            new_feature: String::new(),
             project_attachments: Vec::new(),
             unsent: BTreeMap::new(),
             rename_input: String::new(),

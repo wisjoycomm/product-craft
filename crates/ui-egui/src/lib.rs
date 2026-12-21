@@ -1426,6 +1426,7 @@ impl CraftApp {
             (product_craft_engine::tools::project_tools::USAGE_RESET_TOOL, r) => self.usage_reset(r),
             ("rebuild_question_ask", r) => self.question_done(r),
             ("project_feature_approve" | "project_feature_study", r) => self.feature_changed(r),
+            ("project_feature_add", r) => self.feature_added(r),
             ("project_study", r) => {
                 if let Some(root) = params["project"].as_str() {
                     self.studying.remove(std::path::Path::new(root));

@@ -97,7 +97,7 @@ const ACTIONS: &[Action] = &[
     a("open_doc_outside",    "open a project doc in the computer's Markdown app", Tool(&["project_open_folder"])),
     a("open_doc",            "read one of a project's docs in a window",    Tool(&["project_features_list"])),
     a("approve_feature",     "approve a feature's spec",                     Tool(&["project_feature_approve"])),
-    a("restudy_feature",     "send an approved spec back to study",           Tool(&["project_feature_study"])),
+    a("add_feature",         "add a feature by its title, then study it",     Tool(&["project_feature_add", "project_study"])),
     a("study_project",       "write and review a project's own docs from its code", Tool(&["project_study"])),
     a("Project › Open folder","show the project folder in the file manager",  Tool(&["project_open_folder"])),
     a("Project › Details",   "switch to the Experienced workbench",            UiOnly("a view switch")),
@@ -187,8 +187,9 @@ const ACTIONS: &[Action] = &[
 #[rustfmt::skip]
 const PLUMBING: &[(&str, &str)] = &[
     ("approval_set", "shows the project_approvals_set result for set_approval"),
-    ("feature_changed", "shows the project_feature_approve and project_feature_study result for approve_feature and restudy_feature"),
-    ("study_with", "starts project_study with the person's notes for study_project and a message sent at Study"),
+    ("feature_changed", "shows the project_feature_approve and project_feature_study result for approve_feature"),
+    ("feature_added", "studies the feature project_feature_add made for add_feature"),
+    ("study_with", "starts project_study with the person's notes or one feature for study_project, a message sent at Study, and a spec's Study this feature"),
     ("follow_study", "reads a studied project's saved feed while project_study runs"),
     ("load_asked", "loads kept questions for open_workspace and ask_about_build"),
     ("question_done", "shows the rebuild_question_ask result for ask_about_build"),

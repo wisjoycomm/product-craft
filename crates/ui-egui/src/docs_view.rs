@@ -67,6 +67,15 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let Some(ws) = app.workspace.clone() else { return };
     let rows = app.facts.docs.clone();
+    // A new feature: its title here, then its spec is written and reviewed.
+    ui.horizontal(|ui| {
+        let field = ui.add(egui::TextEdit::singleline(&mut app.state.new_feature).hint_text(tr("New feature, e.g. \"Export to PDF\"")).desired_width(280.0));
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if (widgets::secondary(ui, Some("plus"), "Add a feature").clicked() || enter) && !app.studying_open() {
+            app.add_feature(app.state.new_feature.clone());
+        }
+    });
+    ui.add_space(theme::space::SM);
     if rows.is_empty() {
         ui.add_space(theme::space::LG);
         ui.label(RichText::new(tr("No docs yet. Study the project to write them from its code.")).color(t.text_dim));
@@ -120,12 +129,19 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
             });
             ui.horizontal_wrapped(|ui| {
                 if let Some((slug, status)) = &view.row.feature {
-                    if *status != FeatureStatus::Approved {
-                        if widgets::primary(ui, "Approve").on_hover_text(tr("This spec is right: its feature can be built from it.")).clicked() {
-                            app.approve_feature(ws.root.clone(), slug.clone());
-                        }
-                    } else if widgets::secondary(ui, None, "Study again").on_hover_text(tr("Opens this spec again for the next study.")).clicked() {
-                        app.restudy_feature(ws.root.clone(), slug.clone());
+                    if *status != FeatureStatus::Approved
+                        && widgets::primary(ui, "Approve").on_hover_text(tr("This spec is right: its feature can be built from it.")).clicked()
+                    {
+                        app.approve_feature(ws.root.clone(), slug.clone());
+                    }
+                    if !app.studying_open()
+                        && widgets::secondary(ui, Some("book-open"), "Study this feature")
+                            .on_hover_text(tr(
+                                "Writes this spec again from the code and your notes, and has it reviewed. An approved spec then waits for you again.",
+                            ))
+                            .clicked()
+                    {
+                        app.study_with(None, Some(slug.clone()));
                     }
                 }
                 if widgets::secondary(ui, Some("external-link"), "Open in its app")
@@ -163,9 +179,27 @@ impl CraftApp {
         self.act("project_feature_approve", serde_json::json!({"project": project, "feature": feature}), tr("Approve the spec"));
     }
 
-    /// Send a feature's spec back to study.
-    pub fn restudy_feature(&mut self, project: PathBuf, feature: String) {
-        self.act("project_feature_study", serde_json::json!({"project": project, "feature": feature}), tr("Study the spec again"));
+    /// Add a feature by its title, then study it (`project_feature_add`, then `project_study`).
+    pub fn add_feature(&mut self, title: String) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        if title.trim().is_empty() {
+            return;
+        }
+        self.act("project_feature_add", serde_json::json!({"project": root, "title": title.trim()}), tr("Add a feature"));
+    }
+
+    /// A feature was added: study it.
+    pub(crate) fn feature_added(&mut self, result: Result<serde_json::Value, product_craft_engine::evidence::ToolError>) {
+        match result {
+            Ok(v) => {
+                self.refresh_side_panel();
+                self.state.new_feature.clear();
+                if let Some(slug) = v["feature"]["slug"].as_str() {
+                    self.study_with(None, Some(slug.to_string()));
+                }
+            }
+            Err(e) => self.toast(e.for_people(), true),
+        }
     }
 
     /// A spec's status changed: read the list and the open doc again.
