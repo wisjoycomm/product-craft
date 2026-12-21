@@ -69,8 +69,9 @@ the chat.
 `project_feature_test` tests one feature and writes `docs/tests/runs/<date-time>-<feature>/` with
 `report.md`, `shots/` and `logs/`; a build that ends ready runs it by itself. It checks the project's
 own tests, and each reference picture against ours of the same screen, which the build saves to
-`docs/tests/shots/<feature>/<the picture's name>`. Acceptance cases are listed as not checked until
-a tester that runs them exists. A build that ends ready makes a feature `built`; only a test that
+`docs/tests/shots/<feature>/<the picture's name>`. Each acceptance case is run by an AI tester from
+outside (only the tools that start, look at and click through the app); a pass needs evidence that's
+there, else the case is not checked. A build that ends ready makes a feature `built`; only a test that
 checked and passed every case makes it `done`, a failed case makes it `failing`.
 
 - For each case, record the spec and case, the steps, the expected and actual result, the status

@@ -984,6 +984,8 @@ pub struct CliSpec {
     /// each turn: an agent that takes a cap of its own (Claude Code's `--max-budget-usd`) is given it
     /// (R5.3). [`NO_SPENDING_CAP`], or `None`, gives none.
     pub spending_cap: Option<Arc<std::sync::atomic::AtomicU64>>,
+    /// More arguments for our MCP server (`--all-tools`, `--only …`), after the mode's own.
+    pub mcp_args: Vec<String>,
 }
 
 /// [`CliSpec::spending_cap`]'s value when the project has no spending limit.
@@ -1009,6 +1011,7 @@ fn mcp_for(spec: &CliSpec, remote: bool) -> McpCommand {
     if spec.deep && spec.builder.is_some() {
         mcp.args.push("--all-tools".into());
     }
+    mcp.args.extend(spec.mcp_args.iter().cloned());
     if !remote {
         for target in spec.targets.iter().skip(spec.targets.len().saturating_sub(128)) {
             if let Ok(target) = serde_json::to_string(target) {
@@ -1038,6 +1041,7 @@ impl CliSpec {
             key: None,
             command_limit: product_craft_engine::settings::BuildSettings::default().command_limit(),
             spending_cap: None,
+            mcp_args: Vec::new(),
         }
     }
 }

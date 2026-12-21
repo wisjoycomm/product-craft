@@ -98,5 +98,8 @@ itself. It checks the project's own tests and each reference picture against our
 screen (saved by the build in `docs/tests/shots/<feature>/`), with a bar by kind: original 90%, art
 85%, layout 70%. A built feature is `done` only when every case was checked and passed.
 
-Still to build: a tester that drives the app to run each acceptance case; until then they are
-reported as not checked.
+Each acceptance case is run by an AI tester (the **tester** work under Who does what; Claude Code
+only), from outside as a person would: it starts or opens what was built, clicks through it and
+takes pictures, with only the tools that do that (it can't read the code or change a file). It
+writes its steps, what it saw and its evidence for each case; a case it passes without evidence
+that's there is not counted as passed. With no such AI the cases are reported as not checked.

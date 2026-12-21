@@ -1484,8 +1484,14 @@ impl Worker {
         ws.set_status(Status::Ready, summary.clone())?;
         // A feature being built is built once its build ends ready, and its test runs then: done
         // only when every case was checked and passed.
-        for f in features::record_build(&ws.app_dir(), true, &summary)? {
-            match tester::test_feature(ws, &f, &CancelToken::default()) {
+        let built = features::record_build(&ws.app_dir(), true, &summary)?;
+        // The session is read and let go before the test, which can take minutes.
+        let driver = (!built.is_empty())
+            .then(|| self.engine.try_session().map(|s| (crate::AiConfig::from_settings(&s.settings), crate::failure_log::dir_in(&s.config_dir()))))
+            .flatten()
+            .and_then(|(cfg, logs)| tester::Driver::pick(&cfg, &self.keys, ws, Some(logs)));
+        for f in built {
+            match tester::test_feature(ws, &f, driver.as_ref(), &self.stop) {
                 Ok(run) => self.emit(RunEvent::Step { step: Step::Done, text: format!("Tested {}: {}", f.title, run.feature.last_test.unwrap_or_default()) }),
                 Err(e) => log::warn!("{} wasn't tested: {}", f.slug, e.message),
             }

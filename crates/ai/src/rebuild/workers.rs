@@ -18,6 +18,7 @@ pub const WORKS: &[(&str, &str)] = &[
     ("frontend", "Screens, pages and what people click"),
     ("backend", "Server, data and the logic behind it"),
     ("infra", "Building, deploying, scripts and tooling"),
+    ("tester", "Testing a built feature as a person would: running it, clicking through it, comparing its screens"),
 ];
 
 /// What each kind of work suits, matched in an AI's name and model: the first match wins.
@@ -28,6 +29,7 @@ const STRENGTHS: &[(&str, &[&str])] = &[
     ("frontend", &["codex", "gpt"]),
     ("backend", &["sonnet"]),
     ("infra", &["sonnet", "haiku"]),
+    ("tester", &["sonnet"]),
 ];
 
 /// One kind of work and who does it.

@@ -83,7 +83,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_feature_test",
             title: "Test one feature",
-            summary: "Test one feature as a tester would and write the report and evidence to docs/tests/runs/<when>-<feature>/: the project's own tests, each reference picture against ours of the same screen (saved by the build in docs/tests/shots/<feature>/), and its acceptance cases (listed as not checked until a tester that runs them exists). Passed makes the feature done, failed makes it failing; otherwise it stays as it was and the report says what couldn't be checked. A build that ends ready runs this by itself.",
+            summary: "Test one feature as a tester would and write the report and evidence to docs/tests/runs/<when>-<feature>/: the project's own tests, each reference picture against ours of the same screen (saved by the build in docs/tests/shots/<feature>/), and its acceptance cases, run by an AI tester (the tester work, Claude Code) from outside with only the tools that start, look at and click through the app; a pass needs evidence that's there. Passed makes the feature done, failed makes it failing; otherwise it stays as it was and the report says what couldn't be checked. A build that ends ready runs this by itself.",
             beginner: "Checks one feature against its spec and says what passed, with proof.",
             toolset: Toolset::Projects,
             effects: Effects::LAUNCHES_PROCESS.union(Effects::WRITES_FILESYSTEM).union(Effects::EXECUTES_FOREIGN_CODE),
@@ -567,7 +567,10 @@ fn project_feature_test(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, 
     let p: FeatureBuildParams = parse_params(params)?;
     let ws = open(&p.project)?;
     let feature = product_craft_engine::features::find(&ws.app_dir(), &p.feature)?;
-    let run = super::tester::test_feature(&ws, &feature, &ctx.cancel)?;
+    let cfg = crate::AiConfig::from_settings(&ctx.session.settings);
+    let keys = crate::KeyStore::system();
+    let driver = super::tester::Driver::pick(&cfg, &keys, &ws, Some(crate::failure_log::dir_in(&ctx.session.config_dir())));
+    let run = super::tester::test_feature(&ws, &feature, driver.as_ref(), &ctx.cancel)?;
     Ok(ToolOutput::Value(json!({"project": ws.root, "run": run})))
 }
 

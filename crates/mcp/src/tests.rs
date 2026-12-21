@@ -907,3 +907,21 @@ fn stdio_cancel_running_job_transcript() {
     assert!(out.iter().all(|m| m["id"] != json!(1)), "cancelled running call must not emit a response: {out:?}");
     assert_eq!(out, vec![craft_mcp_server::response(json!(2), json!({}))]);
 }
+
+#[test]
+fn a_server_limited_to_some_tools_lists_and_runs_only_those() {
+    let only = ServerOptions { all_tools: true, only: vec!["core_session_show".into()], ..Default::default() };
+    let out = run_with(
+        only,
+        &[
+            req(1, "tools/list", json!({})),
+            req(2, "tools/call", json!({"name": "core_session_show", "arguments": {}})),
+            req(3, "tools/call", json!({"name": "core_targets_list", "arguments": {}})),
+        ],
+    );
+    let names = tool_names(&response(&out, 1));
+    assert!(names.contains(&"core_session_show".to_string()));
+    assert!(!names.contains(&"core_targets_list".to_string()), "a tool outside the limit isn't listed");
+    assert_eq!(response(&out, 2)["result"]["isError"], false);
+    assert_eq!(response(&out, 3)["result"]["isError"], true, "a tool outside the limit isn't run");
+}
