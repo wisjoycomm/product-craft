@@ -21,6 +21,7 @@ pub mod first_run;
 pub mod folders;
 pub mod game_files;
 pub mod glossary;
+pub mod guide;
 pub mod home;
 pub mod i18n;
 mod icon_data;
@@ -669,6 +670,12 @@ pub struct CraftApp {
     pub asked: std::collections::HashMap<PathBuf, Vec<just_ask::Asked>>,
     /// Projects being studied (`project_study`), and when the open one's feed was last read.
     pub studying: std::collections::HashSet<PathBuf>,
+    /// Projects whose last queued build failed: a second failure in a row stops "Build all".
+    queue_failed: std::collections::HashSet<PathBuf>,
+    /// Projects with a "Build all" under way, to say how it ended.
+    queue_active: std::collections::HashSet<PathBuf>,
+    /// Projects whose original is being looked at before their docs are written.
+    looking: std::collections::HashSet<PathBuf>,
     pub study_read: Option<std::time::Instant>,
     /// The project doc being read, and which project tab shows (`features_view::TAB_*`).
     pub doc_view: Option<docs_view::DocView>,
@@ -871,6 +878,9 @@ impl CraftApp {
             pinned_copy_bytes: None,
             asked: Default::default(),
             studying: Default::default(),
+            queue_failed: Default::default(),
+            queue_active: Default::default(),
+            looking: Default::default(),
             study_read: None,
             doc_view: None,
             project_tab: features_view::TAB_CONVERSATION,
@@ -1167,7 +1177,10 @@ impl CraftApp {
             self.settings.mode = mode;
             self.settings_changed();
             if mode == Mode::Experienced {
-                self.state.screen = Screen::Workbench;
+                // From Home only, as at startup: what's open stays open.
+                if self.state.screen == Screen::Home {
+                    self.state.screen = Screen::Workbench;
+                }
                 self.ensure_rail_loaded();
             } else if self.state.screen == Screen::Workbench {
                 self.state.screen = Screen::Home;
@@ -1438,7 +1451,7 @@ impl CraftApp {
             ) => self.assets_changed(),
             (product_craft_engine::tools::project_tools::USAGE_RESET_TOOL, r) => self.usage_reset(r),
             ("rebuild_question_ask", r) => self.question_done(r),
-            ("project_feature_approve" | "project_feature_study", r) => self.feature_changed(r),
+            ("project_feature_approve" | "project_feature_study" | "project_features_approve_all" | "project_feature_priority", r) => self.feature_changed(r),
             ("project_feature_add", r) => self.feature_added(r),
             ("project_feature_assign" | "ai_worker_set", Err(e)) => self.toast(e.for_people(), true),
             ("project_feature_assign", Ok(_)) => self.refresh_side_panel(),
@@ -2726,12 +2739,13 @@ impl CraftApp {
             return;
         }
 
+        // In both modes: the projects are never out of sight.
+        egui::Panel::left("app-sidebar")
+            .exact_size(sidebar::width(self, &ctx))
+            .resizable(false)
+            .frame(egui::Frame::new().fill(t.chrome).inner_margin(theme::pad::GUTTER))
+            .show(ui, |ui| guard_ui(ui, "sidebar", |ui| sidebar::show(self, ui)));
         if self.beginner() || self.state.screen != Screen::Workbench {
-            egui::Panel::left("app-sidebar")
-                .exact_size(sidebar::width(self, &ctx))
-                .resizable(false)
-                .frame(egui::Frame::new().fill(t.chrome).inner_margin(theme::pad::GUTTER))
-                .show(ui, |ui| guard_ui(ui, "sidebar", |ui| sidebar::show(self, ui)));
             egui::CentralPanel::default().frame(egui::Frame::new().fill(t.canvas)).show(ui, |ui| {
                 guard_ui(ui, "simple", |ui| match self.state.screen {
                     Screen::Home | Screen::Workbench => home::show(self, ui),

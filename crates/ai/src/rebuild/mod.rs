@@ -157,6 +157,8 @@ pub struct RunOptions {
     /// told to carry on rather than given the brief again. A run with no message on a project
     /// whose builder has already worked does the same, so "Try again" never starts over.
     pub continuing: bool,
+    /// Look at the original and stop there: no builder turn. Its docs and specs are written next.
+    pub study_only: bool,
     /// Refinement rounds after the first build (each fixes what the last check found).
     pub max_rounds: u32,
     /// Stop refining once the build looks at least this alike (percent).
@@ -186,6 +188,7 @@ impl Default for RunOptions {
             shown_pictures: Vec::new(),
             carried_notes: Vec::new(),
             continuing: false,
+            study_only: false,
             max_rounds: 6,
             good_enough: 90.0,
             beginner: true,
@@ -1226,6 +1229,11 @@ impl Worker {
             // An API builder over SSH still calls tools in this process, so only a coding agent
             // on the other computer has a tool server this one can't hand the program to.
             self.reopen_target(ws, kind, study::tools_run_remotely(remote, api.is_some()), run_deep)?;
+        }
+        if opts.study_only {
+            let done = "Looked at the original. Nothing is built yet.";
+            ws.set_status(Status::Stopped, done)?;
+            return Ok(done.to_string());
         }
         // A coding agent resumes its own session; our loop resumes its kept transcript.
         let resumable = api.as_ref().is_none_or(crate::agent::ApiConversation::resumed);

@@ -397,6 +397,8 @@ pub enum Modal {
     },
     Website,
     Tutorial(usize),
+    /// The guide, on one of its topics.
+    Guide(usize),
     About,
     /// Getting a game engine (Unity, Unreal, Godot, Rust), step by step.
     Engine(product_craft_engines::game::Builder),

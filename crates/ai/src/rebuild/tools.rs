@@ -61,7 +61,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_study",
             title: "Study your own project",
-            summary: "Study a person's own project (one with no original to recreate): map its parts and docs, have its builder write the docs (overview, architecture, one spec per feature) from the code, and a reviewer check them against the code, up to `rounds` rounds (default 2) or until no blocking point is left. The person's `notes` (and notes typed while it works) go to the writer first. Both AIs read the code and may research the web (never in Clean room); they change nothing: the docs are written under `docs/` and each review under `docs/reviews/`. Approved specs are left as they are; the others then wait for the person's approval (`project_feature_approve`). With `feature`, studies only that feature's spec (its reviews are `docs/reviews/<slug>-round-N.md`). Needs a coding agent that can be held to reading, such as Claude Code.",
+            summary: "For a project recreating an original, writes its overview and one spec per feature from what was seen of the original (`capture/`), the request and the pictures in `reference/`: one pass, no AI review. For a person's own project: map its parts and docs, have its builder write the docs (overview, architecture, one spec per feature) from the code, and a reviewer check them against the code, up to `rounds` rounds (default 2) or until no blocking point is left. The person's `notes` (and notes typed while it works) go to the writer first. Both AIs read the code and may research the web (never in Clean room); they change nothing: the docs are written under `docs/` and each review under `docs/reviews/`. Approved specs are left as they are; the others then wait for the person's approval (`project_feature_approve`). With `feature`, studies only that feature's spec (its reviews are `docs/reviews/<slug>-round-N.md`). Needs a coding agent that can be held to reading, such as Claude Code.",
             beginner: "Writes your project's docs from its code, with a second AI checking them.",
             toolset: Toolset::Projects,
             effects: Effects::LAUNCHES_PROCESS.union(Effects::ACCESSES_NETWORK).union(Effects::WRITES_FILESYSTEM),
@@ -79,6 +79,17 @@ pub fn specs() -> Vec<ToolSpec> {
             requires: Requires::Nothing,
             input_schema: schema_of::<FeatureBuildParams>,
             run: project_feature_build,
+        },
+        ToolSpec {
+            id: "project_features_build_all",
+            title: "Build all features",
+            summary: "Queue every approved or failing feature, core first, and start building the first. One builds at a time; the app starts the next when a build ends. While features are queued, calling this again starts the next one. With `stop`, empties the queue.",
+            beginner: "Builds the approved parts one after another.",
+            toolset: Toolset::Projects,
+            effects: Effects::LAUNCHES_PROCESS.union(Effects::ACCESSES_NETWORK).union(Effects::WRITES_FILESYSTEM).union(Effects::EXECUTES_FOREIGN_CODE),
+            requires: Requires::Nothing,
+            input_schema: schema_of::<BuildAllParams>,
+            run: project_features_build_all,
         },
         ToolSpec {
             id: "project_feature_test",
@@ -498,10 +509,6 @@ fn project_study(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErr
         ToolError::new(ErrorCode::FeatureMissing, "Studying a project isn't available in this engine.").with_remediation("Use the app or `product-craft-cli`.")
     })?;
     let mut ws = open(&p.project)?;
-    if ws.manifest.target != TargetRef::None {
-        return Err(ToolError::invalid("This project recreates an original; its study is part of the build.")
-            .with_remediation("Use project_study on a project of your own (one made with no target)."));
-    }
     let cfg = crate::AiConfig::from_settings(&ctx.session.settings);
     // The planner writes the docs when there is one; else the project's builder.
     let writer = match super::workers::worker(&cfg, "planner") {
@@ -569,6 +576,38 @@ fn project_feature_build(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
     out["feature"] = json!(feature.slug);
     out["builder"] = json!(backend);
     Ok(ToolOutput::Value(out))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BuildAllParams {
+    /// The project's folder.
+    project: PathBuf,
+    /// Empty the queue instead of building.
+    #[serde(default)]
+    stop: bool,
+}
+
+fn project_features_build_all(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    use product_craft_engine::features;
+    let p: BuildAllParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let app = ws.app_dir();
+    if p.stop {
+        let stopped = features::unqueue(&app)?;
+        return Ok(ToolOutput::Value(json!({"project": ws.root, "unqueued": stopped.len()})));
+    }
+    let queued: Vec<String> = features::queue_all(&app)?.into_iter().map(|f| f.slug).collect();
+    let building = features::list(&app).iter().any(|f| f.status == features::FeatureStatus::Building);
+    let started = match queued.first() {
+        Some(first) if !building => Some(project_feature_build(ctx, json!({"project": ws.root, "feature": first}))?),
+        _ => None,
+    };
+    let started = match started {
+        Some(ToolOutput::Value(v)) => v["feature"].clone(),
+        _ => Value::Null,
+    };
+    Ok(ToolOutput::Value(json!({"project": ws.root, "queued": queued, "started": started})))
 }
 
 fn project_feature_test(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {

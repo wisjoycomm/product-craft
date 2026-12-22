@@ -3,7 +3,7 @@
 //! `docs/PLAN.md`, read from the specs.
 
 use crate::docs_view::{DocRow, status_word};
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, widgets};
 use egui::{RichText, Ui};
@@ -27,6 +27,7 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     });
     crate::docs_view::workers(app, ui);
     ui.add_space(theme::space::SM);
+    next_steps(app, ui);
     let all = app.facts.features.clone();
     if all.is_empty() {
         ui.label(RichText::new(tr("No features yet. Study the project, or add one above.")).color(t.text_dim));
@@ -46,7 +47,7 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     let rows: Vec<&Feature> = all.iter().filter(|f| (f.status == FeatureStatus::Done) == show_done).collect();
     egui::ScrollArea::both().id_salt("features-table").auto_shrink([false, false]).show(ui, |ui| {
         egui::Grid::new("features-grid").striped(true).spacing([theme::space::LG, theme::space::SM]).show(ui, |ui| {
-            for head in ["Feature", "Status", "Area", "Built by", "Pictures", "Last build", ""] {
+            for head in ["Feature", "Priority", "Status", "Area", "Built by", "Pictures", "Last build", ""] {
                 ui.label(RichText::new(tr(head)).font(theme::semibold(theme::SMALL)).color(t.text_dim));
             }
             ui.end_row();
@@ -54,6 +55,19 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
                 if ui.link(RichText::new(&f.title).size(theme::SMALL)).on_hover_text(tr("Read its spec")).clicked() {
                     app.project_tab = TAB_DOCS;
                     app.open_doc(DocRow { path: f.path.clone(), title: f.title.clone(), feature: Some((f.slug.clone(), f.status)) });
+                }
+                let names = [tr("Core"), tr("Important"), tr("Later")];
+                let now = names[usize::from(f.priority.clamp(1, 3) - 1)].clone();
+                let mut priority = None;
+                widgets::combo(ui, widgets::dropdown(("feature-priority", &f.slug)), 110.0, now, |ui| {
+                    for (i, name) in (1u8..).zip(&names) {
+                        if widgets::menu_item(ui, f.priority == i, name.clone()).clicked() {
+                            priority = Some(i);
+                        }
+                    }
+                });
+                if let Some(p) = priority {
+                    app.set_feature_priority(ws.root.clone(), f.slug.clone(), p);
                 }
                 let color = if f.status == FeatureStatus::Failing { t.danger } else { t.text };
                 ui.label(RichText::new(status_word(f.status)).size(theme::SMALL).color(color));
@@ -95,6 +109,48 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
                 ui.end_row();
             }
         });
+    });
+}
+
+/// What moves the whole project on: study it, approve every waiting spec, build what's approved.
+/// Shown under the conversation and over the features, so there's always a next thing to press.
+pub fn next_steps(app: &mut CraftApp, ui: &mut Ui) {
+    let Some(ws) = app.workspace.clone() else { return };
+    if app.studying_open() {
+        // What it's doing now, so a long study doesn't look like nothing happening.
+        let step = app.state.feed.iter().rev().find_map(|i| match i {
+            product_craft_engine::feed::FeedItem::Step { text, .. } => Some(text.clone()),
+            _ => None,
+        });
+        ui.label(step.unwrap_or_else(|| tr("Writing the docs and features…")));
+        return;
+    }
+    let own = ws.manifest.target == product_craft_engine::workspace::TargetRef::None;
+    let count = |wanted: &[FeatureStatus]| app.facts.features.iter().filter(|f| wanted.contains(&f.status)).count();
+    let waiting = count(&[FeatureStatus::NeedsApproval]);
+    let ready = count(&[FeatureStatus::Approved, FeatureStatus::Failing]);
+    let queued = count(&[FeatureStatus::Queued]);
+    // A project recreating an original is offered it until it has a spec.
+    let study = waiting == 0 && if own { app.facts.docs_pending } else { app.facts.features.is_empty() };
+    let idle = !app.running();
+    let n = |key: &str, n: usize| trf(key, &[("n", &n.to_string())]);
+    ui.horizontal_wrapped(|ui| {
+        if study && idle && widgets::primary(ui, "Create docs and features").clicked() {
+            app.study_project();
+        }
+        if waiting > 0 && widgets::primary(ui, &n("Approve all ({n})", waiting)).clicked() {
+            app.approve_all_features(ws.root.clone());
+        }
+        if queued > 0 {
+            if idle && widgets::primary(ui, &n("Build next ({n} waiting)", queued)).clicked() {
+                app.build_all();
+            }
+            if widgets::secondary(ui, Some("x"), "Stop the queue").clicked() {
+                app.stop_build_all();
+            }
+        } else if ready > 0 && idle && widgets::primary(ui, &n("Build all ({n})", ready)).clicked() {
+            app.build_all();
+        }
     });
 }
 
