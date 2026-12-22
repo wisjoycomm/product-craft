@@ -3174,21 +3174,24 @@ impl CraftApp {
             }
         };
         let message = product_craft_engine::workspace::with_attachments(&text, &files, &ws.root);
-        // A project of the person's own still at Study: the message is for its docs. Mid-study it
-        // waits for the writer's next round; otherwise it starts another study.
+        // A project of the person's own still at Study: the message is a note for its docs, read by
+        // the writer's next round. It never starts a study by itself: a study is paid, so only the
+        // Study button starts one.
         if !self.running() && (self.studying_open() || self.facts.docs_pending) {
             self.state.feed.push(FeedItem::User(UserItem::new(text.clone(), files.clone())));
             let _ = product_craft_engine::feed::append(&ws, FeedItem::User(UserItem::new(text.clone(), files)));
-            if self.studying_open() {
-                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_000_000);
-                let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let dir = rebuild::notes::notes_dir(&ws.inbox_dir());
-                return match rebuild::notes::hand_over(&dir, id, &message, None) {
-                    Ok(()) => self.toast(tr("The writer reads it at its next round."), false),
-                    Err(e) => self.toast(format!("{} {}", tr("Couldn't keep your note:"), e.for_people()), true),
-                };
-            }
-            return self.study_with(Some(message), None);
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_000_000);
+            let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = rebuild::notes::notes_dir(&ws.inbox_dir());
+            let kept = if self.studying_open() {
+                tr("The writer reads it at its next round.")
+            } else {
+                tr("Kept for the next study. Press Study the project to run one.")
+            };
+            return match rebuild::notes::hand_over(&dir, id, &message, None) {
+                Ok(()) => self.toast(kept, false),
+                Err(e) => self.toast(format!("{} {}", tr("Couldn't keep your note:"), e.for_people()), true),
+            };
         }
         let shown = [text.clone(), prompt_box::attached_line(&files)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
         match self.open_run() {
@@ -4565,6 +4568,22 @@ mod tests {
         let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         app.restore_attachments(vec![big.clone()]);
         assert_eq!(app.state.project_attachments, vec![big]);
+    }
+
+    /// A message on a project still at Study is kept for the writer; it doesn't start a paid study.
+    #[test]
+    fn a_message_at_study_is_kept_for_the_next_study_without_starting_one() {
+        let d = tempfile::tempdir().unwrap();
+        let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
+        app.open_workspace(ws.clone());
+        app.state.screen = Screen::Project;
+        app.facts.docs_pending = true;
+        app.state.project_input = "What did the comparison improve?".into();
+        app.send_message();
+        assert!(!app.studying_open(), "no study started");
+        let notes = rebuild::notes::claim(&rebuild::notes::notes_dir(&ws.inbox_dir()));
+        assert!(notes.iter().any(|n| n.contains("comparison")), "{notes:?}");
     }
 
     /// Send waits for the picture-size checks for the prompt box; once they pass, the message
