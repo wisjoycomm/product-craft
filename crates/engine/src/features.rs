@@ -58,6 +58,8 @@ pub enum FeatureStatus {
     NeedsApproval,
     /// The person approved the spec: the feature can be built.
     Approved,
+    /// Approved and waiting its turn in "Build all".
+    Queued,
     /// Its build started and hasn't ended yet.
     Building,
     /// Its build ended ready; its test hasn't passed it yet (or couldn't check everything).
@@ -74,6 +76,7 @@ impl FeatureStatus {
             Self::Draft => "draft",
             Self::NeedsApproval => "needs_approval",
             Self::Approved => "approved",
+            Self::Queued => "queued",
             Self::Building => "building",
             Self::Built => "built",
             Self::Failing => "failing",
@@ -83,12 +86,13 @@ impl FeatureStatus {
 
     /// The person agreed to the spec: approved, being built or built.
     pub fn agreed(self) -> bool {
-        matches!(self, Self::Approved | Self::Building | Self::Built | Self::Failing | Self::Done)
+        matches!(self, Self::Approved | Self::Queued | Self::Building | Self::Built | Self::Failing | Self::Done)
     }
 
     fn parse(s: &str) -> Self {
         match s.trim() {
             "approved" => Self::Approved,
+            "queued" => Self::Queued,
             "building" => Self::Building,
             "built" => Self::Built,
             "failing" => Self::Failing,
@@ -127,6 +131,8 @@ pub struct RefImage {
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Feature {
+    /// 1 is core (built first), 2 important, 3 later.
+    pub priority: u8,
     /// The spec's file name without `.md`: how tools name the feature.
     pub slug: String,
     pub title: String,
@@ -150,8 +156,12 @@ pub struct Feature {
     pub path: PathBuf,
 }
 
+/// The priority of a spec that names none.
+const DEFAULT_PRIORITY: u8 = 2;
+
 /// The spec's front matter and the body after it.
 struct Spec {
+    priority: Option<u8>,
     title: Option<String>,
     status: FeatureStatus,
     review_rounds: u32,
@@ -164,8 +174,17 @@ struct Spec {
 
 fn parse(text: &str) -> Spec {
     let text = text.replace("\r\n", "\n");
-    let mut spec =
-        Spec { title: None, status: FeatureStatus::Draft, review_rounds: 0, area: None, builder: None, last_build: None, last_test: None, body: text.clone() };
+    let mut spec = Spec {
+        priority: None,
+        title: None,
+        status: FeatureStatus::Draft,
+        review_rounds: 0,
+        area: None,
+        builder: None,
+        last_build: None,
+        last_test: None,
+        body: text.clone(),
+    };
     if let Some(rest) = text.strip_prefix("---\n")
         && let Some((head, body)) = rest.split_once("\n---\n")
     {
@@ -176,6 +195,7 @@ fn parse(text: &str) -> Spec {
                 "status" => spec.status = FeatureStatus::parse(value),
                 "review_rounds" => spec.review_rounds = value.parse().unwrap_or(0),
                 "area" if !value.is_empty() => spec.area = Some(value.to_lowercase()),
+                "priority" => spec.priority = value.parse().ok().filter(|p| (1..=3).contains(p)),
                 "builder" if !value.is_empty() => spec.builder = Some(value.to_string()),
                 "last_build" if !value.is_empty() => spec.last_build = Some(value.to_string()),
                 "last_test" if !value.is_empty() => spec.last_test = Some(value.to_string()),
@@ -190,9 +210,10 @@ fn parse(text: &str) -> Spec {
 fn render(title: &str, spec: &Spec) -> String {
     let optional = |key: &str, v: &Option<String>| v.as_ref().map(|v| format!("{key}: {v}\n")).unwrap_or_default();
     format!(
-        "---\nfeature: {title}\nstatus: {}\nreview_rounds: {}\n{}{}{}{}---\n{}",
+        "---\nfeature: {title}\nstatus: {}\nreview_rounds: {}\n{}{}{}{}{}---\n{}",
         spec.status.word(),
         spec.review_rounds,
+        spec.priority.map(|p| format!("priority: {p}\n")).unwrap_or_default(),
         optional("area", &spec.area),
         optional("builder", &spec.builder),
         optional("last_build", &spec.last_build),
@@ -222,6 +243,7 @@ pub fn read(path: &Path) -> Result<Feature, ToolError> {
     let heading = || spec.body.lines().find_map(|l| l.strip_prefix("# ")).map(|t| t.trim().to_string());
     let title = spec.title.clone().or_else(heading).unwrap_or_else(|| slug.clone());
     Ok(Feature {
+        priority: spec.priority.unwrap_or(DEFAULT_PRIORITY),
         slug,
         title,
         status: spec.status,
@@ -291,12 +313,15 @@ fn specs_dir(app: &Path) -> PathBuf {
     SPECS_DIR.split('/').fold(app.to_path_buf(), |p, part| p.join(part))
 }
 
-/// The features of the app in `app`, by file name. A spec that can't be read is left out and logged.
+/// The features of the app in `app`, core first, then by file name. A spec that can't be read is left out and logged.
 pub fn list(app: &Path) -> Vec<Feature> {
     let Ok(entries) = std::fs::read_dir(specs_dir(app)) else { return Vec::new() };
     let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md") && p.is_file()).collect();
     paths.sort();
-    paths.iter().filter_map(|p| read(p).map_err(|e| log::warn!("feature spec skipped: {}", e.message)).ok()).collect()
+    let mut all: Vec<Feature> = paths.iter().filter_map(|p| read(p).map_err(|e| log::warn!("feature spec skipped: {}", e.message)).ok()).collect();
+    // Stable: within one priority they stay by file name.
+    all.sort_by_key(|f| f.priority);
+    all
 }
 
 /// The feature named `slug` (or its title).
@@ -324,6 +349,7 @@ pub fn add(app: &Path, title: &str, request: Option<&str>) -> Result<Feature, To
     }
     let asked = request.map(str::trim).filter(|r| !r.is_empty()).map(|r| format!("\n> {r}\n")).unwrap_or_default();
     let spec = Spec {
+        priority: None,
         title: None,
         status: FeatureStatus::Draft,
         review_rounds: 0,
@@ -395,6 +421,48 @@ pub fn set_builder(feature: &Feature, builder: Option<&str>) -> Result<Feature, 
     write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
     plan_beside(&feature.path);
     read(&feature.path)
+}
+
+/// Set how soon a feature is built (1 core, 2 important, 3 later), keeping its spec.
+pub fn set_priority(feature: &Feature, priority: u8) -> Result<Feature, ToolError> {
+    if !(1..=3).contains(&priority) {
+        return Err(ToolError::invalid("A priority is 1 (core), 2 (important) or 3 (later)."));
+    }
+    let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = parse(&text);
+    spec.priority = Some(priority);
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
+    read(&feature.path)
+}
+
+/// Move every feature whose status `from` accepts to `to`, and return them.
+fn move_all(app: &Path, from: impl Fn(FeatureStatus) -> bool, to: FeatureStatus) -> Result<Vec<Feature>, ToolError> {
+    list(app).into_iter().filter(|f| from(f.status)).map(|f| set_status(&f, to, false)).collect()
+}
+
+/// Approve every spec waiting for the person.
+pub fn approve_all(app: &Path) -> Result<Vec<Feature>, ToolError> {
+    move_all(app, |s| s == FeatureStatus::NeedsApproval, FeatureStatus::Approved)
+}
+
+/// The queue of "Build all", core first. With none queued, every approved or failing feature
+/// joins it; while some are, it's left as it is, so a failed one isn't built again and again.
+pub fn queue_all(app: &Path) -> Result<Vec<Feature>, ToolError> {
+    if next_queued(app).is_none() {
+        move_all(app, |s| matches!(s, FeatureStatus::Approved | FeatureStatus::Failing), FeatureStatus::Queued)?;
+    }
+    Ok(list(app).into_iter().filter(|f| f.status == FeatureStatus::Queued).collect())
+}
+
+/// The queued feature to build next.
+pub fn next_queued(app: &Path) -> Option<Feature> {
+    list(app).into_iter().find(|f| f.status == FeatureStatus::Queued)
+}
+
+/// Empty the queue: what waited is approved again.
+pub fn unqueue(app: &Path) -> Result<Vec<Feature>, ToolError> {
+    move_all(app, |s| s == FeatureStatus::Queued, FeatureStatus::Approved)
 }
 
 /// The first line of a plan this writes: a file without it is the person's and stays.
@@ -527,24 +595,28 @@ pub fn write_plan(app: &Path) {
     }
     let rank = |s: FeatureStatus| match s {
         FeatureStatus::Building => 0,
-        FeatureStatus::Failing => 1,
-        FeatureStatus::Built => 2,
-        FeatureStatus::NeedsApproval => 3,
-        FeatureStatus::Approved => 4,
-        FeatureStatus::Draft => 5,
-        FeatureStatus::Done => 6,
+        FeatureStatus::Queued => 1,
+        FeatureStatus::Failing => 2,
+        FeatureStatus::Built => 3,
+        FeatureStatus::NeedsApproval => 4,
+        FeatureStatus::Approved => 5,
+        FeatureStatus::Draft => 6,
+        FeatureStatus::Done => 7,
     };
     let mut sorted: Vec<&Feature> = all.iter().collect();
     sorted.sort_by_key(|f| rank(f.status));
     let (done, open): (Vec<&Feature>, Vec<&Feature>) = sorted.into_iter().partition(|f| f.status == FeatureStatus::Done);
     let cell = |v: &Option<String>| v.as_deref().unwrap_or("-").replace('|', "/");
     let table = |rows: &[&Feature]| {
-        let mut s = String::from("| Feature | Status | Area | Built by | Pictures | Last build | Last test | Spec |\n|---|---|---|---|---|---|---|---|\n");
+        let mut s = String::from(
+            "| Feature | Status | Priority | Area | Built by | Pictures | Last build | Last test | Spec |\n|---|---|---|---|---|---|---|---|---|\n",
+        );
         for f in rows {
             s.push_str(&format!(
-                "| {} | {} | {} | {} | {} | {} | {} | [spec](specs/{}.md) |\n",
+                "| {} | {} | {} | {} | {} | {} | {} | {} | [spec](specs/{}.md) |\n",
                 f.title.replace('|', "/"),
                 f.status.word(),
+                f.priority,
                 cell(&f.area),
                 cell(&f.builder),
                 pictures(f),
@@ -565,6 +637,31 @@ pub fn write_plan(app: &Path) {
     let archive = docs.join("PLAN_ARCHIVE.md");
     if std::fs::read_to_string(&archive).is_ok_and(|t| t.starts_with(PLAN_MARK)) {
         let _ = std::fs::remove_file(&archive);
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+
+    #[test]
+    fn build_all_takes_approved_features_core_first_and_does_not_requeue_a_failed_one() {
+        let d = tempfile::tempdir().unwrap();
+        let app = d.path();
+        for title in ["Alpha", "Core", "Draft"] {
+            add(app, title, None).unwrap();
+        }
+        for title in ["Alpha", "Core"] {
+            set_status(&find(app, title).unwrap(), FeatureStatus::NeedsApproval, false).unwrap();
+        }
+        set_priority(&find(app, "Core").unwrap(), 1).unwrap();
+        assert_eq!(approve_all(app).unwrap().len(), 2, "a draft isn't approved");
+        let queued: Vec<String> = queue_all(app).unwrap().into_iter().map(|f| f.slug).collect();
+        assert_eq!(queued, ["core", "alpha"]);
+        set_status(&find(app, "Core").unwrap(), FeatureStatus::Failing, false).unwrap();
+        assert_eq!(queue_all(app).unwrap().len(), 1, "the failed one waits for a new Build all");
+        unqueue(app).unwrap();
+        assert_eq!(find(app, "Alpha").unwrap().status, FeatureStatus::Approved);
     }
 }
 

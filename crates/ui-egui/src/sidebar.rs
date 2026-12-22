@@ -4,7 +4,7 @@
 
 use crate::i18n::tr;
 use crate::make::{ago, status_shown};
-use crate::state::Screen;
+use crate::state::{Modal, Screen};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, icons, widgets};
 use egui::{RichText, Sense, Ui, Vec2};
@@ -15,9 +15,17 @@ pub const FOLDED: f32 = 56.0;
 /// Below this window width the sidebar folds by itself, leaving the room to the screen.
 const FOLD_BELOW: f32 = 900.0;
 
+/// The same on the workbench, which has side panels of its own.
+const FOLD_BELOW_WORKBENCH: f32 = 1400.0;
+
+fn narrow(app: &CraftApp, ctx: &egui::Context) -> bool {
+    let least = if app.state.screen == Screen::Workbench && !app.beginner() { FOLD_BELOW_WORKBENCH } else { FOLD_BELOW };
+    ctx.content_rect().width() < least
+}
+
 /// Folded: by the person, or because the window is narrow.
 pub fn folded(app: &CraftApp, ctx: &egui::Context) -> bool {
-    app.state.sidebar_folded || ctx.content_rect().width() < FOLD_BELOW
+    app.state.sidebar_folded || narrow(app, ctx)
 }
 
 pub fn width(app: &CraftApp, ctx: &egui::Context) -> f32 {
@@ -35,13 +43,12 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
     // Settings sits at the bottom under a rule, as far from the window's edge as New project is
     // from the title bar; everything else scrolls above it.
     let gap = ui.spacing().item_spacing.y;
-    let top_h = (ui.available_height() - (gap + 10.0 + ROW_H + EDGE)).max(120.0);
+    let top_h = (ui.available_height() - (2.0 * gap + 10.0 + 2.0 * ROW_H + EDGE)).max(120.0);
     ui.allocate_ui_with_layout(Vec2::new(w, top_h), egui::Layout::top_down(egui::Align::Min), |ui| {
         ui.set_min_height(top_h);
         ui.add_space(EDGE);
         // Fold to icons, or open again (a narrow window keeps it folded).
-        let narrow = ui.ctx().content_rect().width() < FOLD_BELOW;
-        if !narrow {
+        if !narrow(app, ui.ctx()) {
             let (icon, tip) = if fold { ("chevron-right", "Show the sidebar") } else { ("chevron-left", "Fold the sidebar") };
             // Over the row icons when folded, in the corner when open.
             let layout = if fold { egui::Layout::top_down(egui::Align::Center) } else { egui::Layout::right_to_left(egui::Align::Min) };
@@ -56,7 +63,7 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
             app.state.screen = Screen::Home;
         }
         // Advanced mode's workbench sits beside the projects, so builds stay in sight.
-        if !app.beginner() && row(ui, "microscope", "Workbench", None, false).clicked() {
+        if !app.beginner() && row(ui, "microscope", "Workbench", None, app.state.screen == Screen::Workbench).clicked() {
             app.state.screen = Screen::Workbench;
             app.ensure_rail_loaded();
         }
@@ -112,6 +119,9 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
     });
     ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top() + 1.0, egui::Stroke::new(1.0, t.separator));
     ui.add_space(theme::space::MD);
+    if row(ui, "book-open", "Guide", None, matches!(app.state.modal, Some(Modal::Guide(_)))).clicked() {
+        app.state.modal = Some(Modal::Guide(0));
+    }
     if row(ui, "settings", "Settings", None, app.state.settings_open).clicked() {
         app.state.settings_open = !app.state.settings_open;
     }

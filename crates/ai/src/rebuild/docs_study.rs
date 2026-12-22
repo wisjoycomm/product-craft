@@ -21,7 +21,7 @@ const TURN: Duration = Duration::from_secs(20 * 60);
 /// Where each review round is kept, under the app folder.
 pub const REVIEWS_DIR: &str = "docs/reviews";
 
-const WRITER: &str = "You're writing the documentation of a project the person is already building, in Product Craft's study step. Read its code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything: return the files you write as text, each exactly like this:\n\n=== FILE: docs/overview.md\n<the whole file>\n=== END\n\nWrite:\n- docs/overview.md: what the product does, for whom, how and where it runs, and its parts.\n- docs/architecture.md: each part (folder), what it holds, how the parts connect, its data, and how each is built and tested.\n- docs/specs/<slug>.md, one per feature the code already has or the person asked for. Start each with this front matter:\n---\nfeature: <title>\nstatus: draft\nreview_rounds: 0\narea: <frontend, backend or infra: the kind of work it mostly is>\n---\nthen sections for what it does, its source (the files and lines it lives in), fidelity (ours, unless the person said it copies something), reference images, acceptance cases (steps, expected result, how it's checked), and open points.\n\nA feature with screens has a section headed exactly \"## Reference images\": one line per picture its screens are compared with, as `- <path from the project folder> (<kind>): <screen or state>`. The kind is original (a screen of the original it copies: ours must look the same), layout (our own layout, such as a FigCraft render in docs/design: ours must match its places and sizes) or art (our final art: it replaces the layout of the same screen). Where a feature has many screens (a game's), give the folder that holds their pictures on one line instead, each picture named by its screen. Look for them in docs/references, docs/design and capture. List only files and folders that are there; a screen with no picture goes under open points, asking the person for one (a screenshot of the original, or a layout). Each screen's acceptance cases compare ours with its picture.\n\nWrite in depth: a reader who has never seen the code should understand what each part does, why, and how it fits the whole. Where the product depends on outside rules (laws, platform policies, how a platform ranks content), research them on the web and cite each source by its URL. Rules: back every claim with the file and line it comes from, or the URL. What you can't confirm goes under open points, never guessed. Write in the language the project's own docs, README and user-facing text are written in. Return a file only when you write or change it, and keep what's already right in it. Paths are relative to the project folder and stay under docs/.";
+const WRITER: &str = "You're writing the documentation of a project the person is already building, in Product Craft's study step. Read its code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything: return the files you write as text, each exactly like this:\n\n=== FILE: docs/overview.md\n<the whole file>\n=== END\n\nWrite:\n- docs/overview.md: what the product does, for whom, how and where it runs, and its parts.\n- docs/architecture.md: each part (folder), what it holds, how the parts connect, its data, and how each is built and tested.\n- docs/specs/<slug>.md, one per feature the code already has or the person asked for. Start each with this front matter:\n---\nfeature: <title>\nstatus: draft\nreview_rounds: 0\narea: <frontend, backend or infra: the kind of work it mostly is>\npriority: <1 core: the product doesn't work without it; 2 important; 3 can come later>\n---\nthen sections for what it does, its source (the files and lines it lives in), fidelity (ours, unless the person said it copies something), reference images, acceptance cases (steps, expected result, how it's checked), and open points.\n\nA feature with screens has a section headed exactly \"## Reference images\": one line per picture its screens are compared with, as `- <path from the project folder> (<kind>): <screen or state>`. The kind is original (a screen of the original it copies: ours must look the same), layout (our own layout, such as a FigCraft render in docs/design: ours must match its places and sizes) or art (our final art: it replaces the layout of the same screen). Where a feature has many screens (a game's), give the folder that holds their pictures on one line instead, each picture named by its screen. Look for them in docs/references, docs/design and capture. List only files and folders that are there; a screen with no picture goes under open points, asking the person for one (a screenshot of the original, or a layout). Each screen's acceptance cases compare ours with its picture.\n\nWrite in depth: a reader who has never seen the code should understand what each part does, why, and how it fits the whole. Where the product depends on outside rules (laws, platform policies, how a platform ranks content), research them on the web and cite each source by its URL. Rules: back every claim with the file and line it comes from, or the URL. What you can't confirm goes under open points, never guessed. Write in the language the project's own docs, README and user-facing text are written in. Return a file only when you write or change it, and keep what's already right in it. Paths are relative to the project folder and stay under docs/.";
 
 const REVIEWER: &str = "You're reviewing the draft documentation of a project, in Product Craft's study step, as a critic who checks it against the code. Read the docs and the code with your tools (Read, Glob, Grep). Don't create, change or delete any file and don't run anything. For each problem give: where it is (file and section), what's wrong or missing, the evidence (file and line in the code), and a fix you propose. Group them under three headings: Blocking (a wrong claim, a missing feature, an acceptance case that can't be checked, a reference image whose file isn't there or a screen not compared with its picture), Should fix, and Needs the person (a decision only they can make, or a picture only they can give: a screen with no reference image). Write in the language the docs are written in. End with one line, exactly: BLOCKING: <number of blocking points>";
 
@@ -56,6 +56,82 @@ pub struct StudyOutcome {
     /// The features, now waiting for the person's approval (or approved before).
     pub features: Vec<features::Feature>,
     pub cost_usd: Option<f64>,
+}
+
+const ORIGINAL_WRITER: &str = "You're writing the plan of a product that recreates an original, in Product Craft's study step. Everything known about the original is below; don't try to open or read any file, and don't create, change or run anything. Return the files you write as text, each exactly like this:\n\n=== FILE: docs/overview.md\n<the whole file>\n=== END\n\nWrite:\n- docs/overview.md: what the product does, for whom, its screens and how a person moves between them.\n- docs/specs/<slug>.md, one per feature to build, the core ones first. Start each with this front matter:\n---\nfeature: <title>\nstatus: draft\nreview_rounds: 0\narea: <frontend, backend or infra>\npriority: <1 core: the product doesn't work without it; 2 important; 3 can come later>\n---\nthen sections for what it does, how faithful to the original it must be, acceptance cases (steps, expected result, how it's checked) and open points.\n\nSay only what the material below shows or the person asked for; what you can't tell goes under open points as a question for them, never guessed. Write in the language of the person's request. Paths stay under docs/.";
+
+/// The study of a project that recreates an original: one pass by the writer over what was seen of
+/// it. The writer reads no files, so what a run's mode kept closed stays closed.
+// ponytail: no AI review round, as the reviewer would need the drafts inline; the person reviews.
+fn study_original(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &CancelToken, report: &dyn Fn(&str)) -> Result<StudyOutcome, ToolError> {
+    let app = ws.app_dir();
+    std::fs::create_dir_all(&app).map_err(|e| ToolError::io(app.display(), e))?;
+    let mut prompt = format!("{ORIGINAL_WRITER}\n\nWhat the person asked for: {}", ws.manifest.request.trim());
+    let seen = std::fs::read_to_string(ws.capture_dir().join("README.md")).unwrap_or_default();
+    if seen.trim().is_empty() {
+        prompt.push_str("\n\nThe original hasn't been looked at yet: work from the request.");
+    } else {
+        let seen: String = seen.chars().take(60_000).collect();
+        let _ = write!(prompt, "\n\nWhat was seen of the original:\n\n{seen}");
+    }
+    let mut pictures: Vec<String> =
+        std::fs::read_dir(ws.root.join("reference")).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    pictures.sort();
+    if !pictures.is_empty() {
+        let _ = write!(prompt, "\n\nPictures of the original the person gave, in reference/: {}.", pictures.join(", "));
+    }
+    let only = match plan.feature.as_deref() {
+        Some(name) => {
+            let f = features::find(&app, name)?;
+            let old = std::fs::read_to_string(&f.path).map_err(|e| ToolError::io(f.path.display(), e))?;
+            let path = format!("docs/specs/{}.md", f.slug);
+            let _ = write!(prompt, "\n\nWrite only {path}, the feature \"{}\". Its spec now:\n\n{old}", f.title);
+            if f.status.agreed() {
+                features::set_status(&f, FeatureStatus::Draft, false)?;
+            }
+            Some(path)
+        }
+        None => None,
+    };
+    let notes_dir = super::notes::notes_dir(&ws.inbox_dir());
+    let mut asked: Vec<String> = plan.notes.iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect();
+    asked.extend(super::notes::claim(&notes_dir));
+    if !asked.is_empty() {
+        let _ = write!(prompt, "\n\nThe person's notes. Follow them:\n- {}", asked.join("\n- "));
+    }
+    let approved: Vec<String> = features::list(&app).into_iter().filter(|f| f.status.agreed()).map(|f| format!("docs/specs/{}.md", f.slug)).collect();
+    note(ws, Status::Inspecting, "Writing the docs and features…")?;
+    report("Writing the docs and features");
+    let (answer, cost) = turn(hub, plan.writer, plan, ws, &prompt, cancel, report)?;
+    let mut out = StudyOutcome { written: Vec::new(), reviews: Vec::new(), blocking_left: None, features: Vec::new(), cost_usd: cost };
+    for (rel, text) in returned_files(&answer) {
+        if approved.contains(&rel) || only.as_ref().is_some_and(|p| *p != rel) {
+            continue;
+        }
+        let path = rel_path(&app, &rel);
+        let before = features::read(&path).ok();
+        product_craft_platform::write_atomic(&path, text.as_bytes())?;
+        if rel.starts_with("docs/specs/")
+            && let Ok(mut f) = features::read(&path)
+        {
+            if let Some(old) = before {
+                if let Some(b) = &old.builder {
+                    f = features::set_builder(&f, Some(b))?;
+                }
+                f = features::set_priority(&f, old.priority)?;
+            }
+            features::set_status(&f, FeatureStatus::NeedsApproval, false)?;
+        }
+        out.written.push(PathBuf::from(rel));
+    }
+    out.features = features::list(&app);
+    if out.written.is_empty() {
+        return Err(
+            ToolError::new(ErrorCode::ProgramFailed, "The AI answered without writing any doc.").with_remediation("Press Create docs and features again.")
+        );
+    }
+    note(ws, Status::Stopped, "The docs and features are written. Read them and approve the ones that are right.")?;
+    Ok(out)
 }
 
 /// The project's parts and what's in its docs, in Markdown: what both AIs start from.
@@ -242,6 +318,9 @@ pub fn study(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Can
 /// Study `ws`: map it, write and review its docs for up to `rounds` rounds, and leave its specs
 /// waiting for the person. `writer` and `reviewer` are the AIs that write and review.
 fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &CancelToken, report: &dyn Fn(&str)) -> Result<StudyOutcome, ToolError> {
+    if ws.manifest.target != TargetRef::None {
+        return study_original(hub, plan, ws, cancel, report);
+    }
     let StudyPlan { writer, reviewer, rounds, notes, feature, .. } = plan;
     let app = ws.app_dir();
     let only = match feature.as_deref() {
@@ -315,13 +394,17 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
                 continue;
             }
             let path = rel_path(&app, &rel);
-            // The person's choice of who builds a feature outlives its spec being written again.
-            let builder = features::read(&path).ok().and_then(|f| f.builder);
+            // The person's choice of who builds a feature, and how soon, outlives its spec being
+            // written again.
+            let before = features::read(&path).ok();
             product_craft_platform::write_atomic(&path, text.as_bytes())?;
-            if let (Some(b), Ok(f)) = (builder, features::read(&path))
+            if let (Some(old), Ok(mut f)) = (before, features::read(&path))
                 && rel.starts_with("docs/specs/")
             {
-                features::set_builder(&f, Some(&b))?;
+                if let Some(b) = old.builder {
+                    f = features::set_builder(&f, Some(&b))?;
+                }
+                features::set_priority(&f, old.priority)?;
             }
             if !out.written.iter().any(|w| w == Path::new(&rel)) {
                 out.written.push(PathBuf::from(rel));

@@ -80,7 +80,7 @@ impl CraftApp {
     }
 
     /// The open project is building or waiting its turn.
-    fn running(&self) -> bool {
+    pub(crate) fn running(&self) -> bool {
         self.workspace.as_ref().is_some_and(|ws| self.runs.is_busy(&ws.root))
     }
 
@@ -720,6 +720,13 @@ impl CraftApp {
             return;
         }
         self.refresh_projects();
+        let ended: Vec<(PathBuf, bool)> = events
+            .iter()
+            .filter_map(|(root, e)| match e {
+                RunEvent::Finished { ok, paused: false, .. } => Some((root.clone(), *ok)),
+                _ => None,
+            })
+            .collect();
         for root in finished {
             // Every note of a finished run was read or goes next: none can be taken back now.
             self.drafts.retain(|_, d| d.root != root);
@@ -752,6 +759,10 @@ impl CraftApp {
                     self.toast(e.message, true);
                 }
             }
+        }
+        for (root, ok) in ended {
+            self.looked(&root, ok);
+            self.continue_queue(&root, ok);
         }
     }
 
@@ -1198,10 +1209,9 @@ impl Facts {
                 e.path().extension().is_some_and(|x| ["figcraft", "fig", "penpot", "sketch", "xd"].contains(&x.to_string_lossy().to_lowercase().as_str()))
             }),
             parts: if ws.manifest.target == TargetRef::None { product_craft_engine::outputs::runnable_parts(&dir) } else { Vec::new() },
-            docs_pending: ws.manifest.target == TargetRef::None && ws.manifest.app_in_root && {
-                let specs = product_craft_engine::features::list(&dir);
-                specs.is_empty() || specs.iter().any(|f| !f.status.agreed())
-            },
+            docs_pending: ws.manifest.target == TargetRef::None
+                && ws.manifest.app_in_root
+                && !product_craft_engine::features::list(&dir).iter().any(|f| f.status.agreed()),
         }
     }
 }
@@ -1217,7 +1227,9 @@ pub struct FactsReader {
 impl CraftApp {
     /// Study the open project: its docs written from its code and reviewed (`project_study`).
     pub fn study_project(&mut self) {
-        self.study_with(None, None);
+        if !self.look_first() {
+            self.study_with(None, None);
+        }
     }
 
     /// Study the open project with the person's `notes` for the writer. Once at a time per project.
@@ -1250,6 +1262,122 @@ impl CraftApp {
         let ws = Workspace::open(&ws.root).unwrap_or(ws);
         let opts = self.run_options(Some(backend), Some(message.clone()), Some(message), Vec::new());
         self.start_run_with(ws, opts);
+    }
+
+    /// Queue every approved feature, core first, and build the first
+    /// (`project_features_build_all`).
+    pub fn build_all(&mut self) {
+        let Some(ws) = self.workspace.clone() else { return };
+        self.queue_failed.remove(&ws.root);
+        self.queue_active.insert(ws.root.clone());
+        match product_craft_engine::features::queue_all(&ws.app_dir()) {
+            Ok(queued) => {
+                if let Some(first) = queued.first() {
+                    self.build_feature(first.slug.clone());
+                }
+                self.refresh_side_panel();
+            }
+            Err(e) => self.toast(e.for_people(), true),
+        }
+    }
+
+    /// Empty the "Build all" queue; the build at work goes on.
+    pub fn stop_build_all(&mut self) {
+        let Some(ws) = self.workspace.clone() else { return };
+        if let Err(e) = product_craft_engine::features::unqueue(&ws.app_dir()) {
+            self.toast(e.for_people(), true);
+        }
+        self.refresh_side_panel();
+    }
+
+    /// A build ended (not paused): start the next queued feature of its project. One failure
+    /// doesn't hold back the rest, but two in a row stop the queue, as the cause is then likely
+    /// the AI or the computer, and each try is paid.
+    fn continue_queue(&mut self, root: &Path, ok: bool) {
+        if self.runs.is_busy(root) {
+            return;
+        }
+        let Ok(ws) = Workspace::open(root) else { return };
+        let Some(next) = product_craft_engine::features::next_queued(&ws.app_dir()) else {
+            self.queue_failed.remove(root);
+            if self.queue_active.remove(root) {
+                self.say_how_build_all_ended(&ws);
+            }
+            return;
+        };
+        if ok {
+            self.queue_failed.remove(root);
+        } else if !self.queue_failed.insert(root.to_path_buf()) {
+            self.queue_failed.remove(root);
+            return self.toast(tr("Two builds in a row failed, so the queue stopped. The rest are still waiting."), true);
+        }
+        if self.workspace.as_ref().is_some_and(|w| w.root == root) {
+            return self.build_feature(next.slug);
+        }
+        // Another project is open: build without moving the person away from it.
+        let wanted = product_craft_ai::rebuild::workers::feature_builder(&self.hub.config(), &next).or_else(|| ws.manifest.builder.clone());
+        let Some(backend) = self.builder_backend(wanted.as_deref()) else { return };
+        let message = product_craft_ai::rebuild::workers::build_request(&next);
+        if let Err(e) = product_craft_engine::features::set_status(&next, product_craft_engine::features::FeatureStatus::Building, false) {
+            log::warn!("{} not marked as building: {}", next.slug, e.message);
+        }
+        let opts = self.run_options(Some(backend), Some(message.clone()), Some(message), Vec::new());
+        if let Err(e) = self.launch(ws, opts) {
+            self.toast(e.for_people(), true);
+        }
+    }
+
+    /// "Build all" has nothing left queued: say how the features stand, in the conversation.
+    fn say_how_build_all_ended(&mut self, ws: &Workspace) {
+        use product_craft_engine::features::FeatureStatus;
+        let all = product_craft_engine::features::list(&ws.app_dir());
+        let count = |s: FeatureStatus| all.iter().filter(|f| f.status == s).count().to_string();
+        let text = trf(
+            "Build all is finished. Done: {done}. Built, still to test: {built}. Failing: {failing}.",
+            &[("done", &count(FeatureStatus::Done)), ("built", &count(FeatureStatus::Built)), ("failing", &count(FeatureStatus::Failing))],
+        );
+        let item = FeedItem::Agent { text: text.clone(), streaming: false };
+        if let Err(e) = product_craft_engine::feed::append(ws, item.clone()) {
+            log::warn!("the Build all summary wasn't saved: {}", e.message);
+        }
+        if self.workspace.as_ref().is_some_and(|w| w.root == ws.root) {
+            self.state.feed.push(item);
+        }
+        self.toast(text, false);
+    }
+
+    /// An original that hasn't been looked at is looked at first, with no build; the docs are
+    /// written when that run ends. False: there's nothing to look at first.
+    fn look_first(&mut self) -> bool {
+        let Some(ws) = self.workspace.clone() else { return false };
+        if ws.manifest.target == TargetRef::None || ws.capture_dir().join("README.md").is_file() {
+            return false;
+        }
+        // A queued run wouldn't keep "look only" across a restart, and would build.
+        if self.runs.active() >= self.settings.build.parallel || self.runs.is_busy(&ws.root) {
+            self.toast(tr("Another build is working. Press this again once it ends."), true);
+            return true;
+        }
+        let wanted = ws.manifest.builder.clone().or_else(|| self.builder.clone());
+        let Some(backend) = self.builder_backend(wanted.as_deref()) else {
+            self.need_builder(false);
+            return true;
+        };
+        self.looking.insert(ws.root.clone());
+        self.project_tab = crate::features_view::TAB_CONVERSATION;
+        let opts = RunOptions { study_only: true, ..self.run_options(Some(backend), None, None, Vec::new()) };
+        self.start_run_with(ws, opts);
+        true
+    }
+
+    /// The look at an original ended: write its docs and features.
+    fn looked(&mut self, root: &Path, ok: bool) {
+        if !self.looking.remove(root) || !ok {
+            return;
+        }
+        if self.workspace.as_ref().is_some_and(|w| w.root == root) {
+            self.study_with(None, None);
+        }
     }
 
     /// Start one part of the open project (`project_play` with `part`).
@@ -1604,6 +1732,9 @@ fn current_step(app: &CraftApp, ws: &Workspace) -> Option<(Step, bool)> {
 
 // ---- screen -----------------------------------------------------------------------------------
 
+/// The least height at which the project's empty tabs are shown.
+const TABS_FROM_HEIGHT: f32 = 600.0;
+
 /// The side panel's width, and the room the screen needs to keep it beside the feed.
 const SIDE_W: f32 = 300.0;
 const SIDE_BESIDE: f32 = 860.0;
@@ -1632,8 +1763,10 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
     }
     let waiting = app.open_run().filter(|r| r.is_running()).map(RebuildRun::waiting).unwrap_or_default();
     egui::CentralPanel::default().frame(egui::Frame::new().fill(t.canvas).inner_margin(chat::PANE_MARGIN)).show(ui, |ui| {
-        // A project with docs of its own has its features and docs in tabs beside the conversation.
-        if !app.facts.docs.is_empty() || app.project_tab != crate::features_view::TAB_CONVERSATION {
+        // Features and docs sit in tabs beside the conversation, from the start: an empty one says
+        // what to press to fill it. Only a very short window leaves empty ones out, as the plan
+        // and the prompt box need the height.
+        if ui.available_height() >= TABS_FROM_HEIGHT || !app.facts.docs.is_empty() || app.project_tab != crate::features_view::TAB_CONVERSATION {
             let picked = widgets::segmented(ui, &["Conversation", "Features", "Docs"], app.project_tab, theme::ControlSize::Small);
             if let Some(i) = picked {
                 app.project_tab = i;
@@ -1682,6 +1815,7 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
                             ui.add_space(chat::MESSAGE_GAP);
                         }
                         feed(app, ui, &ws, &waiting);
+                        crate::features_view::next_steps(app, ui);
                     });
                 });
             })
@@ -3174,24 +3308,30 @@ impl CraftApp {
             }
         };
         let message = product_craft_engine::workspace::with_attachments(&text, &files, &ws.root);
-        // A project of the person's own still at Study: the message is a note for its docs, read by
+        // A project of the person's own with no approved spec: the message is a note for its docs, read by
         // the writer's next round. It never starts a study by itself: a study is paid, so only the
         // Study button starts one.
         if !self.running() && (self.studying_open() || self.facts.docs_pending) {
             self.state.feed.push(FeedItem::User(UserItem::new(text.clone(), files.clone())));
             let _ = product_craft_engine::feed::append(&ws, FeedItem::User(UserItem::new(text.clone(), files)));
+            // Answered in the conversation, where it was asked: what happened and what to press.
+            let reply = if self.studying_open() {
+                tr("Saved as a note. The writer reads it at its next round.")
+            } else if self.facts.features.is_empty() {
+                tr("Saved as a note for the docs. Nothing is built yet: press Study the project, then approve the specs.")
+            } else {
+                tr("Saved as a note for the docs. No spec is approved yet, so nothing can be built: approve one, or all of them.")
+            };
+            let reply = FeedItem::Agent { text: reply, streaming: false };
+            self.state.feed.push(reply.clone());
+            let _ = product_craft_engine::feed::append(&ws, reply);
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_000_000);
             let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let dir = rebuild::notes::notes_dir(&ws.inbox_dir());
-            let kept = if self.studying_open() {
-                tr("The writer reads it at its next round.")
-            } else {
-                tr("Kept for the next study. Press Study the project to run one.")
-            };
-            return match rebuild::notes::hand_over(&dir, id, &message, None) {
-                Ok(()) => self.toast(kept, false),
-                Err(e) => self.toast(format!("{} {}", tr("Couldn't keep your note:"), e.for_people()), true),
-            };
+            if let Err(e) = rebuild::notes::hand_over(&dir, id, &message, None) {
+                self.toast(format!("{} {}", tr("Couldn't keep your note:"), e.for_people()), true);
+            }
+            return;
         }
         let shown = [text.clone(), prompt_box::attached_line(&files)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
         match self.open_run() {

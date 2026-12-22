@@ -228,6 +228,7 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                                 });
                             }
                         }
+                        Modal::Guide(page) => crate::guide::modal(app, ui, *page, &mut close),
                         Modal::Engine(b) => crate::engine_ui::modal(app, ui, *b, &mut close),
                         Modal::Assets => crate::engine_ui::assets_modal(app, ui, &mut close),
                         Modal::Ghidra => {
@@ -272,7 +273,7 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
 /// The width a modal body asks for; the scroll area around it must reserve the same width.
 fn modal_width(modal: &Modal) -> f32 {
     match modal {
-        Modal::ExistingFiles | Modal::Pin | Modal::Requests => 560.0,
+        Modal::ExistingFiles | Modal::Pin | Modal::Requests | Modal::Guide(_) => 560.0,
         Modal::Engine(_) | Modal::Assets | Modal::Ghidra | Modal::NeedBuilder { .. } => 520.0,
         _ => 440.0,
     }

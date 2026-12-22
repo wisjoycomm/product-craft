@@ -148,6 +148,28 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_feature_approve,
         },
         ToolSpec {
+            id: "project_features_approve_all",
+            title: "Approve every spec",
+            summary: "The person approves every spec waiting for them, so those features can be built. Drafts still being studied stay as they are. Only the person approves.",
+            beginner: "Says every plan waiting for you is right.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<ProjectParams>,
+            run: project_features_approve_all,
+        },
+        ToolSpec {
+            id: "project_feature_priority",
+            title: "Set a feature's priority",
+            summary: "Set how soon a feature is built: 1 core, 2 important, 3 later. Kept in its spec's front matter (`priority:`); features are listed and built in this order.",
+            beginner: "Says how soon one part is built.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<PriorityParams>,
+            run: project_feature_priority,
+        },
+        ToolSpec {
             id: "project_design_export",
             title: "Export a feature's design",
             summary: "Export each frame of a feature's page in the project's FigCraft design (docs/design/*.figcraft, or a .fig, .penpot, .sketch or .xd FigCraft opens) as a picture, layout and assets drawn together, into docs/design/<feature>/, and list that folder under the spec's Reference images: as layout, or art once the design's art is final. Exporting again replaces the pictures; the spec needs no new approval.",
@@ -542,6 +564,36 @@ fn project_feature_approve(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutpu
     let ws = open(&p.project)?;
     let feature = crate::features::find(&ws.app_dir(), &p.feature)?;
     let feature = crate::features::set_status(&feature, crate::features::FeatureStatus::Approved, false)?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature})))
+}
+
+fn project_features_approve_all(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: ProjectParams = parse_params(params)?;
+    if agent(ctx) {
+        return Err(ToolError::new(ErrorCode::NoPermission, "Only the person approves a feature's spec.")
+            .with_remediation("Ask them with core_person_ask, or leave it waiting for approval."));
+    }
+    let ws = open(&p.project)?;
+    let approved = crate::features::approve_all(&ws.app_dir())?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "count": approved.len(), "features": approved})))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PriorityParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// The feature's slug (its spec's file name) or title.
+    pub feature: String,
+    /// 1 core, 2 important, 3 later.
+    pub priority: u8,
+}
+
+fn project_feature_priority(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: PriorityParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let feature = crate::features::find(&ws.app_dir(), &p.feature)?;
+    let feature = crate::features::set_priority(&feature, p.priority)?;
     Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature})))
 }
 

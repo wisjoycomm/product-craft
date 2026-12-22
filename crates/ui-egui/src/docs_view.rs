@@ -59,6 +59,7 @@ pub(crate) fn status_word(s: FeatureStatus) -> String {
         FeatureStatus::Draft => tr("Draft"),
         FeatureStatus::NeedsApproval => tr("Waiting for you"),
         FeatureStatus::Approved => tr("Approved"),
+        FeatureStatus::Queued => tr("Waiting to build"),
         FeatureStatus::Building => tr("Building"),
         FeatureStatus::Built => tr("Built, to test"),
         FeatureStatus::Failing => tr("Failing"),
@@ -74,7 +75,9 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     let rows = app.facts.docs.clone();
     if rows.is_empty() {
         ui.add_space(theme::space::LG);
-        ui.label(RichText::new(tr("No docs yet. Study the project to write them from its code.")).color(t.text_dim));
+        ui.label(RichText::new(tr("No docs yet. Study the project to write them.")).color(t.text_dim));
+        ui.add_space(theme::space::SM);
+        crate::features_view::next_steps(app, ui);
         return;
     }
     let app_dir = ws.app_dir();
@@ -229,6 +232,16 @@ impl CraftApp {
     /// Approve a feature's spec, as the person.
     pub fn approve_feature(&mut self, project: PathBuf, feature: String) {
         self.act("project_feature_approve", serde_json::json!({"project": project, "feature": feature}), tr("Approve the spec"));
+    }
+
+    /// Approve every spec waiting for the person.
+    pub fn approve_all_features(&mut self, project: PathBuf) {
+        self.act("project_features_approve_all", serde_json::json!({"project": project}), tr("Approve the spec"));
+    }
+
+    /// Say how soon a feature is built.
+    pub fn set_feature_priority(&mut self, project: PathBuf, feature: String, priority: u8) {
+        self.act("project_feature_priority", serde_json::json!({"project": project, "feature": feature, "priority": priority}), tr("Priority"));
     }
 
     /// Add a feature by its title, then study it (`project_feature_add`, then `project_study`).
