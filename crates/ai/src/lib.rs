@@ -552,6 +552,12 @@ pub trait Conversation: Send {
     fn session_id(&self) -> Option<String> {
         None
     }
+    /// Whether `path` is a file where the agent put what a call of its own in the turn at work
+    /// returned, because that was too long to show at once: what it reads there it was given
+    /// already.
+    fn kept_result(&self, _path: &std::path::Path) -> bool {
+        false
+    }
     /// The saved session the last message was to continue isn't on this computer (the project
     /// was started on another one, or in another folder): that message did nothing, and the next
     /// one starts a new session, which knows nothing of the old.

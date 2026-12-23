@@ -206,6 +206,11 @@ pub(crate) fn start(ctx: &mut Ctx<'_>, app: &Path, log: &Path, another: bool, la
     start_program(ctx, app, log, Again { another, to_front: false }, label, (program, args))
 }
 
+/// Start `program` of a release's folder, `dir`.
+pub(crate) fn start_release(ctx: &mut Ctx<'_>, dir: &Path, log: &Path, another: bool, program: PathBuf) -> Result<Value, ToolError> {
+    start_program(ctx, dir, log, Again { another, to_front: false }, "the release", (program, Vec::new()))
+}
+
 /// What to do when the program already runs from that folder.
 struct Again {
     /// Start a second copy anyway.

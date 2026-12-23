@@ -114,7 +114,7 @@ fn counts(h: &Hold, now: u64, pid: u32, live: &BTreeSet<String>) -> bool {
 /// What a request could cost at most: `input_tokens` at the dearer of the input and cache-write
 /// rates, plus `max_tokens` of output. `None` when no price is known for `model`.
 pub(crate) fn worst_case(model: &str, input_tokens: u64, max_tokens: u32, prices: &BTreeMap<String, Price>) -> Option<f64> {
-    let price = prices.get(model).copied().or_else(|| crate::price::builtin(model))?;
+    let price = prices.get(model).copied().or_else(|| crate::price::builtin(model, input_tokens))?;
     let input = price.input_per_mtok.max(price.cache_write_per_mtok.unwrap_or(price.input_per_mtok * 1.25));
     let usd = input_tokens as f64 * input / 1_000_000.0 + f64::from(max_tokens) * price.output_per_mtok / 1_000_000.0;
     usd.is_finite().then_some(usd)

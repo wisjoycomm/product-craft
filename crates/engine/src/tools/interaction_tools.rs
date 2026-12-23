@@ -385,6 +385,24 @@ fn opened_at(ws: Option<&Workspace>, target: &str) -> Vec<Option<PathBuf>> {
     bases.iter().map(|b| resolve_as_opened(b, target)).collect()
 }
 
+/// Why `p` may not be written: the person approved what's in it, and only they change that.
+fn approved_by_the_person(ws: &Workspace, p: &Path) -> Option<String> {
+    if crate::architecture::is_approved_file(ws, p) {
+        return Some(format!("The person approved {} as it is. {}", crate::architecture::FILE, crate::architecture::how_to_ask(None)));
+    }
+    if let Some(f) = crate::architecture::compared_with(ws, p) {
+        return Some(format!(
+            "The screens of docs/specs/{}.md are compared with these pictures, so a build doesn't change them. Save your own pictures in docs/tests/shots/{}/.",
+            f.slug, f.slug
+        ));
+    }
+    let f = crate::architecture::approved_spec(ws, p)?;
+    Some(format!(
+        "The person approved docs/specs/{}.md, and the feature is tested against it, so a build doesn't change it. When it's wrong, say what and why in your reply: the person sends it back to study.",
+        f.slug
+    ))
+}
+
 /// The policy for one action, before the project's choices and anything the person always allowed
 /// ([`approve_with`] applies those). `ws` is the workspace the agent works in, if known.
 pub fn decide(ws: Option<&Workspace>, tool: &str, input: &Value) -> Decision {
@@ -412,6 +430,9 @@ pub fn decide(ws: Option<&Workspace>, tool: &str, input: &Value) -> Decision {
         "TodoWrite" => Decision::Allow,
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => {
             let target = if tool == "NotebookEdit" { s("notebook_path") } else { s("file_path") };
+            if let Some(why) = ws.and_then(|w| opened_at(ws, &target).iter().flatten().find_map(|p| approved_by_the_person(w, p))) {
+                return Decision::Deny(why);
+            }
             // app/ is what it builds; checks/ holds its own notes and screenshots. The inbox (where
             // approvals are answered), the manifest and the person's pictures stay out of reach,
             // also when the app is the project folder itself.
@@ -582,20 +603,45 @@ fn outcome(ws: Option<&Workspace>, auto_mode: bool, tool: &str, input: &Value) -
 }
 
 /// What a Clean room builder is told when it reaches for the original.
-const OFF_LIMITS: &str = "Clean room: the original (its files, its folder, its pages and its code) is off limits. Work from capture/, reference/ and what the person tells you; if you need to look inside, say so and the person can switch on Deep mode.";
+pub(super) const OFF_LIMITS: &str = "Clean room: the original (its files, its folder, its pages and its code) is off limits. Work from capture/, reference/ and what the person tells you; if you need to look inside, say so and the person can switch on Deep mode.";
 
-/// Clean room: the builder's own tools keep away from the original. `Some(why)` refuses an action
-/// that would read, list, change or run anything in a local target's folder (the project's own
-/// folder excepted), or fetch a website target's pages.
+/// What an AI that reads the project's code in Clean room is told of the rest of the computer.
+const OUTSIDE: &str = "Clean room: only the project's own folder may be opened.";
+
+/// Clean room: the builder's own tools keep away from everything the project takes after.
+/// `Some(why)` refuses an action that would read, list, change or run anything in a local
+/// original's folder (the project's own folder excepted, unless the original was put in it), or
+/// fetch an original website's pages.
 pub fn off_limits(ws: Option<&Workspace>, tool: &str, input: &Value) -> Option<String> {
     let ws = ws?;
+    ws.manifest.originals().any(|original| reaches(ws, original, tool, input)).then(|| OFF_LIMITS.to_string())
+}
+
+/// Clean room, for an AI that only reads and whose tools aren't asked for first: why what it opens
+/// or searches is neither in the project's folder nor allowed there ([`off_limits`]).
+pub fn study_off_limits(ws: &Workspace, tool: &str, input: &Value) -> Option<String> {
+    off_limits(Some(ws), tool, input).or_else(|| {
+        let reads = matches!(tool, "Read" | "Glob" | "Grep" | "LS");
+        (reads && decide(Some(ws), tool, input) != Decision::Allow).then(|| OUTSIDE.to_string())
+    })
+}
+
+/// Whether an action reaches `original`.
+fn reaches(ws: &Workspace, original: &crate::workspace::TargetRef, tool: &str, input: &Value) -> bool {
     let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-    let refused = match &ws.manifest.target {
+    match original {
         crate::workspace::TargetRef::Local { path } => {
             // The original and, when it's one file, the folder it sits in.
             let root = if path.is_file() { path.parent().unwrap_or(path) } else { path.as_path() };
+            // One the person put in the project's folder is as closed as any other.
+            let inside = really_inside(&ws.root, path) && !really_inside(path, &ws.root);
             // Followed through links, so a link in the project to the original doesn't open it.
-            let touches = |p: &str| !p.is_empty() && resolve_as_opened(&ws.root, p).is_some_and(|p| may_reach(root, &p) && !really_inside(&ws.root, &p));
+            let touches = |p: &str| {
+                !p.is_empty()
+                    && resolve_as_opened(&ws.root, p)
+                        .is_some_and(|p| (may_reach(root, &p) && !really_inside(&ws.root, &p)) || (inside && really_inside(path, &p)))
+            };
+            let root = if inside { path.as_path() } else { root };
             match tool {
                 "Read" | "Write" | "Edit" | "MultiEdit" => touches(&s("file_path")),
                 "NotebookRead" | "NotebookEdit" => touches(&s("notebook_path")),
@@ -613,8 +659,7 @@ pub fn off_limits(ws: Option<&Workspace>, tool: &str, input: &Value) -> Option<S
             None => false,
         },
         crate::workspace::TargetRef::None => false,
-    };
-    refused.then(|| OFF_LIMITS.to_string())
+    }
 }
 
 /// Whether `text` names `dir` in any of the ways a command could (either slash, any case, and
@@ -1842,6 +1887,40 @@ mod tests {
         assert!(off_limits(Some(&site), "Bash", &json!({"command": "curl -s https://example.com/robots.txt"})).is_some());
         assert!(off_limits(Some(&site), "Bash", &json!({"command": "npm run build"})).is_none());
         assert_eq!((host_of("https://user@Shop.Test:8443/a"), host_of("not a url")), (Some("shop.test".into()), None));
+    }
+
+    /// Everything a project takes after is closed in Clean room, not only the first; and an AI that
+    /// reads the project's own code opens nothing else, whatever it's called.
+    #[test]
+    fn clean_room_closes_each_original_and_a_study_stays_in_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Games").join("Other Game");
+        let mine = dir.path().join("mine");
+        for d in [&game, &mine.join("refs"), &mine.join("src")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let package = mine.join("refs").join("original.apk");
+        std::fs::write(&package, b"PK").unwrap();
+        let mut w = Workspace::create_at(&mine, "g", "My game", TargetRef::None, Some(crate::workspace::ExistingFiles::Edit)).unwrap();
+        w.set_person(|m| {
+            m.other_originals = vec![
+                TargetRef::Local { path: game.clone() },
+                TargetRef::Local { path: package.clone() },
+                TargetRef::Website { url: "https://example.com".into() },
+            ]
+        })
+        .unwrap();
+        let shown = |p: &Path| p.display().to_string();
+        let read = |p: &Path| off_limits(Some(&w), "Read", &json!({"file_path": shown(p)})).is_some();
+        assert!(read(&game.join("data.ini")) && read(&package), "each of them is closed, one in the project's folder too");
+        assert!(!read(&mine.join("src").join("main.cs")), "the person's own files stay open");
+        assert!(off_limits(Some(&w), "WebFetch", &json!({"url": "https://example.com/pricing"})).is_some());
+
+        let study = |tool: &str, input: Value| study_off_limits(&w, tool, &input).is_some();
+        assert!(study("Read", json!({"file_path": shown(&package)})) && study("Glob", json!({"pattern": format!("{}/**", shown(&game))})));
+        assert!(study("Read", json!({"file_path": shown(&dir.path().join("notes.txt"))})), "nothing outside the project's folder");
+        assert!(study("Grep", json!({"pattern": "speed", "path": shown(dir.path())})), "nor a search that would take in the original");
+        assert!(!study("Grep", json!({"pattern": "/api/users"})) && !study("Read", json!({"file_path": "src/main.cs"})));
     }
 
     #[test]

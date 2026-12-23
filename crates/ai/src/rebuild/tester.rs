@@ -13,14 +13,43 @@
 //!
 //! Passed only when every case was checked and passed (the feature is done); failed when one
 //! failed (it's failing, to build again); otherwise unmeasured, saying what couldn't be checked.
+//!
+//! That is the test in development ([`Place`]). What passed it goes in a release, which is tested
+//! again as people get it: its acceptance cases, on this computer. For a phone, or whatever no AI
+//! can try, the person says how it went ([`tried`]).
 
 use super::check::{OwnTestsOutcome, own_tests_check};
 use super::kinds::CheckStop;
 use super::*;
 use product_craft_engine::features::{self, Feature, RefImage, RefKind, TestVerdict};
-use product_craft_engine::tools::web_common::{block_similarity, decode_picture, perceptual_similarity, resize};
+use product_craft_engine::releases::Release;
+use product_craft_engine::tools::web_common::{Image, block_similarity, decode_picture, perceptual_similarity, resize};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
+
+/// Where a feature is tested.
+#[derive(Debug, Clone, Copy)]
+pub enum Place<'a> {
+    /// The project's own build, where it's made.
+    Development,
+    /// A release, as people get it.
+    Release(&'a Release),
+}
+
+/// What the person says after trying a feature themselves.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Tried {
+    /// It does what its spec says.
+    pub passed: bool,
+    /// What it was tried on ("Pixel 8, Android 16"). Left out: this computer.
+    #[serde(default)]
+    pub on: Option<String>,
+    /// What they saw, above all what went wrong: its next build is told.
+    #[serde(default)]
+    pub notes: Option<String>,
+}
 
 /// Where the build saves our pictures of a feature's screens, under the app's folder.
 pub const SHOTS_DIR: &str = "docs/tests/shots";
@@ -70,25 +99,75 @@ fn bar(kind: RefKind) -> f64 {
     }
 }
 
-/// How alike two pictures look, out of 100: a layout by where things are (coarse tiles alone), an
-/// original's screen or our art by detail and layout together.
+/// How alike two pictures look, out of 100: a layout by where things are, in any colours and words;
+/// an original's screen or our art by detail and coarse colours together.
 fn likeness(ours: &std::path::Path, theirs: &std::path::Path, kind: RefKind) -> Result<f64, String> {
     let load = |p: &std::path::Path| {
         let bytes = std::fs::read(p).map_err(|e| format!("{} can't be read: {e}", p.display()))?;
         decode_picture(&bytes).map(|i| resize(&i, COMPARE.0, COMPARE.1)).map_err(|e| format!("{} isn't a picture: {}", p.display(), e.message))
     };
     let (a, b) = (load(ours)?, load(theirs)?);
-    let layout = block_similarity(&a, &b, 16, 24);
     Ok(match kind {
-        RefKind::Layout => layout * 100.0,
-        RefKind::Original | RefKind::Art => (perceptual_similarity(&a, &b) + layout) * 50.0,
+        RefKind::Layout => arrangement(&a, &b) * 100.0,
+        RefKind::Original | RefKind::Art => (perceptual_similarity(&a, &b) + block_similarity(&a, &b, 16, 24)) * 50.0,
     })
+}
+
+/// How alike two pictures of one size are in where things are (0 to 1): how the same tiles hold more
+/// or less detail than the rest of their picture, whatever its colours, words and drawings are.
+/// Measured on 47 screens in 2 themes and 4 languages: the same screen is 81% or more alike, 98 of
+/// 100 pairs of different screens are under 70% (comparing the tiles' colours gave 0% and 54).
+fn arrangement(a: &Image, b: &Image) -> f64 {
+    let (a, b) = (detail(a), detail(b));
+    let dot = |x: &[f64], y: &[f64]| x.iter().zip(y).map(|(x, y)| x * y).sum::<f64>();
+    let (of_a, of_b) = (dot(&a, &a).sqrt(), dot(&b, &b).sqrt());
+    let blank = |v: f64| v < 1e-9;
+    if blank(of_a) || blank(of_b) {
+        // Nothing is anywhere: only another such picture is like it.
+        return f64::from(u8::from(blank(of_a) && blank(of_b)));
+    }
+    (dot(&a, &b) / (of_a * of_b)).max(0.0)
+}
+
+/// How much detail each tile of `img` holds, compared with the picture's mean.
+fn detail(img: &Image) -> Vec<f64> {
+    const TILE: usize = 16;
+    /// The smallest step in a colour, from a pixel to the next, that counts as an edge.
+    const STEP: u8 = 10;
+    let (w, h) = (img.width as usize, img.height as usize);
+    let (pixels, _) = img.rgba.as_chunks::<4>();
+    let edge = |x: usize, y: usize| {
+        let differs = |other: Option<&[u8; 4]>| other.is_some_and(|o| pixels[y * w + x].iter().zip(o).any(|(p, q)| p.abs_diff(*q) > STEP));
+        (x + 1 < w && differs(pixels.get(y * w + x + 1))) || differs(pixels.get((y + 1) * w + x))
+    };
+    let (cols, rows) = (w.div_ceil(TILE), h.div_ceil(TILE));
+    let mut tiles = vec![(0u32, 0u32); cols * rows];
+    for y in 0..h {
+        for x in 0..w {
+            let (edges, of) = &mut tiles[y / TILE * cols + x / TILE];
+            *edges += u32::from(edge(x, y));
+            *of += 1;
+        }
+    }
+    // Each with the tiles around it: a few pixels further isn't another place. The square root
+    // keeps a busy picture from hiding a line of text.
+    let around = |at: usize, last: usize| [at.saturating_sub(1), at, (at + 1).min(last)];
+    let mut out = Vec::with_capacity(tiles.len());
+    for row in 0..rows {
+        for col in 0..cols {
+            let near = around(row, rows - 1).into_iter().flat_map(|r| around(col, cols - 1).map(|c| tiles[r * cols + c]));
+            out.push((near.map(|(edges, of)| f64::from(edges) / f64::from(of)).sum::<f64>() / 9.0).sqrt());
+        }
+    }
+    let mean = out.iter().sum::<f64>() / out.len().max(1) as f64;
+    out.iter_mut().for_each(|v| *v -= mean);
+    out
 }
 
 /// The pictures a reference names, each with the name ours is saved under: a file's own name, or
 /// a folder's pictures by their path inside it.
 fn pictures_of(app: &std::path::Path, image: &RefImage) -> Vec<(PathBuf, String)> {
-    let full = image.path.split('/').filter(|p| !p.is_empty()).fold(app.to_path_buf(), |p, part| p.join(part));
+    let full = features::doc_path(app, &image.path);
     if full.is_file() {
         let name = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         return vec![(full, name)];
@@ -109,23 +188,63 @@ fn pictures_of(app: &std::path::Path, image: &RefImage) -> Vec<(PathBuf, String)
     out
 }
 
+/// `p` as the reports name it: from the app's folder, or from the project's beside it (`capture/…`).
 fn rel(app: &std::path::Path, p: &std::path::Path) -> String {
-    p.strip_prefix(app).map(|r| r.display().to_string().replace('\\', "/")).unwrap_or_else(|_| p.display().to_string())
+    let inside = p.strip_prefix(app).or_else(|_| p.strip_prefix(app.parent().unwrap_or(app)));
+    inside.map(|r| r.display().to_string().replace('\\', "/")).unwrap_or_else(|_| p.display().to_string())
 }
 
 /// Test `feature` of the project in `ws`: run its cases, write the report and keep the result in
 /// its spec.
-pub fn test_feature(ws: &Workspace, feature: &Feature, driver: Option<&Driver>, stop: &CancelToken) -> Result<TestRun, ToolError> {
-    let app = ws.app_dir();
-    let (_, date, time) = product_craft_engine::journal::now_utc();
-    let dir_rel = format!("{RUNS_DIR}/{date}-{}-{}", time.replace(':', ""), feature.slug);
-    let dir = dir_rel.split('/').fold(app.clone(), |p, part| p.join(part));
+pub fn test_feature(ws: &Workspace, feature: &Feature, place: Place<'_>, driver: Option<&Driver>, stop: &CancelToken) -> Result<TestRun, ToolError> {
+    let dir_rel = new_run(feature);
+    let dir = in_app(&ws.app_dir(), &dir_rel);
     for sub in ["logs", "shots"] {
         std::fs::create_dir_all(dir.join(sub)).map_err(|e| ToolError::io(dir.display(), e))?;
     }
     let mut cases = Vec::new();
+    // The code and its pictures were tested where it's made: a release is tried from outside.
+    if let Place::Development = place {
+        cases = own_tests(ws, &dir, stop)?;
+        cases.extend(looks(&ws.app_dir(), feature, &dir)?);
+    }
+    cases.extend(acceptance(ws, feature, place, driver, &dir, stop));
+    keep(ws, feature, place, &this_computer(), cases, dir_rel)
+}
 
-    // The project's own tests.
+/// The person tried `feature` themselves: what they say is its test's result, with a report of its own.
+pub fn tried(ws: &Workspace, feature: &Feature, place: Place<'_>, said: &Tried) -> Result<TestRun, ToolError> {
+    let given = |text: &Option<String>| text.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+    let case = Case {
+        id: "P1".into(),
+        what: "The person tried it".into(),
+        expected: "as the spec says".into(),
+        actual: given(&said.notes).unwrap_or_else(|| if said.passed { "it works" } else { "it doesn't" }.into()),
+        status: if said.passed { CaseStatus::Passed } else { CaseStatus::Failed },
+        evidence: Vec::new(),
+        steps: Vec::new(),
+    };
+    keep(ws, feature, place, &given(&said.on).unwrap_or_else(this_computer), vec![case], new_run(feature))
+}
+
+fn this_computer() -> String {
+    format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// The folder of a run that starts now, from the app's folder.
+fn new_run(feature: &Feature) -> String {
+    let (_, date, time) = product_craft_engine::journal::now_utc();
+    format!("{RUNS_DIR}/{date}-{}-{}", time.replace(':', ""), feature.slug)
+}
+
+fn in_app(app: &Path, rel: &str) -> PathBuf {
+    rel.split('/').fold(app.to_path_buf(), |p, part| p.join(part))
+}
+
+/// The project's own tests, each part's as the build check runs them.
+fn own_tests(ws: &Workspace, dir: &Path, stop: &CancelToken) -> Result<Vec<Case>, ToolError> {
+    let app = ws.app_dir();
+    let mut cases = Vec::new();
     let check_stop = CheckStop::new(stop.clone());
     let root = stacks::toolchain_for(&ws.manifest.stack, ws.manifest.toolchain.as_deref(), &app);
     let parts = if root.is_some() { Vec::new() } else { stacks::parts_in(&app) };
@@ -157,27 +276,31 @@ pub fn test_feature(ws: &Workspace, feature: &Feature, driver: Option<&Driver>, 
             steps: Vec::new(),
         });
     }
+    Ok(cases)
+}
 
-    // Each reference picture against ours of the same screen.
-    let shots = SHOTS_DIR.split('/').fold(app.clone(), |p, part| p.join(part)).join(&feature.slug);
+/// Each reference picture against ours of the same screen.
+fn looks(app: &Path, feature: &Feature, dir: &Path) -> Result<Vec<Case>, ToolError> {
+    let mut cases = Vec::new();
+    let shots = in_app(app, SHOTS_DIR).join(&feature.slug);
     let mut n = 0;
     for image in &feature.images {
-        for (theirs, name) in pictures_of(&app, image) {
+        for (theirs, name) in pictures_of(app, image) {
             n += 1;
             let ours = name.split('/').fold(shots.clone(), |p, part| p.join(part));
             let need = bar(image.kind);
-            let what = format!("{name} looks like {} ({:?})", rel(&app, &theirs), image.kind).to_lowercase();
+            let what = format!("{name} looks like {} ({:?})", rel(app, &theirs), image.kind).to_lowercase();
             let mut case = Case {
                 id: format!("S{n}"),
                 what,
                 expected: format!("at least {need:.0}% alike"),
                 actual: String::new(),
                 status: CaseStatus::Unmeasured,
-                evidence: vec![rel(&app, &theirs)],
+                evidence: vec![rel(app, &theirs)],
                 steps: Vec::new(),
             };
             if !ours.is_file() {
-                case.actual = format!("no picture of ours: the build saves it to {}", rel(&app, &ours));
+                case.actual = format!("no picture of ours: the build saves it to {}", rel(app, &ours));
             } else {
                 match likeness(&ours, &theirs, image.kind) {
                     Ok(score) => {
@@ -189,7 +312,7 @@ pub fn test_feature(ws: &Workspace, feature: &Feature, driver: Option<&Driver>, 
                             std::fs::create_dir_all(parent).map_err(|e| ToolError::io(parent.display(), e))?;
                         }
                         std::fs::copy(&ours, &kept).map_err(|e| ToolError::io(kept.display(), e))?;
-                        case.evidence.push(rel(&app, &kept));
+                        case.evidence.push(rel(app, &kept));
                     }
                     Err(why) => case.actual = why,
                 }
@@ -209,15 +332,32 @@ pub fn test_feature(ws: &Workspace, feature: &Feature, driver: Option<&Driver>, 
             steps: Vec::new(),
         });
     }
+    Ok(cases)
+}
 
-    // The acceptance cases, run by the AI tester.
+/// The acceptance cases, run by the AI tester.
+fn acceptance(ws: &Workspace, feature: &Feature, place: Place<'_>, driver: Option<&Driver>, dir: &Path, stop: &CancelToken) -> Vec<Case> {
     let wanted = features::acceptance_cases(feature);
-    let found = match (driver, wanted.is_empty()) {
-        (_, true) => Ok(Vec::new()),
-        (None, false) => Err("not checked: no AI can test here (a Claude Code tester, set under Who does what)".to_string()),
-        (Some(d), false) => d.run(ws, feature, &wanted, &dir, stop).map_err(|e| format!("not checked: the tester stopped: {}", e.message)),
+    if wanted.is_empty() {
+        return vec![Case {
+            id: "A0".into(),
+            what: "Its acceptance cases".into(),
+            expected: "its spec has some".into(),
+            actual: "not checked: it has none. Add them to the spec, or try it yourself and say how it went".into(),
+            status: CaseStatus::Unmeasured,
+            evidence: Vec::new(),
+            steps: Vec::new(),
+        }];
+    }
+    let found = match (place, driver) {
+        (Place::Release(r), _) if r.site().is_none() && r.program().is_none() => {
+            Err("not checked: nothing in the release opens on this computer: try it where it's for, then say how it went".to_string())
+        }
+        (_, None) => Err("not checked: no AI can test here (a Claude Code tester, set under Who does what)".to_string()),
+        (_, Some(d)) => d.run(ws, feature, &wanted, place, dir, stop).map_err(|e| format!("not checked: the tester stopped: {}", e.message)),
     };
     let inv = Project::open(&ws.investigation_dir()).ok();
+    let mut cases = Vec::new();
     for (i, what) in wanted.into_iter().enumerate() {
         let id = format!("A{}", i + 1);
         let mut case = Case {
@@ -233,12 +373,17 @@ pub fn test_feature(ws: &Workspace, feature: &Feature, driver: Option<&Driver>, 
             Err(why) => case.actual.clone_from(why),
             Ok(found) => match found.iter().find(|f| f.id.eq_ignore_ascii_case(&case.id)) {
                 None => case.actual = "not checked: the tester gave no result for it".into(),
-                Some(f) => judged(&mut case, f, &app, inv.as_ref()),
+                Some(f) => judged(&mut case, f, &ws.app_dir(), inv.as_ref()),
             },
         }
         cases.push(case);
     }
+    cases
+}
 
+/// Write the report of a run that ended and keep its result in the feature's spec.
+fn keep(ws: &Workspace, feature: &Feature, place: Place<'_>, on: &str, cases: Vec<Case>, dir_rel: String) -> Result<TestRun, ToolError> {
+    let app = ws.app_dir();
     let count = |s: CaseStatus| cases.iter().filter(|c| c.status == s).count();
     let (passed, failed, unmeasured) = (count(CaseStatus::Passed), count(CaseStatus::Failed), count(CaseStatus::Unmeasured));
     let verdict = if failed > 0 {
@@ -249,24 +394,30 @@ pub fn test_feature(ws: &Workspace, feature: &Feature, driver: Option<&Driver>, 
         TestVerdict::Passed
     };
     let summary = format!("{passed} passed, {failed} failed, {unmeasured} not checked of {}", cases.len());
-    let report = report(&app, feature, &cases, verdict, &summary);
-    let line = format!("{}: {summary} · {dir_rel}/report.md", format!("{verdict:?}").to_lowercase());
-    product_craft_platform::write_atomic(&dir.join("report.md"), report.as_bytes())?;
-    let feature = features::record_test(feature, verdict, &line)?;
+    let report = report(&app, feature, place, on, &cases, verdict, &summary);
+    product_craft_platform::write_atomic(&in_app(&app, &dir_rel).join("report.md"), report.as_bytes())?;
+    let result = format!("{verdict:?}").to_lowercase();
+    let feature = match place {
+        Place::Development => features::record_test(feature, verdict, &format!("{result}: {summary} · {dir_rel}/report.md"))?,
+        Place::Release(_) => features::record_release_test(feature, verdict, &format!("{result} on {on}: {summary} · {dir_rel}/report.md"))?,
+    };
     Ok(TestRun { dir: dir_rel, verdict, cases, feature })
 }
 
 /// The run's report: what was tested, each case with what was expected and found, and every file
 /// of evidence with its SHA-256.
-fn report(app: &std::path::Path, feature: &Feature, cases: &[Case], verdict: TestVerdict, summary: &str) -> String {
+fn report(app: &Path, feature: &Feature, place: Place<'_>, on: &str, cases: &[Case], verdict: TestVerdict, summary: &str) -> String {
     let (_, date, time) = product_craft_engine::journal::now_utc();
+    let what = match place {
+        Place::Development => "the project's own build".to_string(),
+        Place::Release(r) => format!("release {}", r.name),
+    };
     let mut s = format!(
-        "# Test: {}\n\n- Spec: docs/specs/{}.md\n- When: {date} {time} UTC\n- Last build: {}\n- System: {} {}\n- Result: **{}**: {summary}\n\n",
+        "# Test: {}\n\n- Spec: docs/specs/{}.md\n- When: {date} {time} UTC\n- Last build: {}\n- Tested: {what}\n- On: {}\n- Result: **{}**: {summary}\n\n",
         feature.title,
         feature.slug,
         feature.last_build.as_deref().unwrap_or("-"),
-        std::env::consts::OS,
-        std::env::consts::ARCH,
+        on.replace('\n', " "),
         format!("{verdict:?}").to_lowercase()
     );
     s.push_str("| Case | What | Expected | Found | Status | Evidence |\n|---|---|---|---|---|---|\n");
@@ -332,6 +483,18 @@ const TESTING: Duration = Duration::from_secs(30 * 60);
 
 const TESTER: &str = "You're the tester of one feature of a project, in Product Craft's test step. Test it from outside, as a person would: start or open what was built, look at it, click and type through it, and judge what you see against the spec. Product Craft's tools are all you have for that (load them with ToolSearch): project_play starts a part of the project (`part`: its folder) or its built program, project_preview serves a built website, web_site_open and the web_page and web_walkthrough tools open, look at and click through pages, native_window_capture, runtime_ui_read and runtime_ui_walkthrough_record take pictures of, read and press through an app's window, adb tools do so on a phone, web_pixels_compare compares two pictures. You can't read the project's code or change its files: don't try to.";
 
+/// Which tools a tester has at `place`. A release is served for it, and its program is the only one
+/// it may start ([`only_the_release`]), so that the project's own build can't be taken for it.
+fn tools_at(place: Place<'_>) -> Vec<&'static str> {
+    TESTER_TOOLS.iter().copied().filter(|t| matches!(place, Place::Development) || *t != "project_preview").collect()
+}
+
+/// An approval to start the release, not the project's own build: what is asked for ends with the
+/// call's own parameters.
+fn only_the_release(detail: &str) -> bool {
+    detail.find("\n{").and_then(|at| serde_json::from_str::<Value>(&detail[at..]).ok()).is_some_and(|asked| asked["release"] == true)
+}
+
 /// What the tester found for one case.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Found {
@@ -366,16 +529,32 @@ impl Driver {
         Some(Driver { key: crate::cli_agents::acp::key_for(keys, &entry.config.model, &entry.config.name, entry.config.kind), entry, logs })
     }
 
-    /// Run `cases` of `feature` and say what was found, saving pictures to `dir`'s shots.
-    fn run(&self, ws: &Workspace, feature: &Feature, cases: &[String], dir: &Path, stop: &CancelToken) -> Result<Vec<Found>, ToolError> {
+    /// Run `cases` of `feature` at `place` and say what was found, saving pictures to `dir`'s shots.
+    fn run(&self, ws: &Workspace, feature: &Feature, cases: &[String], place: Place<'_>, dir: &Path, stop: &CancelToken) -> Result<Vec<Found>, ToolError> {
         let app = ws.app_dir();
-        let parts: Vec<String> = stacks::parts_in(&app).iter().filter_map(|(d, _)| d.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+        // Served until the tester is done.
+        let mut served = None;
+        let tested = match place {
+            Place::Development => {
+                let parts: Vec<String> = stacks::parts_in(&app).iter().filter_map(|(d, _)| d.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+                format!("Parts: {}", if parts.is_empty() { "the project as a whole".to_string() } else { parts.join(", ") })
+            }
+            Place::Release(r) => {
+                let how = match r.site() {
+                    Some(site) => {
+                        let server = serve_dir(&site).map_err(|e| ToolError::io(site.display(), e))?;
+                        format!("its pages are at {}", served.insert(server).url())
+                    }
+                    None => "start it with project_play and `release`: true".to_string(),
+                };
+                format!("What you test: the release {}, as people get it, not the project's own build: {how}", r.name)
+            }
+        };
         let spec = std::fs::read_to_string(&feature.path).unwrap_or_default();
         let list: String = cases.iter().enumerate().map(|(i, c)| format!("A{}. {c}\n", i + 1)).collect();
         let prompt = format!(
-            "Project folder: {}\nParts: {}\nFeature: {}\nSave each picture you take to {} as <case id>-<n>.png (native_window_capture's `output`); other tools keep theirs as evidence ids (ev_…).\n\nThe acceptance cases:\n{list}\nThe spec:\n{spec}\n\nFor each case: do its steps, watch what happens, and judge it. Passed only when you saw it work and have evidence of it; failed when what you saw differs; unmeasured, with the reason, when you couldn't run or see it. Close what you opened before you end. Write steps and what you saw in the spec's language.\n\nEnd your answer with the results, one entry per case, exactly like this:\n=== RESULTS\n[{{\"id\":\"A1\",\"status\":\"passed|failed|unmeasured\",\"steps\":[\"…\"],\"actual\":\"what you saw\",\"evidence\":[\"ev_…\",\"<path of a picture you saved>\"]}}]\n=== END",
+            "Project folder: {}\n{tested}\nFeature: {}\nSave each picture you take to {} as <case id>-<n>.png (native_window_capture's `output`); other tools keep theirs as evidence ids (ev_…).\n\nThe acceptance cases:\n{list}\nThe spec:\n{spec}\n\nFor each case: do its steps, watch what happens, and judge it. Passed only when you saw it work and have evidence of it; failed when what you saw differs; unmeasured, with the reason, when you couldn't run or see it. Close what you opened before you end. Write steps and what you saw in the spec's language.\n\nEnd your answer with the results, one entry per case, exactly like this:\n=== RESULTS\n[{{\"id\":\"A1\",\"status\":\"passed|failed|unmeasured\",\"steps\":[\"…\"],\"actual\":\"what you saw\",\"evidence\":[\"ev_…\",\"<path of a picture you saved>\"]}}]\n=== END",
             app.display(),
-            if parts.is_empty() { "the project as a whole".to_string() } else { parts.join(", ") },
             feature.title,
             dir.join("shots").display(),
         );
@@ -384,16 +563,16 @@ impl Driver {
         let inbox = ws.inbox_dir().join("tester");
         std::fs::create_dir_all(&inbox).map_err(|e| ToolError::io(inbox.display(), e))?;
         let spec = CliSpec {
-            deep: ws.manifest.target == TargetRef::None,
+            deep: !ws.manifest.has_originals(),
             logs: self.logs.clone(),
             key: self.key.clone(),
             preamble: Some(TESTER.into()),
-            mcp_args: vec!["--all-tools".into(), "--inbox".into(), inbox.display().to_string(), "--only".into(), TESTER_TOOLS.join(",")],
+            mcp_args: vec!["--all-tools".into(), "--inbox".into(), inbox.display().to_string(), "--only".into(), tools_at(place).join(",")],
             ..CliSpec::new(self.entry.config.clone(), self.entry.options.clone(), false, Some(ws.investigation_dir()))
         };
         let done = AtomicBool::new(false);
         let text = std::thread::scope(|s| {
-            s.spawn(|| allow_testing(&Inbox::new(&inbox), &done));
+            s.spawn(|| allow_testing(&Inbox::new(&inbox), place, &done));
             let mut conv = crate::cli_agents::conversation(spec);
             conv.send(&prompt);
             let r = super::question::collect(conv.as_mut(), stop, TESTING);
@@ -410,10 +589,12 @@ impl Driver {
 }
 
 /// Answer the tester's approvals until `done`: its tools are allowed, nothing else.
-fn allow_testing(inbox: &Inbox, done: &AtomicBool) {
+fn allow_testing(inbox: &Inbox, place: Place<'_>, done: &AtomicBool) {
+    let tools = tools_at(place);
+    let its_own = |tool: &str, detail: &str| matches!(place, Place::Development) || tool != "project_play" || only_the_release(detail);
     while !done.load(Ordering::SeqCst) {
         for r in inbox.pending() {
-            let ours = r.action.as_deref().and_then(|a| a.strip_prefix("tool:")).is_some_and(|t| TESTER_TOOLS.contains(&t));
+            let ours = r.action.as_deref().and_then(|a| a.strip_prefix("tool:")).is_some_and(|t| tools.contains(&t) && its_own(t, &r.detail));
             if let Err(e) = inbox.answer(&r.id, &Answer { allow: Some(ours), ..Default::default() }) {
                 log::warn!("couldn't answer the tester's approval: {}", e.message);
             }
@@ -499,6 +680,68 @@ mod tests {
         assert!(other.as_ref().is_ok_and(|s| *s < bar(RefKind::Original)), "{other:?}");
         let (gone, _) = kinds("about.png");
         assert!(gone.is_err(), "no picture of ours is said, not scored");
+    }
+
+    /// A screen of `boxes` (left, top, width, height), each striped as text is.
+    fn screen(path: &std::path::Path, back: [u8; 3], ink: [u8; 3], boxes: &[(u32, u32, u32, u32)]) {
+        let (w, h) = (640u32, 360u32);
+        let inside = |x: u32, y: u32| boxes.iter().any(|(l, t, bw, bh)| (*l..l + bw).contains(&x) && (*t..t + bh).contains(&y));
+        let rgba = (0..w * h).flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            let [r, g, b] = if inside(x, y) && (x / 3 + y / 5) % 2 == 0 { ink } else { back };
+            [r, g, b, 255]
+        });
+        let img = Image { width: w, height: h, rgba: rgba.collect() };
+        std::fs::write(path, product_craft_engine::tools::web_common::encode_png(&img).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_layout_is_compared_by_where_things_are_not_by_colour() {
+        let d = tempfile::tempdir().unwrap();
+        let at = |name: &str| d.path().join(name);
+        let (dark, light, red) = ([20, 22, 28], [250, 250, 245], [200, 30, 60]);
+        let side_left = [(0, 0, 120, 360), (160, 30, 440, 40), (160, 110, 200, 180), (400, 110, 200, 180)];
+        let side_right = [(520, 0, 120, 360), (40, 30, 440, 40), (40, 110, 440, 30), (40, 180, 440, 30)];
+        screen(&at("theirs.png"), dark, light, &side_left);
+        // Our colours, and words a little shorter.
+        screen(&at("ours.png"), light, red, &side_left.map(|(l, t, w, h)| (l, t, w - w / 10, h)));
+        screen(&at("moved.png"), dark, light, &side_right);
+        screen(&at("blank.png"), dark, dark, &[]);
+        let alike = |ours: &str| likeness(&at(ours), &at("theirs.png"), RefKind::Layout).unwrap();
+        let bar = bar(RefKind::Layout);
+        assert!(alike("ours.png") >= bar, "{}", alike("ours.png"));
+        for other in ["moved.png", "blank.png"] {
+            assert!(alike(other) < bar, "{other}: {}", alike(other));
+        }
+    }
+
+    /// The project's own build can't be taken for the release that is tested.
+    #[test]
+    fn a_tester_of_a_release_may_start_nothing_else() {
+        let d = tempfile::tempdir().unwrap();
+        let inbox = Inbox::new(d.path());
+        let release = Release {
+            name: "2026-12-23-090000".into(),
+            status: product_craft_engine::releases::ReleaseStatus::Ready,
+            commit: None,
+            features: Vec::new(),
+            dir: d.path().into(),
+            record: d.path().into(),
+        };
+        let done = AtomicBool::new(false);
+        let allowed = |tool: &str, asked: Value| {
+            let why = format!("It runs a program.\n\n{}", serde_json::to_string_pretty(&asked).unwrap());
+            let kind = product_craft_engine::inbox::RequestKind::Approval;
+            let id = inbox.post(kind, "Allow", &why, Vec::new(), false, Some(format!("tool:{tool}"))).unwrap();
+            inbox.try_wait(&id, Duration::from_secs(20), &|| false).unwrap().and_then(|a| a.allow)
+        };
+        std::thread::scope(|s| {
+            s.spawn(|| allow_testing(&inbox, Place::Release(&release), &done));
+            assert_eq!(allowed("project_play", json!({"project": "shop", "release": true})), Some(true));
+            assert_eq!(allowed("project_play", json!({"project": "shop"})), Some(false));
+            assert_eq!(allowed("project_preview", json!({"project": "shop"})), Some(false));
+            done.store(true, Ordering::SeqCst);
+        });
     }
 
     #[test]

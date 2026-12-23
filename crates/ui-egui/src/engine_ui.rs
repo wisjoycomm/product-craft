@@ -31,8 +31,8 @@ pub struct Flow {
     pub job: Option<(Builder, u64)>,
     /// Engines whose vendor installer was opened (waiting for the person to finish it).
     pub installer_opened: Vec<Builder>,
-    /// Start the waiting project once the engine is ready.
-    pub start_after: bool,
+    /// The feature to build once the engine is ready: its project, and its slug.
+    pub build_after: Option<(PathBuf, String)>,
 }
 
 impl CraftApp {
@@ -47,18 +47,26 @@ impl CraftApp {
     }
 
     pub fn engines_found(&mut self, inv: Inventory) {
-        self.game_engines = Some(inv);
+        let first = self.game_engines.replace(inv).is_none();
         self.engine_flow.checking = false;
         self.engine_flow.checked_at = Some(Instant::now());
+        // A build that only waited to know whether its engine is here goes on when it is.
+        if first
+            && let Some(Modal::Engine(b)) = self.state.modal
+            && self.game_engines.as_ref().is_some_and(|i| i.ready(b))
+            && let Some((root, slug)) = self.engine_flow.build_after.take()
+        {
+            self.state.modal = None;
+            self.build_waiting(&root, slug);
+        }
     }
 
-    /// Look up which engine made the game the person just picked.
-    pub fn detect_game_engine(&mut self, path: PathBuf) {
-        self.state.make.found = None;
-        self.jobs.spawn("Look at the game", false, move |_| {
-            let folder = product_craft_ai::rebuild::game_folder(&path);
-            Ok(Done::GameFound { found: folder.as_deref().and_then(game::detect), path })
-        });
+    /// Look up which engine made what the draft takes after, when that is a game. It goes by the
+    /// names of the game's files, so only in Deep mode.
+    pub fn look_up_engine(&mut self) {
+        let d = &self.state.make;
+        let Some(path) = d.target.local().filter(|_| self.settings.deep_mode && d.found.is_none()).map(Path::to_path_buf) else { return };
+        self.jobs.spawn("Look at the game", false, move |_| Ok(Done::GameFound { found: product_craft_ai::rebuild::made_with(&path), path }));
     }
 
     /// Start getting `b`: download what we can check, else open the vendor's page.
@@ -303,7 +311,7 @@ pub fn ghidra_modal(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
     ui.horizontal(|ui| {
         if ready {
             let start = app.ghidra.start_after.is_some();
-            if widgets::primary_icon(ui, Some(if start { "sparkles" } else { "check" }), if start { "Start building" } else { "Done" }, true).clicked() {
+            if widgets::primary_icon(ui, Some(if start { "sparkles" } else { "check" }), if start { "Start" } else { "Done" }, true).clicked() {
                 *close = true;
                 if let Some(draft) = app.ghidra.start_after.take() {
                     app.start_draft(*draft);
@@ -320,8 +328,8 @@ pub fn ghidra_modal(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
             if widgets::secondary(ui, Some("folder-open"), "I have Ghidra").on_hover_text(tr("Choose the folder Ghidra is installed in.")).clicked() {
                 app.pick(crate::Pick::GhidraDir);
             }
-            let without = if app.ghidra.start_after.is_some() { "Build without it" } else { "Not now" };
-            if widgets::secondary(ui, None, without).clicked() {
+            let without = if app.ghidra.start_after.is_some() { tr("Go on without it") } else { tr("Not now") };
+            if widgets::secondary(ui, None, &without).clicked() {
                 *close = true;
                 if let Some(mut draft) = app.ghidra.start_after.take() {
                     draft.skip_ghidra = true;
@@ -1005,28 +1013,28 @@ pub fn modal(app: &mut CraftApp, ui: &mut Ui, b: Builder, close: &mut bool) {
     ui.add_space(theme::space::XS);
     ui.horizontal(|ui| {
         if ready {
-            let label = if app.engine_flow.start_after { "Start building" } else { "Done" };
-            if widgets::primary_icon(ui, Some(if app.engine_flow.start_after { "sparkles" } else { "check" }), label, true).clicked() {
+            let waiting = app.engine_flow.build_after.is_some();
+            let label = if waiting { "Start building" } else { "Done" };
+            if widgets::primary_icon(ui, Some(if waiting { "sparkles" } else { "check" }), label, true).clicked() {
                 *close = true;
-                app.state.make.builder = Some(b);
-                if std::mem::take(&mut app.engine_flow.start_after) {
-                    app.start_make();
+                match app.engine_flow.build_after.take() {
+                    Some((root, slug)) => app.build_waiting(&root, slug),
+                    None => app.state.make.builder = Some(b),
                 }
             }
         } else {
-            // Another engine that's ready now, best first.
-            if let Some(alt) = Builder::ALL.into_iter().find(|x| *x != b && inv.ready(*x))
+            // Another engine that's ready now, best first. A project's own engine is in its approved
+            // architecture, so only a new one is offered another here.
+            if app.engine_flow.build_after.is_none()
+                && let Some(alt) = Builder::ALL.into_iter().find(|x| *x != b && inv.ready(*x))
                 && widgets::secondary(ui, None, &trf("Build with {name} instead", &[("name", alt.name())])).clicked()
             {
                 *close = true;
                 app.state.make.builder = Some(alt);
-                if std::mem::take(&mut app.engine_flow.start_after) {
-                    app.start_make();
-                }
             }
             if widgets::secondary(ui, None, "Close").on_hover_text(tr("Downloads keep going in the background.")).clicked() {
                 *close = true;
-                app.engine_flow.start_after = false;
+                app.engine_flow.build_after = None;
             }
         }
     });

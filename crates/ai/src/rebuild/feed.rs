@@ -237,6 +237,12 @@ impl FeedLog {
         Ok(())
     }
 
+    /// Save what the last couple of seconds added, for work that ends without a
+    /// [`RunEvent::Finished`].
+    pub(super) fn keep(&mut self) {
+        self.save(true);
+    }
+
     /// Save the run's feed at most every couple of seconds, or now when asked. Answers given
     /// elsewhere are kept; error notices another writer appended are kept in the file by the
     /// engine save, but not merged into this run's snapshot (they appear on the next read).

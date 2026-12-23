@@ -4,7 +4,7 @@
 
 use crate::inbox::{Answer, Inbox, RequestKind};
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
-use crate::workspace::{ACTION_KINDS, ActionKind, Approval, ProjectUsage, USAGE_FILE, Workspace};
+use crate::workspace::{ACTION_KINDS, ActionKind, Approval, ProjectUsage, TargetRef, USAGE_FILE, Workspace};
 use crate::{ai_requests, feed, journal};
 use product_craft_evidence::{ErrorCode, ToolError};
 use product_craft_platform::sync::Mutex;
@@ -106,7 +106,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_features_list",
             title: "List a project's features",
-            summary: "The project's features: one spec each in docs/specs/ of its app folder, with its title and where its study stands (draft, needs_approval, approved) and how many review rounds it had. The state is in each spec's front matter, so it travels with the project's files.",
+            summary: "The project's features: one spec each in docs/specs/ of its app folder, with its title, how many review rounds it had and where it stands: draft, needs_approval, approved, queued, building, blocked, built, failing, done (it passed its test in development) or released (it passed on a real device too, in the newest release). The project's `releases` are listed too, the newest first. The state is in each spec's front matter, so it travels with the project's files.",
             beginner: "Shows the parts of what you're making.",
             toolset: Toolset::Projects,
             effects: Effects::READ_ONLY,
@@ -168,6 +168,50 @@ pub fn specs() -> Vec<ToolSpec> {
             requires: Requires::Nothing,
             input_schema: schema_of::<PriorityParams>,
             run: project_feature_priority,
+        },
+        ToolSpec {
+            id: "project_architecture_show",
+            title: "Show a project's architecture",
+            summary: "How the project is put together (docs/architecture.md in its app folder): its parts and which part may use which, its libraries, and where it stands (missing, needs_approval, approved, changed since). With what can't be checked as it's written, what the code does that it doesn't allow (file and line), the lines changed since the person approved it, the changes builds asked for (docs/architecture-changes/<feature>.md), and the digest that names this text when approving it. No feature is built until the person approved it, and every build is held to it.",
+            beginner: "Shows how what you're making is put together.",
+            toolset: Toolset::Projects,
+            effects: Effects::READ_ONLY,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<ProjectParams>,
+            run: project_architecture_show,
+        },
+        ToolSpec {
+            id: "project_architecture_approve",
+            title: "Approve a project's architecture",
+            summary: "The person approves docs/architecture.md as it is now, so features can be built and every build is held to it. `digest` (from project_architecture_show) names the text they read: one that changed since is refused. What the code already does outside it is accepted with it. Only the person approves: an agent asks with core_person_ask instead.",
+            beginner: "Says the way it's put together is right.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM.union(Effects::MUTATES_PROJECT),
+            requires: Requires::Nothing,
+            input_schema: schema_of::<ArchitectureApproveParams>,
+            run: project_architecture_approve,
+        },
+        ToolSpec {
+            id: "project_architecture_restore",
+            title: "Put the approved architecture back",
+            summary: "Put docs/architecture.md back as the person approved it, in place of one that changed since. Only the person does this.",
+            beginner: "Undoes changes to how it's put together.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<ProjectParams>,
+            run: project_architecture_restore,
+        },
+        ToolSpec {
+            id: "project_architecture_answer",
+            title: "Answer a change to the architecture",
+            summary: "The person answers a change to the architecture that a feature's build asked for (docs/architecture-changes/<feature>.md; project_architecture_show lists them). Accepted, its parts and libraries go into docs/architecture.md with the reason; refused, the next build reads why. The feature that waited can then be built again (project_feature_build). Only the person answers.",
+            beginner: "Says yes or no when a build wants to put it together differently.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM.union(Effects::MUTATES_PROJECT),
+            requires: Requires::Nothing,
+            input_schema: schema_of::<ArchitectureAnswerParams>,
+            run: project_architecture_answer,
         },
         ToolSpec {
             id: "project_design_export",
@@ -507,8 +551,8 @@ pub struct CommandLimitParams {
 pub const COMMAND_LIMIT_TOOL: &str = "project_command_limit";
 
 /// An AI caller: an MCP client, or a CLI a coding agent Product Craft started runs. What the
-/// person allows (approvals, asset spending) is theirs to loosen; such a caller may only tighten it.
-fn agent(ctx: &Ctx<'_>) -> bool {
+/// person allows (approvals, spending, settings) is theirs to loosen; such a caller may only tighten it.
+pub(crate) fn agent(ctx: &Ctx<'_>) -> bool {
     matches!(ctx.caller, crate::Caller::Mcp | crate::Caller::Agent)
 }
 
@@ -537,7 +581,8 @@ fn project_features_list(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput
     let p: ProjectParams = parse_params(params)?;
     let ws = open(&p.project)?;
     let features = crate::features::list(&ws.app_dir());
-    Ok(ToolOutput::Value(json!({"project": ws.root, "count": features.len(), "features": features})))
+    let releases = crate::releases::list(&ws.app_dir());
+    Ok(ToolOutput::Value(json!({"project": ws.root, "count": features.len(), "features": features, "releases": releases})))
 }
 
 fn project_feature_add(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
@@ -580,6 +625,70 @@ fn project_features_approve_all(ctx: &mut Ctx<'_>, params: Value) -> Result<Tool
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ArchitectureApproveParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// The digest of the text that was read (from project_architecture_show); a text that changed
+    /// since is refused.
+    #[serde(default)]
+    pub digest: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArchitectureAnswerParams {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// The feature whose build asked for the change (its slug or title).
+    pub feature: String,
+    /// True puts the change into the architecture; false refuses it.
+    pub accept: bool,
+    /// Why, for the next build to read: what to do instead when it's refused.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// How a project is put together is the person's to decide; an agent asks them.
+fn only_the_person_decides(ctx: &Ctx<'_>) -> Result<(), ToolError> {
+    if agent(ctx) {
+        return Err(ToolError::new(ErrorCode::NoPermission, "Only the person decides how the project is put together.")
+            .with_remediation("Ask them with core_person_ask, or leave it waiting for them."));
+    }
+    Ok(())
+}
+
+fn project_architecture_show(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: ProjectParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "architecture": crate::architecture::overview(&ws)})))
+}
+
+fn project_architecture_approve(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: ArchitectureApproveParams = parse_params(params)?;
+    only_the_person_decides(ctx)?;
+    let mut ws = open(&p.project)?;
+    crate::architecture::approve(&mut ws, p.digest.as_deref())?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "architecture": crate::architecture::standing(&ws)})))
+}
+
+fn project_architecture_restore(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: ProjectParams = parse_params(params)?;
+    only_the_person_decides(ctx)?;
+    let ws = open(&p.project)?;
+    crate::architecture::restore(&ws)?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "architecture": crate::architecture::standing(&ws)})))
+}
+
+fn project_architecture_answer(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: ArchitectureAnswerParams = parse_params(params)?;
+    only_the_person_decides(ctx)?;
+    let mut ws = open(&p.project)?;
+    let answered = crate::architecture::answer(&mut ws, &p.feature, p.accept, p.reason.as_deref())?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "answer": answered})))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PriorityParams {
     /// The project's folder.
     pub project: PathBuf,
@@ -615,97 +724,21 @@ pub struct DesignExportParams {
     pub art: Option<bool>,
 }
 
-/// Files FigCraft opens as a design.
-const DESIGN_FILES: [&str; 5] = ["figcraft", "fig", "penpot", "sketch", "xd"];
-
 fn project_design_export(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
-    use crate::features::{self, RefKind};
+    use crate::design;
     let p: DesignExportParams = parse_params(params)?;
     let ws = open(&p.project)?;
     let app = ws.app_dir();
-    let feature = features::find(&app, &p.feature)?;
-    let design = app.join("docs").join("design");
-    let file = match p.file.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
-        Some(f) if f.contains("..") || std::path::Path::new(f).is_absolute() => {
-            return Err(ToolError::invalid("file is a path inside the project folder, like docs/design/app.figcraft."));
-        }
-        Some(f) => app.join(f),
-        None => {
-            let found: Vec<PathBuf> = std::fs::read_dir(&design)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.is_file() && p.extension().is_some_and(|x| DESIGN_FILES.contains(&x.to_string_lossy().to_lowercase().as_str())))
-                .collect();
-            match found.as_slice() {
-                [one] => one.clone(),
-                [] => {
-                    return Err(ToolError::new(ErrorCode::NotFound, "No design in docs/design.").with_remediation(
-                        "Save the design there as a .figcraft file (or a .fig FigCraft opens), one page per feature and one frame per screen.",
-                    ));
-                }
-                _ => return Err(ToolError::invalid("docs/design holds more than one design: say which with file.")),
-            }
-        }
-    };
-    if !file.is_file() {
-        return Err(ToolError::new(ErrorCode::NotFound, format!("{} isn't there.", file.display())));
-    }
+    let feature = crate::features::find(&app, &p.feature)?;
+    let file = design::file(&app, p.file.as_deref())?.ok_or_else(|| {
+        ToolError::new(ErrorCode::NotFound, "No design in docs/design.").with_remediation(
+            "Have an AI draw the screens (project_design_draw), or save a design there as a .figcraft file (or a .fig FigCraft opens), one page per feature and one frame per screen.",
+        )
+    })?;
+    let cli = design::needs_figcraft(&ctx.session.settings)?;
     let page = p.page.clone().unwrap_or_else(|| feature.title.clone());
-    let out = design.join(&feature.slug);
-    std::fs::create_dir_all(&out).map_err(|e| ToolError::io(out.display(), e))?;
-    // The folder is this export's: pictures of frames since renamed or removed go.
-    for old in std::fs::read_dir(&out).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "png")) {
-        std::fs::remove_file(&old).map_err(|e| ToolError::io(old.display(), e))?;
-    }
-    let cli = ctx
-        .session
-        .settings
-        .plugins
-        .mcp
-        .iter()
-        .find(|m| m.id == "figcraft" || m.command.to_lowercase().contains("figcraft"))
-        .map(|m| m.command.clone())
-        .filter(|c| !c.is_empty())
-        .unwrap_or_else(|| "figcraft-cli".to_string());
-    let run = product_craft_platform::process::Process::new(&cli)
-        .arg("export")
-        .arg(&file)
-        .args(["--page", page.as_str(), "--no-system-fonts", "--out"])
-        .arg(&out)
-        .arg("--automation-read-root")
-        .arg(&app)
-        .arg("--automation-write-root")
-        .arg(&out)
-        .timeout(std::time::Duration::from_secs(300))
-        .label("FigCraft export")
-        .remediation("Add FigCraft as a plugin (plugins_add) or put figcraft-cli on the PATH.")
-        .run()?;
-    if !run.success {
-        return Err(ToolError::new(ErrorCode::ProgramFailed, format!("FigCraft couldn't export page {page:?}: {}", run.end_text()))
-            .with_remediation("Name the page after the feature, or pass page."));
-    }
-    let mut files: Vec<String> = std::fs::read_dir(&out)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.to_lowercase().ends_with(".png"))
-        .collect();
-    files.sort();
-    if files.is_empty() {
-        return Err(ToolError::invalid(format!("Page {page:?} has no frames to export.")).with_remediation("Draw each screen as a frame on it."));
-    }
-    let folder = format!("docs/design/{}/", feature.slug);
-    let kind = match p.art {
-        Some(true) => RefKind::Art,
-        Some(false) => RefKind::Layout,
-        None => feature.images.iter().find(|i| i.path == folder).map_or(RefKind::Layout, |i| i.kind),
-    };
-    let rel = file.strip_prefix(&app).map(|r| r.display().to_string().replace('\\', "/")).unwrap_or_default();
-    let feature = features::set_reference(&feature, &folder, kind, &format!("{} screens, from {rel} page {page:?}", feature.title))?;
-    Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature, "folder": folder, "files": files, "kind": kind})))
+    let out = design::export(&cli, &app, &feature, &file, &page, p.art)?;
+    Ok(ToolOutput::Value(json!({"project": ws.root, "feature": out.feature, "folder": out.folder, "files": out.files, "kind": out.kind})))
 }
 
 fn project_assets_budget(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
@@ -858,6 +891,9 @@ pub struct PreviewParams {
     /// Serve until the call is cancelled instead of returning at once (for the CLI).
     #[serde(default)]
     pub wait: bool,
+    /// Serve the site in the newest release, as people get it, instead of the project's own build.
+    #[serde(default)]
+    pub release: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -871,8 +907,12 @@ pub struct FolderParams {
     /// Open a pinned build's folder.
     #[serde(default)]
     pub pin: Option<u32>,
+    /// Open the newest release's folder: what to give people, or to copy to a phone.
+    #[serde(default)]
+    pub release: bool,
     /// Open one of the project's docs in the app that opens Markdown: a `.md` file under
-    /// `docs/`, relative to the app folder (`docs/specs/web-chat.md`).
+    /// `docs/`, relative to the app folder (`docs/specs/web-chat.md`); or its design in FigCraft
+    /// (`docs/design/screens.figcraft`).
     #[serde(default)]
     pub doc: Option<String>,
 }
@@ -1038,6 +1078,9 @@ pub struct PlayParams {
     /// (`web`) with a built program, a launch its toolchain knows, or an npm start or dev script.
     #[serde(default)]
     pub part: Option<String>,
+    /// Start the program in the newest release, as people get it, instead of the project's own build.
+    #[serde(default)]
+    pub release: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1101,6 +1144,8 @@ fn summary(ws: &Workspace) -> Value {
         "app_folder": ws.app_dir().display().to_string(),
         "request": m.request,
         "target": m.target,
+        "originals": m.originals().map(TargetRef::full_name).collect::<Vec<_>>(),
+        "likeness": m.likeness,
         "stack": m.stack,
         "status": m.status,
         "status_label": m.status.label(),
@@ -1176,6 +1221,22 @@ fn project_play(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErro
     let p: PlayParams = parse_params(params)?;
     let ws = open(&p.project)?;
     let mut app = ws.app_dir();
+    if p.release {
+        if p.part.is_some() {
+            return Err(ToolError::invalid("Give `part` or `release`, not both: a release is started as a whole."));
+        }
+        let release = crate::releases::latest_or_why(&app)?;
+        let Some(program) = release.program() else {
+            return Err(if release.site().is_some() {
+                ToolError::new(ErrorCode::NotSupported, "The release is a website.").with_remediation("Use project_preview with `release` to see it.")
+            } else {
+                ToolError::new(ErrorCode::NotFound, "The release has no program this computer can start.")
+                    .with_remediation("Open its folder (project_open_folder with `release`): it may be for a phone, or have to be installed or unpacked first.")
+            });
+        };
+        let log = crate::pins::play_log(&ws).with_file_name("play-release.log");
+        return Ok(ToolOutput::Value(super::pin_tools::start_release(ctx, &release.dir, &log, p.another, program)?));
+    }
     if let Some(part) = p.part.as_deref() {
         if !crate::outputs::runnable_parts(&app).iter().any(|r| r == part) {
             return Err(ToolError::invalid(format!("{part:?} isn't a part of this project that can be started."))
@@ -1212,9 +1273,13 @@ fn project_play(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErro
 fn project_preview(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: PreviewParams = parse_params(params)?;
     let ws = open(&p.project)?;
-    let Some(site) = crate::outputs::site_dir(&ws.app_dir()) else {
-        return Err(ToolError::new(ErrorCode::NotFound, "There's no built website in this project yet.")
-            .with_remediation("Finish a build first (rebuild); a game or app is started with project_play."));
+    let app = ws.app_dir();
+    // A release is its own site beside the project's: both can be open at once.
+    let release = if p.release { Some(crate::releases::latest_or_why(&app)?) } else { None };
+    let served = release.as_ref().map_or_else(|| ws.root.clone(), |r| r.dir.clone());
+    let Some(site) = release.as_ref().map_or_else(|| crate::outputs::site_dir(&app), crate::releases::Release::site) else {
+        let what = if p.release { "The release holds no website." } else { "There's no built website in this project yet." };
+        return Err(ToolError::new(ErrorCode::NotFound, what).with_remediation("Finish a build first (rebuild); a game or app is started with project_play."));
     };
     let previews = match ctx.session.ext.get::<Previews>() {
         Some(p) => p,
@@ -1226,12 +1291,12 @@ fn project_preview(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolE
     };
     let url = {
         let mut map = previews.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(server) = map.get(&ws.root) {
+        if let Some(server) = map.get(&served) {
             server.url()
         } else {
             let server = product_craft_platform::serve::serve_dir(&site).map_err(|e| ToolError::io(site.display(), e))?;
             let url = server.url();
-            map.insert(ws.root.clone(), server);
+            map.insert(served.clone(), server);
             url
         }
     };
@@ -1240,7 +1305,7 @@ fn project_preview(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolE
         while !ctx.cancel.is_cancelled() {
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
-        previews.0.lock().unwrap_or_else(PoisonError::into_inner).remove(&ws.root);
+        previews.0.lock().unwrap_or_else(PoisonError::into_inner).remove(&served);
     }
     Ok(ToolOutput::Value(json!({"url": url, "site": site.display().to_string()})))
 }
@@ -1250,6 +1315,7 @@ fn project_open_folder(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, 
     let ws = open(&p.project)?;
     let dir = match p.doc.as_deref() {
         Some(doc) => doc_to_open(&ws.app_dir(), doc)?,
+        None if p.release => crate::releases::latest_or_why(&ws.app_dir())?.dir,
         None => folder_to_open(&ws, p.app, p.pin)?,
     };
     product_craft_platform::open_path(&dir)?;
@@ -1265,15 +1331,17 @@ fn local_url(output: &str) -> Option<String> {
         .map(|w| w.replace("0.0.0.0", "127.0.0.1"))
 }
 
-/// A doc `project_open_folder` opens: only Markdown under `docs/`, so the call never starts a program.
+/// A doc `project_open_folder` opens: only Markdown under `docs/`, the design and its folder, so the
+/// call never starts a program.
 fn doc_to_open(app: &std::path::Path, doc: &str) -> Result<PathBuf, ToolError> {
     let doc = doc.replace('\\', "/");
     let parts: Vec<&str> = doc.split('/').collect();
-    if parts.first() != Some(&"docs") || !doc.ends_with(".md") || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
-        return Err(ToolError::invalid(format!("{doc:?} isn't a doc: give a .md file under docs/.")));
+    let design = doc == crate::design::DIR || doc.rsplit_once('.').is_some_and(|(_, x)| crate::design::FILES.contains(&x));
+    if parts.first() != Some(&"docs") || !(doc.ends_with(".md") || design) || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+        return Err(ToolError::invalid(format!("{doc:?} isn't a doc: give a .md file or a design under docs/.")));
     }
     let path = parts.iter().fold(app.to_path_buf(), |p, part| p.join(part));
-    if !path.is_file() {
+    if !path.exists() {
         return Err(ToolError::new(ErrorCode::NotFound, format!("{} isn't there.", path.display())));
     }
     Ok(path)
@@ -1332,6 +1400,8 @@ mod tests {
             BUILD_BUDGET_TOOL,
             COMMAND_LIMIT_TOOL,
             "project_assets_allow",
+            "project_architecture_approve",
+            "project_architecture_answer",
         ];
         for spec in specs() {
             assert_eq!(spec.effects.contains(Effects::MUTATES_PROJECT), writers.contains(&spec.id), "{}", spec.id);
@@ -1449,6 +1519,48 @@ mod tests {
         assert_eq!(call("project_feature_approve", Caller::Cli, named.clone()).unwrap()["feature"]["status"], "approved");
         assert_eq!(call("project_feature_study", Caller::Agent, named).unwrap()["feature"]["status"], "draft");
         assert_eq!(call("project_features_list", Caller::Cli, json!({"project": ws.root})).unwrap()["count"], 1);
+    }
+
+    #[test]
+    fn only_the_person_decides_on_the_architecture_and_a_builder_cannot_write_over_it() {
+        use crate::tools::interaction_tools::{Decision, decide};
+        let d = tempfile::tempdir().unwrap();
+        let ws = Workspace::create(d.path(), "Shop", "A shop", TargetRef::None).unwrap();
+        let file = ws.app_dir().join("docs").join("architecture.md");
+        product_craft_platform::write_atomic(&file, b"## Parts\n- src/: all. Uses: nothing\n\n## Libraries\n- none\n").unwrap();
+        let e = Engine::new(crate::testing::session());
+        let call = |id: &str, by: Caller, p: Value| e.call(id, p, CallOptions::new(by)).map(|o| o.to_json()["result"].clone());
+        let named = json!({"project": ws.root});
+        let seen = call("project_architecture_show", Caller::Agent, named.clone()).unwrap();
+        assert_eq!(seen["architecture"]["status"], "needs_approval");
+        let write = json!({"file_path": file.display().to_string()});
+        assert_eq!(decide(Some(&ws), "Write", &write), Decision::Allow, "nobody approved it yet");
+        let approval = json!({"project": ws.root, "digest": seen["architecture"]["digest"]});
+        let answer = json!({"project": ws.root, "feature": "cart", "accept": true});
+        for by in [Caller::Agent, Caller::Mcp] {
+            for (id, p) in [("project_architecture_approve", &approval), ("project_architecture_restore", &named), ("project_architecture_answer", &answer)] {
+                assert_eq!(call(id, by, p.clone()).unwrap_err().code, ErrorCode::NoPermission, "{id} by {by:?}");
+            }
+        }
+        assert_eq!(call("project_architecture_approve", Caller::Cli, approval).unwrap()["architecture"]["status"], "approved");
+        let ws = Workspace::open(&ws.root).unwrap();
+        for path in [file.display().to_string(), "app/docs/architecture.md".into(), "docs/../docs/architecture.md".into()] {
+            let asked = decide(Some(&ws), "Edit", &json!({"file_path": path}));
+            assert!(matches!(&asked, Decision::Deny(why) if why.contains("docs/architecture-changes/")), "{path}: {asked:?}");
+        }
+        let change = ws.app_dir().join("docs/architecture-changes/cart.md").display().to_string();
+        assert_eq!(decide(Some(&ws), "Write", &json!({"file_path": change})), Decision::Allow);
+        // A spec is the builder's to write until the person approved it.
+        let cart = crate::features::add(&ws.app_dir(), "Cart", None).unwrap();
+        let edit = json!({"file_path": cart.path.display().to_string()});
+        assert_eq!(decide(Some(&ws), "Edit", &edit), Decision::Allow);
+        crate::features::set_status(&cart, crate::features::FeatureStatus::Building, false).unwrap();
+        assert!(matches!(decide(Some(&ws), "Edit", &edit), Decision::Deny(why) if why.contains("docs/specs/cart.md")));
+        // Nor does it write the pictures its screens are compared with.
+        let picture = json!({"file_path": ws.app_dir().join("docs/design/cart/Basket.png").display().to_string()});
+        assert_eq!(decide(Some(&ws), "Write", &picture), Decision::Allow);
+        crate::features::set_reference(&cart, "docs/design/cart/", crate::features::RefKind::Layout, "Cart").unwrap();
+        assert!(matches!(decide(Some(&ws), "Write", &picture), Decision::Deny(why) if why.contains("docs/tests/shots/cart/")));
     }
 
     #[test]

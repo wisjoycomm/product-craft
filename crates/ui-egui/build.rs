@@ -10,6 +10,9 @@
 //! for the fonts never quietly ships without them.
 //!
 //! `tests/craft_fonts_build.rs` reads this file as a module to test [`plan`].
+//!
+//! On Windows' GNU toolchain it also gives this crate's test programs and examples the manifest they
+//! need to start ([`ask_for_newer_controls`]).
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -37,6 +40,24 @@ fn main() {
         println!("cargo::error=writing {}: {e}", out.display());
     }
     join_catalogs(&PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default()).join("src/i18n"), &out_dir.join("i18n"));
+    ask_for_newer_controls();
+}
+
+/// The window library names a dialog that only Windows' newer Common Controls have. The MSVC linker
+/// drops it when nothing calls it; the GNU one keeps it, and a program that doesn't ask for those
+/// controls then never starts. The app asks in its own build script; this asks for the programs
+/// linked here.
+fn ask_for_newer_controls() {
+    let is = |name: &str, value: &str| std::env::var(name).is_ok_and(|v| v == value);
+    if !is("CARGO_CFG_TARGET_OS", "windows") || !is("CARGO_CFG_TARGET_ENV", "gnu") {
+        return;
+    }
+    let manifest = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
+</assembly>"#;
+    if let Err(e) = winresource::WindowsResource::new().set_manifest(manifest).compile() {
+        println!("cargo::warning=this crate's tests won't start: {e}");
+    }
 }
 
 /// Joins each language's catalog files (`src/i18n/<code>/*.tsv`, in name order) into

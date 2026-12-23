@@ -408,6 +408,14 @@ impl Spend {
         }
     }
 
+    /// [`Spend::stopped`] for an AI that only reads: there is no build to stop, nor to carry on.
+    pub(super) fn reading_stopped(&self, project: &Path) -> ToolError {
+        let mut e = self.stopped(project);
+        e.message = e.message.replacen("The build stopped", "The AI stopped", 1);
+        e.remediation = e.remediation.map(|r| r.replace("press Try again", "try again"));
+        e
+    }
+
     /// Why the build stopped (under Auto mode, or when the person didn't allow it), and how to
     /// carry on.
     pub(super) fn stopped(&self, project: &Path) -> ToolError {

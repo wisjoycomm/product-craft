@@ -1,11 +1,13 @@
 //! A project's own docs in its Docs tab: a tree of them (overview, architecture, each feature's
 //! spec with its status, the reviews) and the one being read beside it, where a spec is
-//! approved or sent back to study (`project_feature_approve`, `project_feature_study`).
+//! approved or sent back to study (`project_feature_approve`, `project_feature_study`), and the
+//! architecture decided on ([`crate::architecture_view`]).
 
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, chat, widgets};
 use egui::{RichText, Ui};
+use product_craft_engine::architecture::{self, ArchitectureStatus};
 use product_craft_engine::features::{self, FeatureStatus};
 use std::path::{Path, PathBuf};
 
@@ -61,9 +63,11 @@ pub(crate) fn status_word(s: FeatureStatus) -> String {
         FeatureStatus::Approved => tr("Approved"),
         FeatureStatus::Queued => tr("Waiting to build"),
         FeatureStatus::Building => tr("Building"),
+        FeatureStatus::Blocked => tr("Waiting for your answer"),
         FeatureStatus::Built => tr("Built, to test"),
         FeatureStatus::Failing => tr("Failing"),
-        FeatureStatus::Done => tr("Done"),
+        FeatureStatus::Done => tr("Tested in development"),
+        FeatureStatus::Released => tr("Tested on a real device"),
     }
 }
 
@@ -81,6 +85,7 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
         return;
     }
     let app_dir = ws.app_dir();
+    let architecture = architecture::path(&app_dir);
     let mut folders: Vec<(String, Vec<DocRow>)> = Vec::new();
     for row in rows {
         let folder = row.path.parent().and_then(|p| p.strip_prefix(&app_dir).ok()).map(|p| p.display().to_string().replace('\\', "/")).unwrap_or_default();
@@ -104,6 +109,10 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
                                 let open = app.doc_view.as_ref().is_some_and(|v| v.row.path == row.path);
                                 let label = match &row.feature {
                                     Some((_, s)) => format!("{} · {}", row.title, status_word(*s)),
+                                    None if row.path == architecture && app.facts.architecture.status != ArchitectureStatus::Approved => {
+                                        format!("{} · {}", row.title, tr("Waiting for you"))
+                                    }
+                                    None if row.path == architecture => format!("{} · {}", row.title, tr("Approved")),
                                     None => row.title.clone(),
                                 };
                                 if ui.selectable_label(open, RichText::new(label).size(theme::SMALL)).clicked() {
@@ -141,6 +150,16 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
                     {
                         app.study_with(None, Some(slug.clone()));
                     }
+                    if !app.studying_open()
+                        && !app.running()
+                        && widgets::secondary(ui, Some("layers"), "Draw its screens")
+                            .on_hover_text(tr(
+                                "An AI draws the screens this spec names, in the project's design. An earlier drawing is kept beside the new one.",
+                            ))
+                            .clicked()
+                    {
+                        app.draw_screens(Some(slug.clone()));
+                    }
                 }
                 if widgets::secondary(ui, Some("external-link"), "Open in its app")
                     .on_hover_text(tr("Opens it in the app your computer uses for Markdown."))
@@ -151,7 +170,13 @@ pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
             });
             ui.label(RichText::new(view.row.path.display().to_string()).color(t.text_faint).size(theme::CAPTION));
             ui.separator();
-            egui::ScrollArea::vertical().id_salt("docs-reader").auto_shrink([false, false]).show(ui, |ui| chat::rich_text(ui, &view.text, false));
+            egui::ScrollArea::vertical().id_salt("docs-reader").auto_shrink([false, false]).show(ui, |ui| {
+                if view.row.path == architecture {
+                    crate::architecture_view::head(app, ui, &ws, &view.text);
+                    ui.separator();
+                }
+                chat::rich_text(ui, &view.text, false);
+            });
         });
     });
 }
@@ -174,7 +199,7 @@ pub(crate) fn workers(app: &mut CraftApp, ui: &mut Ui) {
                         (None, _) => tr("the project's builder"),
                     };
                     let mut picked: Option<Option<String>> = None;
-                    widgets::combo(ui, widgets::dropdown(("worker", &w.work)), 220.0, shown, |ui| {
+                    let combo = widgets::combo(ui, widgets::dropdown(("worker", &w.work)), 220.0, shown, |ui| {
                         if widgets::menu_item(ui, !w.chosen, tr("Suggested by its strengths")).clicked() {
                             picked = Some(None);
                         }
@@ -184,6 +209,7 @@ pub(crate) fn workers(app: &mut CraftApp, ui: &mut Ui) {
                             }
                         }
                     });
+                    widgets::named(combo.response, &w.covers);
                     if let Some(choice) = picked {
                         app.act("ai_worker_set", serde_json::json!({"work": w.work, "backend": choice}), tr("Choose who does a kind of work"));
                     }
@@ -193,10 +219,43 @@ pub(crate) fn workers(app: &mut CraftApp, ui: &mut Ui) {
 }
 
 impl CraftApp {
-    /// Test a feature: its report and evidence go to docs/tests/runs (`project_feature_test`).
-    pub fn test_feature(&mut self, feature: String) {
+    /// Have an AI other than its builder read what a feature's build changed (`project_feature_review`).
+    pub fn review_feature(&mut self, feature: String) {
         let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
-        self.act("project_feature_test", serde_json::json!({"project": root, "feature": feature}), tr("Test the feature"));
+        self.act("project_feature_review", serde_json::json!({"project": root, "feature": feature}), tr("Review the feature"));
+    }
+
+    /// The person read a feature's change themselves, or overrules its review.
+    pub fn accept_review(&mut self, feature: String) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        self.act("project_feature_review", serde_json::json!({"project": root, "feature": feature, "accept": true}), tr("Review the feature"));
+    }
+
+    /// A review ended: say what it found, and show where the feature stands now.
+    pub(crate) fn feature_reviewed(&mut self, result: Result<serde_json::Value, product_craft_engine::evidence::ToolError>) {
+        if let Ok(v) = &result
+            && let (Some(feature), Some(found)) = (v["feature"]["title"].as_str(), v["review"]["blocking"].as_u64())
+        {
+            let report = v["review"]["report"].as_str().unwrap_or_default();
+            let (n, words) = (found.to_string(), [("feature", feature), ("report", report)]);
+            let text = if found == 0 {
+                trf("{feature}: the review found nothing to fix.", &words)
+            } else {
+                trf("{feature}: the review found {n} thing(s) to fix. They are in {report}; Build again has them fixed.", &[words[0], words[1], ("n", &n)])
+            };
+            self.toast(text, found > 0);
+        }
+        self.feature_changed(result);
+    }
+
+    /// Have an AI draw one feature's screens, or those of every feature that has no pictures yet, in
+    /// the project's design (`project_design_draw`).
+    pub fn draw_screens(&mut self, feature: Option<String>) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        // Like a study, it reads the project and says in the conversation where it is.
+        if self.studying.insert(root.clone()) {
+            self.act("project_design_draw", serde_json::json!({"project": root, "feature": feature}), tr("Draw the screens"));
+        }
     }
 
     /// Export a feature's screens from the project's design as its reference pictures (`project_design_export`).
@@ -223,8 +282,14 @@ impl CraftApp {
 
     /// Read one of the open project's docs in its Docs tab.
     pub fn open_doc(&mut self, row: DocRow) {
+        let architecture = self.workspace.as_ref().is_some_and(|w| row.path == architecture::path(&w.app_dir()));
         match std::fs::read_to_string(&row.path) {
-            Ok(text) => self.doc_view = Some(DocView { row, text }),
+            Ok(text) => {
+                self.doc_view = Some(DocView { row, text });
+                if architecture {
+                    self.check_architecture();
+                }
+            }
             Err(e) => self.toast(format!("{} {e}", tr("Couldn't read it.")), true),
         }
     }

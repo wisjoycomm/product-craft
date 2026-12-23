@@ -102,6 +102,7 @@ impl TargetKind for GameKind {
             ])
             || says_game_in_spanish(cx)
             || says_game_in_estonian(cx)
+            || original_engine(cx).is_some()
         {
             Some(60)
         } else {
@@ -113,11 +114,7 @@ impl TargetKind for GameKind {
     /// (Unreal, Godot), else Unity. Finding it reads the game's files, so only in Deep mode. The
     /// person can still pick another before starting.
     fn default_stack(&self, cx: &DetectCx) -> &'static str {
-        let made = match cx.target {
-            TargetRef::Local { path } if cx.deep => game_folder(path).and_then(|f| game::detect(&f)).map(|f| f.engine),
-            _ => None,
-        };
-        game::Builder::for_game(made).stack()
+        game::Builder::for_game(original_engine(cx)).stack()
     }
 
     /// An engine named in the request ("…in Rust", "with Godot"), as whole words.
@@ -152,7 +149,8 @@ impl TargetKind for GameKind {
         if cx.ws.manifest.own_project() {
             return generated.then(|| assets_note(cx.ws, cx.image_model)).into_iter().collect();
         }
-        let mut s = vec![game_steps(cx.deep, cx.ghidra, matches!(target, TargetRef::Local { .. }), generated, cx.sees_pictures)];
+        let has_target = matches!(target, TargetRef::Local { .. });
+        let mut s = vec![game_steps(cx.deep, cx.ghidra, has_target, generated, cx.ws.manifest.likeness, cx.sees_pictures)];
         if generated {
             s.push(assets_note(cx.ws, cx.image_model));
         }
@@ -185,9 +183,16 @@ impl TargetKind for GameKind {
     }
 }
 
+/// The game engine the original is made with. Finding it reads its files, so only in Deep mode.
+fn original_engine(cx: &DetectCx) -> Option<game::Made> {
+    let TargetRef::Local { path } = cx.target else { return None };
+    if cx.deep { locate::made_with(path).map(|f| f.engine) } else { None }
+}
+
 /// Deep mode with the original's files: the build says which it used (`app/CREDITS.md`) and that
 /// it is for private use (`app/README.md` with `PRIVATE_USE_NOTE`), as the brief asks; or, when
-/// it used none, `app/CREDITS.md` says so with `NO_ORIGINALS_NOTE`.
+/// it used none, `app/CREDITS.md` says so with `NO_ORIGINALS_NOTE`. One that is to be the same as
+/// the original keeps them out of git instead, and one with art of its own uses none.
 pub struct CreditsCheck;
 
 impl CreditsCheck {
@@ -200,12 +205,11 @@ impl Check for CreditsCheck {
     }
 
     fn run(&self, cx: &mut CheckCx) -> Result<CheckResult, ToolError> {
-        let (passed, note) = credits(&cx.ws.app_dir());
+        let (passed, note) = credits(&cx.ws.app_dir(), cx.ws.manifest.likeness);
         Ok(CheckResult::new(self.id(), cx.round, passed, note))
     }
 }
 
-/// Whether `app/` credits the original's files and says they're private, with the note.
 /// Spanish for "game" is *juego*, which also names a set: *un juego de herramientas* is a tool set,
 /// not a game. Only the game sense counts, so that phrase is excluded and the rest of *juego* is kept.
 fn says_game_in_spanish(cx: &DetectCx) -> bool {
@@ -272,22 +276,61 @@ fn is_game_word(w: &str) -> bool {
     FORMS.iter().any(|f| w.ends_with(f))
 }
 
-fn credits(app: &Path) -> (bool, String) {
+/// The line of `app/.gitignore` that keeps the original's own files out of git.
+const IGNORED: &str = "/Original/";
+
+fn kept_out_of_git(app: &Path) -> bool {
+    let lines = std::fs::read_to_string(app.join(".gitignore")).unwrap_or_default();
+    lines.lines().any(|l| l.trim().trim_start_matches('/').trim_end_matches(['/', '*']) == ORIGINALS_DIR)
+}
+
+/// Before the original's own files are taken out for a product that is to be the same: they stay
+/// out of git, whatever the builder does next.
+pub(in crate::rebuild) fn keep_out_of_git(app: &Path) -> Result<(), ToolError> {
+    let path = app.join(".gitignore");
+    let mut lines = match std::fs::read_to_string(&path) {
+        Ok(lines) => lines,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(ToolError::io(path.display(), e)),
+    };
+    if kept_out_of_git(app) {
+        return Ok(());
+    }
+    if !lines.is_empty() && !lines.ends_with('\n') {
+        lines.push('\n');
+    }
+    lines.push_str(IGNORED);
+    lines.push('\n');
+    product_craft_platform::write_atomic(&path, lines.as_bytes())
+}
+
+/// Whether `app/` credits the original's files and says they're private, with the note.
+fn credits(app: &Path, likeness: Option<Likeness>) -> (bool, String) {
     // Whitespace collapsed, so a wrapped line still counts.
     let read = |name: &str| std::fs::read_to_string(app.join(name)).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
     // Files the extraction step took out of the game are in the build, whatever CREDITS.md says.
-    let extracted = std::fs::read_dir(app.join("Original")).is_ok_and(|mut d| d.next().is_some());
+    let extracted = std::fs::read_dir(app.join(ORIGINALS_DIR)).is_ok_and(|mut d| d.next().is_some());
     if !extracted && read("CREDITS.md").contains(NO_ORIGINALS_NOTE) {
         return (true, "app/CREDITS.md says the build uses none of the original's files.".into());
     }
+    if likeness == Some(Likeness::OwnArt) {
+        let out = if extracted { "Delete app/Original/, use none of the original game's own files" } else { "Use none of the original game's own files" };
+        return (false, format!("The person wants art of its own. {out}, then write this line in app/CREDITS.md, as written: \"{NO_ORIGINALS_NOTE}\""));
+    }
+    let same = likeness == Some(Likeness::Same);
     let mut add = Vec::new();
-    if !read("README.md").contains(PRIVATE_USE_NOTE) {
+    if same && extracted && !kept_out_of_git(app) {
+        add.push(format!("add the line {IGNORED} to app/.gitignore, so they're never committed"));
+    }
+    if !same && !read("README.md").contains(PRIVATE_USE_NOTE) {
         add.push(format!("start app/README.md with this line, as written: \"{PRIVATE_USE_NOTE}\""));
     }
     if read("CREDITS.md").is_empty() {
         add.push("list every original file you used in app/CREDITS.md, with its path in the game's folder".to_string());
     }
-    if add.is_empty() {
+    if add.is_empty() && same {
+        (true, "app/CREDITS.md lists the original's files, and app/Original/ stays out of git.".into())
+    } else if add.is_empty() {
         (true, "app/README.md says the build is for private use and app/CREDITS.md lists the original's files.".into())
     } else if extracted {
         (false, format!("The original game's files are in app/Original/, so {}.", add.join(", and ")))
@@ -306,10 +349,25 @@ fn credits(app: &Path) -> (bool, String) {
 mod tests {
     use super::*;
 
+    /// A game picked with nothing said about it is known for one by its files, and is made with its
+    /// own engine; that opens it, so not in Clean room.
+    #[test]
+    fn a_game_is_known_by_its_files_when_they_may_be_read() {
+        let d = tempfile::tempdir().unwrap();
+        let apk = d.path().join("Cave Run.apk");
+        std::fs::write(&apk, product_craft_testkit::electron::zip_stored(&[("lib/arm64-v8a/libgodot_android.so", b"")])).unwrap();
+        // Another game beside it says nothing about this one.
+        std::fs::write(d.path().join("UnityPlayer.dll"), "").unwrap();
+        let picked = TargetRef::Local { path: apk };
+        let chosen = |deep| KindRegistry::built_in().choose("Make my own version of this app", &picked, deep).map(|(kind, stack)| (kind.id(), stack));
+        assert_eq!(chosen(true), Some((GameKind::ID, "Godot")));
+        assert!(chosen(false).is_some_and(|(kind, _)| kind != GameKind::ID), "{:?}", chosen(false));
+    }
+
     #[test]
     fn the_originals_files_need_credits_and_the_private_use_note() {
         let d = tempfile::tempdir().unwrap();
-        let (ok, note) = credits(d.path());
+        let (ok, note) = credits(d.path(), None);
         assert!(!ok && note.contains("app/README.md with this line") && note.contains(PRIVATE_USE_NOTE) && note.contains("app/CREDITS.md"), "{note}");
         // The note wrapped over lines under a heading counts; a README without it doesn't.
         std::fs::write(
@@ -333,17 +391,17 @@ for", 1
 ",
         )
         .unwrap();
-        let (ok, note) = credits(d.path());
+        let (ok, note) = credits(d.path(), None);
         assert!(!ok && !note.contains("README") && note.contains("CREDITS.md"), "an empty CREDITS.md fails: {note}");
         std::fs::write(d.path().join("CREDITS.md"), "- Content/Rock.uasset from Game/Content/Paks").unwrap();
-        assert!(credits(d.path()).0);
+        assert!(credits(d.path(), None).0);
         std::fs::write(
             d.path().join("README.md"),
             "# Game
 A private copy.",
         )
         .unwrap();
-        assert!(!credits(d.path()).0, "the note must be there as written");
+        assert!(!credits(d.path(), None).0, "the note must be there as written");
     }
 
     /// #2266: a build that uses none of the original's files says so instead of claiming it does,
@@ -351,14 +409,40 @@ A private copy.",
     #[test]
     fn a_build_without_the_originals_files_says_so_instead() {
         let d = tempfile::tempdir().unwrap();
-        let (ok, note) = credits(d.path());
+        let (ok, note) = credits(d.path(), None);
         assert!(!ok && note.contains(NO_ORIGINALS_NOTE), "the way out is offered: {note}");
         std::fs::write(d.path().join("CREDITS.md"), format!("# Credits\n\n{NO_ORIGINALS_NOTE}\n")).unwrap();
-        let (ok, note) = credits(d.path());
+        let (ok, note) = credits(d.path(), None);
         assert!(ok && !note.contains("README"), "{note}");
         std::fs::create_dir_all(d.path().join("Original")).unwrap();
         std::fs::write(d.path().join("Original/MANIFEST.md"), "- Rock.png").unwrap();
-        let (ok, note) = credits(d.path());
+        let (ok, note) = credits(d.path(), None);
         assert!(!ok && note.contains(PRIVATE_USE_NOTE) && !note.contains(NO_ORIGINALS_NOTE), "extracted files are in the build: {note}");
+    }
+
+    /// A product that is to be the same loads the original's files from a folder git never sees; one
+    /// with art of its own has none of them.
+    #[test]
+    fn the_originals_files_stay_out_of_git_or_out_altogether_by_what_the_person_chose() {
+        let d = tempfile::tempdir().unwrap();
+        let app = d.path();
+        std::fs::create_dir_all(app.join("Original")).unwrap();
+        std::fs::write(app.join("Original/Rock.png"), "their rock").unwrap();
+        std::fs::write(app.join("CREDITS.md"), "- Original/Rock.png from Game/Content/Paks").unwrap();
+        std::fs::write(app.join(".gitignore"), "target/").unwrap();
+        let (ok, note) = credits(app, Some(Likeness::Same));
+        assert!(!ok && note.contains(".gitignore") && !note.contains("README"), "{note}");
+        for _ in 0..2 {
+            keep_out_of_git(app).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(app.join(".gitignore")).unwrap(), "target/\n/Original/\n", "added once, after what was there");
+        assert!(credits(app, Some(Likeness::Same)).0);
+
+        let (ok, note) = credits(app, Some(Likeness::OwnArt));
+        assert!(!ok && note.contains("Delete app/Original/") && note.contains(NO_ORIGINALS_NOTE), "{note}");
+        std::fs::remove_dir_all(app.join("Original")).unwrap();
+        assert!(!credits(app, Some(Likeness::OwnArt)).0, "it still has to say so");
+        std::fs::write(app.join("CREDITS.md"), NO_ORIGINALS_NOTE).unwrap();
+        assert!(credits(app, Some(Likeness::OwnArt)).0);
     }
 }

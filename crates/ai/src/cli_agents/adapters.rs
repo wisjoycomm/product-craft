@@ -202,6 +202,12 @@ pub trait AgentAdapter: Send + Sync {
     fn answers_questions(&self) -> bool {
         false
     }
+    /// It honours [`BackendOptions::only_here`], and names each file it opens or searches as Claude
+    /// Code does (`Read {file_path}`…), so that can be checked. A Clean room lets only such an
+    /// agent read a project that takes after something.
+    fn keeps_to_its_folder(&self) -> bool {
+        false
+    }
     /// The message goes in on stdin, not in argv: a long one passes Windows' command-line limit
     /// ("The filename or extension is too long", os error 206, #402).
     fn prompt_on_stdin(&self) -> bool {
@@ -301,6 +307,11 @@ pub trait AgentAdapter: Send + Sync {
     /// back; `Ok(false)`: nothing to do (it's here already, or this agent keeps none).
     fn restore_session(&self, _id: &str, _saved: &[u8], _cwd: &std::path::Path) -> Result<bool, ToolError> {
         Ok(false)
+    }
+    /// The folder where this agent puts what its calls in session `id` returned when that is too
+    /// long to show at once, for it to read from there. `None`: it hasn't kept anything like that.
+    fn kept_results(&self, _id: &str) -> Option<std::path::PathBuf> {
+        None
     }
     /// The environment variable that moves the agent's own folder (its sign-in, settings and
     /// sessions), for [`BackendOptions::config_dir`]. `None`: it has none, and the setting is
@@ -435,9 +446,23 @@ const READING_TOOLS: &[&str] = &["Read", "Glob", "Grep", "LS", "NotebookRead"];
 /// with each one's result, and after its last turn waits for them (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`).
 const SUBAGENT_WAIT: &str = "While background subagents work, don't wait for them with sleep loops or by checking their output files, and don't keep your turn open for them: carry on with other work or end your turn. Each one's result comes back to you as a notification when it finishes, and the run waits for them.";
 
+/// Settings that keep Claude Code's file tools in the folder it runs in, whatever the person's own
+/// settings allow, and out of `closed` in there. It has the first since 2.1.257; an older one
+/// passes over it, and its reads are only checked after.
+fn only_here_settings(closed: &[std::path::PathBuf]) -> String {
+    let deny = closed.iter().flat_map(|p| {
+        // `C:\x` is `//c/x` in its rules, `/x` is `//x`.
+        let shown = p.display().to_string().replace('\\', "/");
+        let shown =
+            shown.split_once(":/").map_or_else(|| shown.trim_start_matches('/').to_string(), |(drive, rest)| format!("{}/{rest}", drive.to_lowercase()));
+        [format!("Read(//{shown})"), format!("Read(//{shown}/**)")]
+    });
+    json!({"permissions": {"blockReadsOutsideWorkingDirectories": true, "deny": deny.collect::<Vec<_>>()}}).to_string()
+}
+
 /// Claude Code answering a question about a build: the builder's session copied
 /// (`--fork-session`) and the copy not kept, no tool server, and only Read, Glob and Grep (none in
-/// Clean room).
+/// Clean room, unless it's [kept to its folder](BackendOptions::only_here)).
 fn question_args(mut a: Vec<String>, cx: &ArgsCx) -> Vec<String> {
     a.extend(["-p".into(), "--output-format".into(), "stream-json".into(), "--verbose".into(), "--append-system-prompt".into(), cx.preamble.to_string()]);
     if let Some(model) = cx.options.cli_model.as_deref().filter(|m| !m.trim().is_empty()) {
@@ -445,6 +470,9 @@ fn question_args(mut a: Vec<String>, cx: &ArgsCx) -> Vec<String> {
     }
     if let Some(r) = cx.resume {
         a.extend(["--resume".into(), r.to_string(), "--fork-session".into()]);
+    }
+    if let Some(closed) = &cx.options.only_here {
+        a.extend(["--settings".into(), only_here_settings(closed)]);
     }
     a.extend(["--no-session-persistence".into(), "--strict-mcp-config".into(), "--disallowedTools".into()]);
     // Research reads the web too; never in Clean room, where every read is checked.
@@ -557,6 +585,10 @@ impl AgentAdapter for ClaudeCode {
     }
 
     fn answers_questions(&self) -> bool {
+        true
+    }
+
+    fn keeps_to_its_folder(&self) -> bool {
         true
     }
 
@@ -862,6 +894,11 @@ impl AgentAdapter for ClaudeCode {
         claude_session_file(&self.config_dir()?, id)
     }
 
+    /// `projects/<the folder it ran in>/<id>/tool-results`, made with the first long one.
+    fn kept_results(&self, id: &str) -> Option<std::path::PathBuf> {
+        in_claude_projects(&self.config_dir()?, id, &std::path::Path::new(id).join("tool-results")).filter(|p| p.is_dir())
+    }
+
     /// The kept session's requests and replies (see [`claude_handoff`]).
     fn handoff(&self, saved: &str, max: usize) -> Option<String> {
         claude_handoff(saved, max)
@@ -939,11 +976,15 @@ const SESSION_FOLDERS: usize = 10_000;
 /// Claude Code keeps each session as `projects/<the folder it ran in>/<id>.jsonl` under its
 /// config folder. An id is a UUID: anything else (a hand-edited manifest) names no file.
 pub fn claude_session_file(config: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
+    in_claude_projects(config, id, std::path::Path::new(&format!("{id}.jsonl"))).filter(|p| p.is_file())
+}
+
+/// `what` of session `id` in whichever of Claude Code's project folders has it.
+fn in_claude_projects(config: &std::path::Path, id: &str, what: &std::path::Path) -> Option<std::path::PathBuf> {
     if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return None;
     }
-    let name = format!("{id}.jsonl");
-    std::fs::read_dir(config.join("projects")).ok()?.flatten().take(SESSION_FOLDERS).map(|e| e.path().join(&name)).find(|p| p.is_file())
+    std::fs::read_dir(config.join("projects")).ok()?.flatten().take(SESSION_FOLDERS).map(|e| e.path().join(what)).find(|p| p.exists())
 }
 
 /// Whether Claude Code's `.claude.json` names the account it was signed in to (`oauthAccount`).

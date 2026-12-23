@@ -6,7 +6,9 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod ai_requests;
+pub mod architecture;
 pub mod clean_room;
+pub mod design;
 
 /// Tools an agent app may be told to approve on its own side (Codex's `approval_mode`), because
 /// we limit each one ourselves, so approving it there skips nothing: `rebuild_start` asks the
@@ -29,6 +31,7 @@ pub mod plugins;
 pub mod project;
 pub mod questions;
 pub mod registry;
+pub mod releases;
 pub mod self_test;
 pub mod session;
 pub mod settings;
@@ -194,18 +197,22 @@ impl Engine {
     /// saved settings) and catches up at its first tool call that finds this one free.
     pub fn for_a_run(self: &std::sync::Arc<Self>, busy: impl FnOnce() -> Session) -> std::sync::Arc<Engine> {
         let session = self.try_session().map(|s| s.for_a_run()).unwrap_or_else(busy);
+        self.beside(session, Some(std::sync::Arc::downgrade(self)))
+    }
+
+    /// An engine of its own for work that a tool waits for, on `session`: a copy of the one that
+    /// tool holds ([`Session::for_a_run`]). Nothing there is followed or shown, since it's held
+    /// until the work ends.
+    pub fn for_a_tool(&self, session: Session) -> std::sync::Arc<Engine> {
+        self.beside(session, None)
+    }
+
+    fn beside(&self, session: Session, app: Option<std::sync::Weak<Engine>>) -> std::sync::Arc<Engine> {
         let (registry, asset_keys) = (self.registry.clone(), self.asset_keys.clone());
         std::sync::Arc::new_cyclic(|me| {
             let mut session = session;
             session.ext.insert(std::sync::Arc::new(EngineRef(me.clone())));
-            Engine {
-                registry,
-                session: Mutex::new(session),
-                pending: Mutex::new(Vec::new()),
-                shown_root: Mutex::new(None),
-                app: Some(std::sync::Arc::downgrade(self)),
-                asset_keys,
-            }
+            Engine { registry, session: Mutex::new(session), pending: Mutex::new(Vec::new()), shown_root: Mutex::new(None), app, asset_keys }
         })
     }
 
@@ -426,8 +433,13 @@ impl Engine {
             // Approvals last seen aren't approvals now: the person may have turned asking back on.
             let allowed = followed && (!session.settings.ask_before_running || session.project.as_ref().is_some_and(|p| p.is_allowed(spec.id)));
             if !allowed {
+                // The command line asks nothing: there, the person says so with the command.
+                let how = match opts.caller {
+                    Caller::Cli => "If you agree, run the command again with --allow-run, or allow it for this project in the app's Settings.",
+                    _ => "Approve it when asked, or allow it for this project in Settings.",
+                };
                 return Err(ToolError::new(ErrorCode::ConsentRequired, format!("{} runs code or changes a device, so it needs your OK first.", spec.title))
-                    .with_remediation("Approve it when asked, or allow it for this project in Settings.")
+                    .with_remediation(how)
                     .with_details(serde_json::json!({"tool": spec.id})));
             }
         }
@@ -749,6 +761,7 @@ mod tests {
         let e = sign_in_engine(broken);
         let refused = e.call(tools::site_sign_in::SIGN_IN_TOOL, Value::Null, CallOptions::new(Caller::Cli)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::ConsentRequired);
+        assert!(refused.remediation.is_some_and(|how| how.contains("--allow-run")), "nothing asks on the command line");
         let failed = e.call(tools::site_sign_in::SIGN_IN_TOOL, Value::Null, CallOptions::new(Caller::Cli).with_consent(Consent::Granted)).unwrap_err();
         assert_eq!(failed.code, ErrorCode::Internal);
         assert!(e.call("core_session_show", Value::Null, CallOptions::new(Caller::Cli)).is_ok());

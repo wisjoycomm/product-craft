@@ -46,10 +46,13 @@ impl Worker {
         round: u32,
         run: impl FnOnce(&Workspace) -> Result<Vec<CheckResult>, ToolError>,
     ) -> Result<Vec<CheckResult>, ToolError> {
-        // A running build can outlive another window's language choice. The key and the
-        // checks must read the same saved choice, without discarding this run's other state.
+        // A running build can outlive another window's choice of language, or its approval of the
+        // architecture. The key and the checks must read the same saved choice, without
+        // discarding this run's other state.
         let mut current = ws.clone();
-        current.manifest.website_language = Workspace::open(&ws.root)?.manifest.website_language;
+        let saved = Workspace::open(&ws.root)?.manifest;
+        current.manifest.website_language = saved.website_language;
+        current.manifest.architecture = saved.architecture;
         let ws = &current;
         let extra = {
             let session = self.engine.session();
@@ -60,6 +63,7 @@ impl Worker {
                 ws.manifest.stack.clone(),
                 format!("clean_room={}", session.clean_room()),
                 format!("website_language={:?}", ws.manifest.website_language),
+                format!("architecture={:?}", ws.manifest.architecture),
             ];
             extra.extend(plugin_ids(&session, kind));
             extra

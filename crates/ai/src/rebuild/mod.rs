@@ -19,12 +19,14 @@
 
 use crate::cli_agents::{Builder, CliSpec};
 use crate::{AgentEvent, AiHub, BackendKind, Conversation, Role};
-use product_craft_engine::features;
+use product_craft_engine::architecture;
+use product_craft_engine::features::{self, FeatureStatus};
 use product_craft_engine::inbox::{Answer, Inbox, InboxDir, Request};
 use product_craft_engine::project::{Project, Purpose};
 use product_craft_engine::questions::AskedQuestion;
+use product_craft_engine::releases;
 use product_craft_engine::workspace::progress::{AppFingerprintCache, BuildProgress};
-use product_craft_engine::workspace::{CheckResult, LimitWindow, PlanUsage, ProjectUsage, Status, TargetRef, Workspace};
+use product_craft_engine::workspace::{CheckResult, Likeness, LimitWindow, PlanUsage, ProjectUsage, Status, TargetRef, Workspace};
 use product_craft_engine::{CallOptions, Caller, CancelToken, Engine, ToolOutput};
 use product_craft_engines::game;
 use product_craft_evidence::{ErrorCode, ToolError};
@@ -41,6 +43,7 @@ use std::time::{Duration, Instant};
 
 pub mod activity;
 mod brief;
+mod changes;
 mod check;
 pub mod docs_study;
 pub mod feed;
@@ -55,6 +58,8 @@ mod output;
 pub mod project;
 pub mod question;
 mod queued_request;
+pub mod release;
+mod review;
 pub mod runs;
 pub mod self_check;
 #[cfg(test)]
@@ -74,8 +79,8 @@ pub use kinds::{
     AppKind, BriefCx, BuildCheck, Check, CheckCx, CheckStop, DetectCx, GameKind, KindRegistry, KindWords, MechanicsCheck, TargetKind, WebVisualCheck,
     WebsiteKind,
 };
-pub use locate::game_folder;
 use locate::*;
+pub use locate::{ANDROID_APPS, is_android_app, made_with};
 use output::*;
 pub use output::{built_program, launch, site_dir};
 pub use runs::{RunSet, Started, Stopped, keep_queue_moving};
@@ -157,8 +162,6 @@ pub struct RunOptions {
     /// told to carry on rather than given the brief again. A run with no message on a project
     /// whose builder has already worked does the same, so "Try again" never starts over.
     pub continuing: bool,
-    /// Look at the original and stop there: no builder turn. Its docs and specs are written next.
-    pub study_only: bool,
     /// Refinement rounds after the first build (each fixes what the last check found).
     pub max_rounds: u32,
     /// Stop refining once the build looks at least this alike (percent).
@@ -188,7 +191,6 @@ impl Default for RunOptions {
             shown_pictures: Vec::new(),
             carried_notes: Vec::new(),
             continuing: false,
-            study_only: false,
             max_rounds: 6,
             good_enough: 90.0,
             beginner: true,
@@ -368,6 +370,7 @@ impl RebuildRun {
     /// Start the snapshot already prepared by `RunSet`, which owns its queued-request cleanup.
     /// Reading the saved request again here could retire a newer request than the one starting.
     fn start_prepared(hub: &AiHub, mut ws: Workspace, opts: RunOptions) -> Result<RebuildRun, ToolError> {
+        architecture::docs_come_first(&ws)?;
         let cfg = hub.config();
         let entry = builder_backend(&cfg, opts.backend.as_deref().or_else(|| project_builder(&cfg, &ws)))?;
         // The person's choice of mode is a session setting. A run that waited its turn uses the mode
@@ -442,25 +445,13 @@ impl RebuildRun {
         }
         let ctx = Worker {
             wake: opts.wake.clone(),
-            engine: hub.engine.clone(),
-            tx,
             stop: stop.clone(),
             preview: preview.clone(),
-            seen: HashSet::new(),
             inbox: inbox.clone(),
-            editor: None,
             notes: notes.clone(),
-            feed: feed.clone(),
-            assets: false,
             usage: Some(UsageClock { root: root.clone(), since: Instant::now(), started: false, pending_turns: Vec::new() }),
-            self_check: None,
-            reset_progress_after_notes: false,
-            taken_in_turn: Vec::new(),
-            keys: hub.keys.clone(),
-            kept_checks: Mutex::default(),
-            long_step: Default::default(),
-            spend: Default::default(),
             gate,
+            ..Worker::new(hub, &ws, tx, feed.clone())
         };
         let r2 = running.clone();
         let key_store = hub.keys.clone();
@@ -691,6 +682,15 @@ fn needs_decompile_reminder(deep: bool, manifest: &product_craft_engine::workspa
     deep && matches!(manifest.target, TargetRef::Local { .. }) && !manifest.decompiled
 }
 
+/// What the reviews of one run found so far.
+#[derive(Default)]
+struct Reviewed {
+    /// How often the builder was sent back with it.
+    fixes: u32,
+    /// The last review of each feature that found something to fix, by slug.
+    found: HashMap<String, String>,
+}
+
 struct Worker {
     /// Told after each event.
     wake: Wake,
@@ -727,6 +727,10 @@ struct Worker {
     /// The hold on the spending limit our own API loops take request by request (R5.3), for a
     /// builder billed to an API key; `None` for any other.
     gate: Option<Arc<ledger::SpendGate>>,
+    /// Who reads what a feature's build changed before the feature is done.
+    readers: Box<dyn review::Reads>,
+    /// It looks at the originals and stops there: Ghidra's analysis waits for the first build.
+    only_looks: bool,
 }
 
 /// The project a run records its usage in, and when it last did.
@@ -788,6 +792,20 @@ const RATE_LIMIT_ADVISED: u64 = 3;
 /// The longest wait, in seconds, between tries at a rate limit unless the service asks for more.
 const RATE_LIMIT_WAIT: u64 = 5 * 60;
 
+/// The kind of project `ws` is, once it has a stack: its request and what it takes after pick one
+/// when the person didn't.
+fn kind_of(kinds: &KindRegistry, ws: &mut Workspace, deep: bool) -> Result<Arc<dyn TargetKind>, ToolError> {
+    let no_kind = || {
+        ToolError::new(ErrorCode::BadSettings, "No kind of project matches this request.")
+            .with_remediation("Describe what to make: a website, an app or a game.")
+    };
+    if ws.manifest.stack.is_empty() {
+        ws.manifest.stack = project::first_stack(kinds, ws, deep).ok_or_else(no_kind)?.to_string();
+        ws.save()?;
+    }
+    kinds.detect(&ws.manifest.request, &ws.manifest.target, &ws.manifest.stack).ok_or_else(no_kind)
+}
+
 /// Record `e` in the feed, send it and wake the window, under one lock.
 fn emit_event(feed: &Mutex<feed::FeedLog>, tx: &Sender<RunEvent>, wake: &Wake, e: RunEvent) {
     let mut feed = feed.lock().unwrap_or_else(PoisonError::into_inner);
@@ -845,6 +863,38 @@ fn refuse_deep_session_reuse_in_clean_room(ws: &Workspace, model: &str, args: &[
 }
 
 impl Worker {
+    /// A worker for `ws` in the hub's engine, which says what it does through `tx` and in `feed`.
+    fn new(hub: &AiHub, ws: &Workspace, tx: Sender<RunEvent>, feed: Arc<Mutex<feed::FeedLog>>) -> Worker {
+        let (logs, settings) = {
+            let s = hub.engine.session();
+            (crate::failure_log::dir_in(&s.config_dir()), product_craft_engine::Settings { deep_mode: !s.clean_room(), ..s.settings.clone() })
+        };
+        Worker {
+            wake: Wake::default(),
+            engine: hub.engine.clone(),
+            tx,
+            stop: CancelToken::default(),
+            preview: Arc::default(),
+            seen: HashSet::new(),
+            inbox: Inbox::new(ws.inbox_dir()),
+            editor: None,
+            notes: Arc::default(),
+            feed,
+            assets: false,
+            usage: None,
+            self_check: None,
+            reset_progress_after_notes: false,
+            taken_in_turn: Vec::new(),
+            keys: hub.keys.clone(),
+            kept_checks: Mutex::default(),
+            long_step: Default::default(),
+            spend: Default::default(),
+            gate: None,
+            readers: Box::new(review::Readers { settings, keys: hub.keys.clone(), logs: Some(logs) }),
+            only_looks: false,
+        }
+    }
+
     /// Add the time worked since the last record (and an agent turn's tokens and reported cost)
     /// to the project's usage.json. A question can add its own cost at the same time; a failure is
     /// logged and the build carries on. A run that keeps no record (as in tests) returns without
@@ -932,6 +982,21 @@ impl Worker {
                 self.spend.unsaved_billed_usd += turn.map_or(0.0, spending::billed_in);
             }
         }
+    }
+
+    /// A review's turn counts in the run's usage like the builder's own. The plan's limits shown
+    /// stay the builder's: the reader's may be another plan.
+    fn record_reading(&mut self, turn: AgentEvent) {
+        self.record_usage(None, &[]);
+        let AgentEvent::TurnDone { input_tokens, output_tokens, tokens_unknown, cost_usd, cost_is_estimate, .. } = turn else { return };
+        let Some(root) = self.usage.as_ref().map(|c| c.root.clone()) else { return };
+        let saved = ProjectUsage::update(&root, |u| u.add_run_turn(input_tokens, output_tokens, tokens_unknown, cost_usd, cost_is_estimate, false));
+        if let Err(e) = &saved {
+            log::warn!("Couldn't save what a review used in {}: {}", root.display(), e.message);
+            self.spend.unsaved_billed_usd += spending::billed_in(&turn);
+        }
+        self.emit(RunEvent::TurnUsage { attempt: saved.ok().flatten() });
+        self.emit(RunEvent::Agent(turn));
     }
 
     /// Recorded and sent under one lock, so [`RebuildRun::feed_now`] sees each event once.
@@ -1171,16 +1236,13 @@ impl Worker {
         self.attach(ws)?;
         let run_deep = !self.engine.session().clean_room();
         std::fs::create_dir_all(ws.app_dir()).map_err(|e| ToolError::io(ws.app_dir().display(), e))?;
-        let no_kind = || {
-            ToolError::new(ErrorCode::BadSettings, "No kind of project matches this request.")
-                .with_remediation("Describe what to make: a website, an app or a game.")
-        };
-        if ws.manifest.stack.is_empty() {
-            ws.manifest.stack = project::first_stack(&opts.kinds, ws, run_deep).ok_or_else(no_kind)?.to_string();
-            ws.save()?;
-        }
-        let kind = opts.kinds.detect(&ws.manifest.request, &ws.manifest.target, &ws.manifest.stack).ok_or_else(no_kind)?;
+        let kind = kind_of(&opts.kinds, ws, run_deep)?;
         self.self_check = Some((kind.clone(), opts.good_enough));
+        // Whoever takes the original's own files out, a build or its extractor, they stay out of git.
+        let m = &ws.manifest;
+        if run_deep && m.likeness == Some(Likeness::Same) && m.originals().any(|o| o.local().is_some()) {
+            kinds::keep_out_of_git(&ws.app_dir())?;
+        }
         let kind = kind.as_ref();
         // Attachment paths added to the builder's message are not instructions from the person.
         let request = opts.message.as_deref().map(|message| opts.shown.as_deref().unwrap_or(message));
@@ -1226,15 +1288,19 @@ impl Worker {
                 self.extract(ws, kind, &name, ex, held)?;
             }
         } else {
+            // What the person added to what it takes after since then is seen before it's built on.
+            if study::something_new(ws) {
+                self.look_at_the_others(ws, kind, run_deep)?;
+            }
             // An API builder over SSH still calls tools in this process, so only a coding agent
             // on the other computer has a tool server this one can't hand the program to.
-            self.reopen_target(ws, kind, study::tools_run_remotely(remote, api.is_some()), run_deep)?;
+            let elsewhere = study::tools_run_remotely(remote, api.is_some());
+            self.reopen_target(ws, kind, elsewhere, run_deep)?;
+            if !elsewhere {
+                self.analyse_what_was_looked_at(ws, kind, run_deep)?;
+            }
         }
-        if opts.study_only {
-            let done = "Looked at the original. Nothing is built yet.";
-            ws.set_status(Status::Stopped, done)?;
-            return Ok(done.to_string());
-        }
+        let building = self.goes_on_with(ws, &entry.config.name, &mut progress, opts)?;
         // A coding agent resumes its own session; our loop resumes its kept transcript.
         let resumable = api.as_ref().is_none_or(crate::agent::ApiConversation::resumed);
         let api_loop = api.is_some();
@@ -1288,7 +1354,11 @@ impl Worker {
         let now = || {
             kind.follow_up_sections(&cx).iter().map(|s| format!("\n\n{s}")).collect::<String>()
                 + &pictures_reminder(ws, sees_pictures)
-                + &brief::specs_note(ws).map(|n| format!("\n\n{n}")).unwrap_or_default()
+                + &[brief::likeness_note(ws, deep), brief::architecture_note(ws), brief::specs_note(ws)]
+                    .into_iter()
+                    .flatten()
+                    .map(|n| format!("\n\n{n}"))
+                    .collect::<String>()
         };
         let mut prompt = match &opts.message {
             // An agent with a saved session gets the follow-up; one without (an API loop) starts
@@ -1302,15 +1372,17 @@ impl Worker {
                 if api_loop { format!("{API_BUILDER}{}\n\n{b}", if sees_pictures { "" } else { BLIND_BUILDER }) } else { b }
             }
         };
+        let found = self_check::last_found(ws) + &review::still_to_fix(ws, &building);
+        prompt.push_str(&found);
         // The extraction step left the original's files in app/Original/: the builder starts from them.
         if first && ws.app_dir().join(ORIGINALS_MANIFEST).is_file() {
-            prompt.push_str(ORIGINALS_READY);
+            prompt.push_str(&originals_ready(ws.manifest.likeness));
         }
         // A saved session may not be on this computer (the project was copied here): then a new
         // one starts from the brief and what the project already has.
         let mut fresh = (!api_loop && resumed).then(|| {
             let handoff = keeper.as_ref().and_then(|a| a.handoff(&kept_session(ws)?, HANDOFF_CHARS));
-            resumed_elsewhere(&brief(kind, &cx, opts.message.as_deref()), &ws.manifest.last_reply, handoff.as_deref())
+            resumed_elsewhere(&brief(kind, &cx, opts.message.as_deref()), &ws.manifest.last_reply, handoff.as_deref()) + &found
         });
         // "Just ask" runs apart from the builder's session, and the person's message may follow on from it (#857).
         let new_request = opts.message.as_deref().is_some_and(|m| !m.trim().is_empty());
@@ -1330,6 +1402,7 @@ impl Worker {
             return Err(not_working(ws));
         }
         let mut refinements = 0;
+        let mut reviewed = Reviewed::default();
         let mut reminded = false;
         // The builder finished and only the check didn't: the build is there to check.
         let mut only_check = carrying_on && !first && opts.message.is_none() && ws.manifest.awaiting_check;
@@ -1352,6 +1425,7 @@ impl Worker {
                 };
                 self.step(ws, Step::Build, Status::Building, doing)?;
                 ws.manifest.awaiting_check = false;
+                let waiting = architecture::waiting(&ws.app_dir());
                 let language_files = stacks::language_files(&ws.app_dir());
                 let reply = self.builder_turn(ws, agent.as_mut(), &prompt, deep, fresh.take(), &mut fingerprints);
                 // Kept even when the turn failed: the conversation is still worth carrying.
@@ -1412,6 +1486,9 @@ impl Worker {
                     progress.after_turn(fingerprint);
                     progress.save(&ws.root)?;
                 }
+                if let Some(stopped) = self.stops_for_the_architecture(ws, &waiting)? {
+                    return Ok(stopped);
+                }
                 // What the person added while the agent worked goes in before anything else.
                 if let Some((p, more)) = self.added(ws, deep, sees_pictures)? {
                     asked.extend(more);
@@ -1459,8 +1536,11 @@ impl Worker {
                 prompt = p;
                 continue;
             }
-            let kind_checks = kind.checks(ws);
-            let not_good = checks.iter().find(|c| !c.good(opts.good_enough) && kinds::can_refine(&kind_checks, c));
+            let kind_checks = kinds::checks_of(ws, kind);
+            let not_good = checks.iter().filter(|c| !c.good(opts.good_enough) && kinds::can_refine(&kind_checks, c));
+            // What is outside the architecture goes along with whatever else there is to fix.
+            let (outside, others): (Vec<&CheckResult>, Vec<&CheckResult>) = not_good.partition(|c| c.check == kinds::ArchitectureCheck::ID);
+            let not_good = others.first().or(outside.first()).copied();
             if not_good.is_some() && progress_available && progress.stalled() {
                 // A check-only resume skipped the builder's before-turn scan. A real edit
                 // while the project was closed (or during this check) still starts an attempt.
@@ -1472,17 +1552,27 @@ impl Worker {
                     }
                 }
             }
-            let Some(check) = not_good else { break };
-            if ws.manifest.not_working_checks >= NOT_WORKING_CHECK_LIMIT {
+            if not_good.is_some() && ws.manifest.not_working_checks >= NOT_WORKING_CHECK_LIMIT {
                 return Err(not_working(ws));
             }
-            if refinements >= opts.max_rounds {
-                break;
-            }
-            refinements += 1;
-            // Nothing written yet: a fix for a build that doesn't exist sends the builder looking for one.
-            // It is asked to write the project and to show its build output (#736).
-            let refined = if app_is_empty(ws) { NO_PROJECT_PROMPT.to_string() } else { kind.refine(check, sees_pictures) };
+            let refined = match not_good.filter(|_| refinements < opts.max_rounds) {
+                Some(check) => {
+                    refinements += 1;
+                    // Nothing written yet: a fix for a build that doesn't exist sends the builder looking for one.
+                    // It is asked to write the project and to show its build output (#736).
+                    if app_is_empty(ws) {
+                        NO_PROJECT_PROMPT.to_string()
+                    } else {
+                        let fix = (!others.is_empty()).then(|| kind.refine(check, sees_pictures));
+                        fix.into_iter().chain(kinds::architecture::refine(ws)).collect::<Vec<_>>().join("\n\n")
+                    }
+                }
+                // As good as the checks can make it: another AI reads what changed before it's done.
+                None => match self.read_by_another(ws, &building, &checks, &mut reviewed)? {
+                    Some(fix) => fix,
+                    None => break,
+                },
+            };
             prompt = refined + &pictures_reminder(ws, sees_pictures);
             if !api_loop {
                 prompt.push_str(CHECK_BEFORE_REPLYING);
@@ -1502,12 +1592,31 @@ impl Worker {
         let last = ws.manifest.checks.last().cloned();
         // The last round's checks, all of them: the last one alone (say a mechanics sheet) isn't the verdict.
         let last_round: Vec<CheckResult> = last.map(|l| ws.manifest.checks.iter().filter(|c| c.round == l.round).cloned().collect()).unwrap_or_default();
+        // Something it must do still doesn't hold after every try: said, never called ready.
+        let broken: Vec<&str> = last_round.iter().flat_map(CheckResult::failed_claims).map(|c| c.title.as_str()).collect();
+        if !broken.is_empty() {
+            let more = broken.len().saturating_sub(3);
+            let more = if more == 0 { String::new() } else { format!(" (and {more} more)") };
+            let shown = broken.iter().take(3).copied().collect::<Vec<_>>().join("; ");
+            // No builder can put this one right.
+            let next = if broken == [kinds::architecture::AS_APPROVED] {
+                "docs/architecture.md changed after you approved it. Open it in Docs: approve it as it is now, or put the approved one back. Then press Try again."
+            } else {
+                "The last check says why. Press Try again to have it fixed, ask for a change in the box below, or call it done as it is."
+            };
+            return Err(
+                ToolError::new(ErrorCode::ProgramFailed, format!("It runs, but it isn't ready: this doesn't hold yet: {shown}{more}.")).with_remediation(next)
+            );
+        }
         let mut summary = if last_round.is_empty() { "Ready.".to_string() } else { format!("Ready: {}.", self_check::summary(&last_round, opts.good_enough)) };
         // What the builder couldn't find out is said, not hidden.
         match self_check::open_questions(ws).len() {
             0 => {}
             1 => summary.push_str(" 1 question about the original is still open."),
             n => summary.push_str(&format!(" {n} questions about the original are still open.")),
+        }
+        if let Some(r) = releases::finish(ws, &self.stop)? {
+            summary.push_str(&format!(" The release is in {}/{}/: test it on a real device next.", releases::FILES_DIR, r.name));
         }
         ws.set_status(Status::Ready, summary.clone())?;
         // A feature being built is built once its build ends ready, and its test runs then: done
@@ -1519,7 +1628,10 @@ impl Worker {
             .flatten()
             .and_then(|(cfg, logs)| tester::Driver::pick(&cfg, &self.keys, ws, Some(logs)));
         for f in built {
-            match tester::test_feature(ws, &f, driver.as_ref(), &self.stop) {
+            if !f.review_open() {
+                changes::finish(ws, &f.slug);
+            }
+            match tester::test_feature(ws, &f, tester::Place::Development, driver.as_ref(), &self.stop) {
                 Ok(run) => self.emit(RunEvent::Step { step: Step::Done, text: format!("Tested {}: {}", f.title, run.feature.last_test.unwrap_or_default()) }),
                 Err(e) => log::warn!("{} wasn't tested: {}", f.slug, e.message),
             }
@@ -1535,6 +1647,127 @@ impl Worker {
             }
         }
         Ok(summary)
+    }
+
+    /// The features this run builds, by slug: those marked as being built, else the ones the last
+    /// attempt was at and didn't finish. Trying again goes on with those, and so does asking for a
+    /// fix after a failed one, so that they are read and tested at the end. What the app is before
+    /// a new attempt is kept, to tell later what the attempt changed.
+    fn goes_on_with(&self, ws: &Workspace, builder: &str, progress: &mut BuildProgress, opts: &RunOptions) -> Result<Vec<String>, ToolError> {
+        let all = features::list(&ws.app_dir());
+        let mut building: Vec<String> = all.iter().filter(|f| f.status == FeatureStatus::Building).map(|f| f.slug.clone()).collect();
+        if building.is_empty() {
+            let again = opts.message.is_none();
+            for f in all.iter().filter(|f| progress.features.contains(&f.slug)) {
+                let unfinished = match f.status {
+                    FeatureStatus::Failing => true,
+                    // It stopped for the person's answer to a change it asked for.
+                    FeatureStatus::Blocked | FeatureStatus::Approved | FeatureStatus::Queued => again,
+                    _ => false,
+                };
+                if !unfinished {
+                    continue;
+                }
+                match architecture::may_build(ws, f) {
+                    Ok(()) => {
+                        features::set_status(f, FeatureStatus::Building, false)?;
+                        building.push(f.slug.clone());
+                    }
+                    Err(e) if again => return Err(e),
+                    Err(_) => {}
+                }
+            }
+        }
+        let release = release::goes_on(&ws.app_dir(), progress.release.as_deref(), !building.is_empty(), opts.message.is_none())?;
+        // A new request is an attempt of its own, with a feature or without.
+        let new_attempt = opts.message.is_some() || !building.is_empty();
+        if new_attempt {
+            progress.features.clone_from(&building);
+        }
+        if new_attempt || progress.release != release {
+            progress.release = release;
+            progress.save(&ws.root)?;
+        }
+        for slug in &building {
+            let kept = if opts.message.is_some() { changes::start(ws, slug, builder) } else { changes::goes_on(ws, slug, builder) };
+            if let Err(e) = kept {
+                // The review then says that nobody can tell what changed.
+                log::warn!("What the app was before building {slug} wasn't kept: {}", e.message);
+            }
+        }
+        Ok(building)
+    }
+
+    /// The builder asked for a change to the approved architecture (`waiting`: the ones that waited
+    /// before its turn). The work stops there until the person answers. That isn't a failed build:
+    /// the features queued behind it go on.
+    fn stops_for_the_architecture(&self, ws: &mut Workspace, waiting: &[architecture::Proposal]) -> Result<Option<String>, ToolError> {
+        if ws.manifest.architecture.is_none() {
+            return Ok(None);
+        }
+        let asked = architecture::asked_since(&ws.app_dir(), waiting);
+        if asked.is_empty() {
+            return Ok(None);
+        }
+        architecture::block(&ws.app_dir(), &asked)?;
+        let what: Vec<&str> = asked.iter().map(|p| p.title.trim_end_matches('.')).collect();
+        let text =
+            format!("It can't go on inside the approved architecture and asks to change it: {}. Read it in Docs and accept or refuse it.", what.join("; "));
+        // There is nothing to check yet: trying again goes on building.
+        ws.manifest.awaiting_check = false;
+        self.step(ws, Step::Build, Status::NeedsYou, &text)?;
+        Ok(Some(text))
+    }
+
+    /// Have another AI read what was changed for each feature being built. What to ask the builder
+    /// next when it found something to fix; none when the run can end.
+    fn read_by_another(
+        &mut self,
+        ws: &mut Workspace,
+        building: &[String],
+        checks: &[CheckResult],
+        earlier: &mut Reviewed,
+    ) -> Result<Option<String>, ToolError> {
+        // A build that doesn't hold up yet ends saying so. It's read once it does.
+        if building.is_empty() || !self_check::all_hold(checks) {
+            return Ok(None);
+        }
+        self.hold_spending_limit(ws)?;
+        self.step(ws, Step::Check, Status::Checking, "Another AI reads what changed, before it counts as done…")?;
+        let mut found: Vec<review::Review> = Vec::new();
+        for slug in building {
+            let feature = features::find(&ws.app_dir(), slug)?;
+            let say = |text: &str| self.emit(RunEvent::Step { step: Step::Check, text: text.to_string() });
+            let before = earlier.found.get(slug).map(|text| review::Earlier { text, reply: &ws.manifest.last_reply });
+            let asking = review::Asking { readers: self.readers.as_ref(), earlier: before, stop: &self.stop, say: &say };
+            let (done, used) = review::review(ws, &feature, &asking);
+            let text = match done {
+                Ok(r) if r.by.is_empty() => format!("\"{}\": its build changed no file, so there's nothing to read.", feature.title),
+                Ok(r) if r.blocking == 0 => format!("\"{}\": {} found nothing that has to be fixed ({}).", feature.title, r.by, r.report),
+                Ok(r) => {
+                    let text = format!("\"{}\": {} found {} thing(s) to fix ({}).", feature.title, r.by, r.blocking, r.report);
+                    earlier.found.insert(slug.clone(), r.text.clone());
+                    found.push(r);
+                    text
+                }
+                Err(e) if e.code == ErrorCode::Cancelled => return Err(e),
+                Err(e) => format!("\"{}\" is built, but nobody read what changed, so it isn't done yet. {}", feature.title, e.for_people()),
+            };
+            self.emit(RunEvent::Step { step: Step::Check, text });
+            if let Some(turn) = used {
+                self.record_reading(turn);
+            }
+        }
+        let Some(first) = found.first() else { return Ok(None) };
+        if earlier.fixes >= review::FIX_ROUNDS {
+            return Err(ToolError::new(
+                ErrorCode::ProgramFailed,
+                format!("It runs, but it isn't ready: {} still finds {} thing(s) to fix in \"{}\".", first.by, first.blocking, first.feature.title),
+            )
+            .with_remediation(format!("{} says what. Press Try again to have it fixed, or say in the box below what to do.", first.report)));
+        }
+        earlier.fixes += 1;
+        Ok(Some(found.iter().map(review::fix).collect::<Vec<_>>().join("\n\n")))
     }
 
     /// Read progress after the turn has ended. A consumed request resets the allowance on
@@ -1592,7 +1825,7 @@ impl Worker {
         gate: Option<Arc<ledger::SpendGate>>,
     ) -> Result<(), ToolError> {
         let TargetRef::Local { path } = ws.manifest.target.clone() else { return Ok(()) };
-        if kind.id() != kinds::GameKind::ID || self.engine.session().clean_room() {
+        if kind.id() != kinds::GameKind::ID || ws.manifest.own_art() || self.engine.session().clean_room() {
             return Ok(());
         }
         let folder = locate::game_folder(&path).unwrap_or(path);
@@ -2436,22 +2669,26 @@ fn run_outcome(result: Result<Result<String, ToolError>, Box<dyn std::any::Any +
         Ok(Err(e)) => {
             let msg = e.for_people();
             let _ = ws.set_status(Status::NeedsYou, msg.clone());
-            failed_features(ws, &msg);
+            failed(ws, &msg);
             (false, msg, false)
         }
         Err(_) => {
             let msg = "The workflow hit a bug and stopped safely. Your files are untouched.".to_string();
             let _ = ws.set_status(Status::NeedsYou, msg.clone());
-            failed_features(ws, &msg);
+            failed(ws, &msg);
             (false, msg, false)
         }
     }
 }
 
-/// A build that ended without being ready leaves the feature it was building failing, saying why.
-fn failed_features(ws: &Workspace, why: &str) {
+/// A build that ended without being ready leaves the feature it was building failing, and the
+/// release it was making failed, saying why.
+fn failed(ws: &Workspace, why: &str) {
     if let Err(e) = features::record_build(&ws.app_dir(), false, why) {
         log::warn!("the features being built weren't marked failing: {}", e.message);
+    }
+    if let Err(e) = releases::failed(&ws.app_dir(), why) {
+        log::warn!("the release being made wasn't marked failed: {}", e.message);
     }
 }
 
@@ -2521,9 +2758,14 @@ fn app_is_empty(ws: &Workspace) -> bool {
     !ws.manifest.app_in_root && folder_is_empty(&ws.app_dir())
 }
 
-/// Whether a folder holds nothing: no files or folders, or no folder at all.
+/// What is in an app's folder before a builder writes anything: the docs a study wrote, and the
+/// original's own files with the line that keeps them out of git.
+const BEFORE_ANY_CODE: &[&str] = &["docs", ".gitignore", ORIGINALS_DIR];
+
+/// Whether a folder holds nothing a builder wrote, or isn't there at all.
 fn folder_is_empty(dir: &Path) -> bool {
-    crate::fsio::present(std::fs::read_dir(dir), "Listing a project folder").is_none_or(|mut entries| entries.next().is_none())
+    crate::fsio::present(std::fs::read_dir(dir), "Listing a project folder")
+        .is_none_or(|entries| entries.flatten().all(|e| e.file_name().to_str().is_some_and(|name| BEFORE_ANY_CODE.contains(&name))))
 }
 
 /// Said when app/ is empty, so a builder that claims it built the project can't hide that nothing

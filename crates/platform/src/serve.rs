@@ -230,7 +230,9 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Map a request path to a file under `root`, or `None` when it is outside or missing.
+/// Map a request path to a file under `root`, or `None` when it is outside or missing. A name in
+/// other case (`/Logo.png` for `logo.png`) is missing, as it is on the hosts sites are published
+/// to: Windows and macOS would find it here, and the link would break only once it's online.
 pub fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
     let path = url_path.split(['?', '#']).next().unwrap_or("/");
     let decoded = percent_decode(path)?;
@@ -252,7 +254,9 @@ pub fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
         candidate = if !rel.as_os_str().is_empty() && page.is_file() { page } else { root.join("index.html") };
     }
     let real = std::fs::canonicalize(&candidate).ok()?;
-    (real.starts_with(root) && real.is_file()).then_some(real)
+    let (asked, found) = (candidate.strip_prefix(root).ok()?, real.strip_prefix(root).ok()?);
+    let other_case = asked != found && asked.to_string_lossy().to_lowercase() == found.to_string_lossy().to_lowercase();
+    (!other_case && real.is_file()).then_some(real)
 }
 
 fn handle(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
@@ -345,6 +349,7 @@ mod tests {
         std::fs::write(site.join("about.html"), "<h1>about</h1>").unwrap();
         assert!(get(srv.port, "/about").contains("<h1>about</h1>") && get(srv.port, "/about/").contains("<h1>about</h1>"), "an exported page");
         assert!(get(srv.port, "/missing.png").starts_with("HTTP/1.1 404"));
+        assert!(get(srv.port, "/assets/App.js").starts_with("HTTP/1.1 404"), "in other case it's missing, as on the host it's published to");
         for bad in ["/../secret.txt", "/%2e%2e/secret.txt", "/assets/../../secret.txt"] {
             assert!(!get(srv.port, bad).contains("nope"), "{bad}");
         }

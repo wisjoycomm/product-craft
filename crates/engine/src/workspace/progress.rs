@@ -18,12 +18,12 @@ pub const UNCHANGED_TURN_LIMIT: u32 = 2;
 // Keep state inside an already reserved Craft directory. A project created by an older
 // version may have its own app data named build-progress.json at the root.
 pub const BUILD_PROGRESS_FILE: &str = "inbox/build-progress.json";
-pub const BUILD_PROGRESS_VERSION: u32 = 2;
+pub const BUILD_PROGRESS_VERSION: u32 = 3;
 const MAX_RECORD_BYTES: u64 = 16 * 1024;
 const MAX_ENTRIES: usize = 100_000;
 const MAX_DEPTH: usize = 64;
 
-const STEPS: &[crate::versioned::Step<Value>] = &[v0_to_v1, v1_to_v2];
+const STEPS: &[crate::versioned::Step<Value>] = &[v0_to_v1, v1_to_v2, v2_to_v3];
 const _: () = assert!(STEPS.len() == BUILD_PROGRESS_VERSION as usize);
 
 fn v0_to_v1(doc: &mut Value) -> Result<(), String> {
@@ -32,6 +32,11 @@ fn v0_to_v1(doc: &mut Value) -> Result<(), String> {
 
 /// Version 2 adds `checked`; a version 1 record has no kept check.
 fn v1_to_v2(doc: &mut Value) -> Result<(), String> {
+    v0_to_v1(doc)
+}
+
+/// Version 3 adds `features`; a version 2 record doesn't say what it was building.
+fn v2_to_v3(doc: &mut Value) -> Result<(), String> {
     v0_to_v1(doc)
 }
 
@@ -49,6 +54,12 @@ pub struct BuildProgress {
     /// stays the same, the round's results stand instead of building and starting the app again.
     #[serde(default)]
     pub checked: Option<CheckedBuild>,
+    /// The features (their slugs) this attempt builds, so trying again goes on with them.
+    #[serde(default)]
+    pub features: Vec<String>,
+    /// The release this attempt makes ([`crate::releases`]), so trying again goes on with it.
+    #[serde(default)]
+    pub release: Option<String>,
 }
 
 /// A check round kept with the state it judged.
@@ -63,7 +74,7 @@ pub struct CheckedBuild {
 
 impl Default for BuildProgress {
     fn default() -> Self {
-        Self { version: BUILD_PROGRESS_VERSION, fingerprint: None, unchanged_turns: 0, checked: None }
+        Self { version: BUILD_PROGRESS_VERSION, fingerprint: None, unchanged_turns: 0, checked: None, features: Vec::new(), release: None }
     }
 }
 
@@ -655,11 +666,11 @@ mod tests {
         assert!(old.stalled());
         assert_eq!(old.checked, None);
         old.save(d.path()).unwrap();
-        assert!(std::fs::read_to_string(&path).unwrap().contains("\"version\": 2"));
+        assert!(std::fs::read_to_string(&path).unwrap().contains(&format!("\"version\": {BUILD_PROGRESS_VERSION}")));
         // A version 1 record has no kept check; a kept one round-trips.
         std::fs::write(&path, r#"{"version":1,"fingerprint":"previous","unchanged_turns":1}"#).unwrap();
         assert_eq!(BuildProgress::load(d.path()).unwrap().checked, None);
-        let kept = BuildProgress { checked: Some(CheckedBuild { key: "k".into(), round: 3 }), ..old.clone() };
+        let kept = BuildProgress { checked: Some(CheckedBuild { key: "k".into(), round: 3 }), features: vec!["cart".into()], ..old.clone() };
         kept.save(d.path()).unwrap();
         assert_eq!(BuildProgress::load(d.path()).unwrap(), kept);
         // An OpenCode builder kept its own notes here; the run stops, and says what to do.

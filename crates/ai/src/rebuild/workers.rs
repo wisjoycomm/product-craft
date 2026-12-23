@@ -4,8 +4,10 @@
 //! (`area:`), and may name its own builder (`builder:`), which wins.
 
 use crate::{AiConfig, BackendEntry, BackendKind};
-use product_craft_engine::features::Feature;
+use product_craft_engine::architecture;
+use product_craft_engine::features::{self, Feature, FeatureStatus};
 use product_craft_engine::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
+use product_craft_engine::workspace::Workspace;
 use product_craft_evidence::ToolError;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -14,7 +16,7 @@ use serde_json::{Value, json};
 /// The kinds of work, by key, with what each covers. `reviewer` is the review role.
 pub const WORKS: &[(&str, &str)] = &[
     ("planner", "Studying a project: writing its docs and specs"),
-    ("reviewer", "Reviewing docs and specs against the code"),
+    ("reviewer", "Reviewing docs and specs against the code, and what each build changed"),
     ("frontend", "Screens, pages and what people click"),
     ("backend", "Server, data and the logic behind it"),
     ("infra", "Building, deploying, scripts and tooling"),
@@ -93,12 +95,27 @@ pub fn feature_builder(cfg: &AiConfig, feature: &Feature) -> Option<String> {
     own.or_else(|| feature.area.as_deref().and_then(|a| worker(cfg, a)).map(|(b, _)| b.config.name))
 }
 
+/// Take `feature` into building, and what to ask its builder. Refused until the person agreed to all
+/// it rests on ([`architecture::may_build`]): every way to start one goes through here.
+pub fn begin(ws: &Workspace, feature: &Feature) -> Result<String, ToolError> {
+    architecture::may_build(ws, feature)?;
+    features::set_status(feature, FeatureStatus::Building, false)?;
+    Ok(build_request(feature))
+}
+
 /// What the builder is asked when one feature is built.
-pub fn build_request(feature: &Feature) -> String {
-    format!(
-        "Build the feature \"{}\" as its approved spec docs/specs/{}.md says. Read the spec first, change only what this feature needs, and make each of its acceptance cases pass; say which pass and which don't.",
-        feature.title, feature.slug
-    )
+fn build_request(feature: &Feature) -> String {
+    let mut request = format!(
+        "Build the feature \"{}\" as its approved spec docs/specs/{}.md says, inside the approved architecture {}. Read both first, change only what this feature needs, and make each of its acceptance cases pass; say which pass and which don't.",
+        feature.title,
+        feature.slug,
+        architecture::FILE
+    );
+    let wrong = feature.found_wrong();
+    if !wrong.is_empty() {
+        request.push_str(&format!(" Its last build didn't hold: read what was found first, find the cause and fix that:\n- {}", wrong.join("\n- ")));
+    }
+    request
 }
 
 pub fn specs() -> Vec<ToolSpec> {
@@ -219,6 +236,17 @@ mod tests {
         assert_eq!(feature_builder(&cfg, &f).as_deref(), Some("Codex"), "the spec's own choice wins");
         f.builder = Some("Gone".into());
         assert_eq!(feature_builder(&cfg, &f).as_deref(), Some("Claude Sonnet"), "an unknown choice falls back to the area");
+    }
+
+    #[test]
+    fn a_feature_built_again_is_told_what_was_wrong_with_it() {
+        let d = tempfile::tempdir().unwrap();
+        let mut f = features::add(d.path(), "Export", None).unwrap();
+        f.last_test = Some("2026-12-23 · passed: 3 passed · docs/tests/runs/dev/report.md".into());
+        assert!(!build_request(&f).contains("report.md"), "nothing was wrong");
+        f.last_release_test = Some("2026-12-23 · failed on a phone: 0 passed, 1 failed · docs/tests/runs/phone/report.md".into());
+        let asked = build_request(&f);
+        assert!(asked.contains("runs/phone/report.md") && !asked.contains("runs/dev/report.md"), "{asked}");
     }
 
     #[test]

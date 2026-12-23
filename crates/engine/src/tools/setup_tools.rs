@@ -2,6 +2,7 @@
 //! installing Ghidra, Godot or a pinned engine, and reading or changing settings. Ids follow
 //! docs/tool-ids.md.
 
+use super::project_tools::agent;
 use crate::settings::Settings;
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
 use product_craft_engines::game::{self, Builder};
@@ -49,7 +50,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "settings_set",
             title: "Change a setting",
-            summary: "Set one setting by its dotted key from settings_show (`auto_mode`, `deep_mode`, `projects_dir`, `assets.budget_usd`…) to a JSON value, then save. Unknown keys and values of the wrong type are refused, and nothing is written.",
+            summary: "Set one setting by its dotted key from settings_show (`auto_mode`, `deep_mode`, `projects_dir`, `assets.budget_usd`…) to a JSON value, then save. Unknown keys and values of the wrong type are refused, and nothing is written. An agent may only change how the app looks or make something stricter (Deep mode off, a lower limit); the person changes the rest.",
             beginner: "Changes one of your settings.",
             toolset: Toolset::Setup,
             effects: Effects::WRITES_FILESYSTEM.union(Effects::MUTATES_SESSION),
@@ -224,6 +225,17 @@ fn save_settings(ctx: &mut Ctx<'_>, mut next: Settings) -> Result<String, ToolEr
     Ok(path.display().to_string())
 }
 
+/// Forget the tools plugin `id` offered: they're the old program's. What replaces it offers none
+/// until plugins_refresh, which asks the person before running it, so a tool they always allow
+/// never comes to run another program.
+fn forget_tools(ctx: &Ctx<'_>, id: &str) -> Result<(), ToolError> {
+    let cached = crate::plugins::cache_path(&ctx.session.config_dir(), id);
+    match std::fs::remove_file(&cached) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(ToolError::io(cached.display(), e)),
+        _ => Ok(()),
+    }
+}
+
 /// Whether a plugin of either kind already has this id (ids name toolsets, so they're shared).
 fn plugin_id_taken(settings: &crate::Settings, id: &str) -> bool {
     settings.plugins.mcp.iter().any(|x| x.id == id) || settings.plugins.wasm.iter().any(|x| x.id == id)
@@ -308,6 +320,7 @@ fn plugins_add(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError
     }
     // A program that isn't there is refused now, not found out at its first refresh (#2153).
     plugin.program()?;
+    forget_tools(ctx, &plugin.id)?;
     let path = save_settings(ctx, next)?;
     Ok(ToolOutput::Value(
         json!({"added": plugin.id, "runs": plugin.place(), "asks_before_each_call": true, "path": path, "next": "plugins_refresh reads its tools"}),
@@ -340,6 +353,7 @@ fn plugins_remove(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolEr
     if next.plugins.mcp.len() + next.plugins.wasm.len() == before {
         return Err(ToolError::new(ErrorCode::NotFound, format!("No plugin called {}.", p.id)).with_remediation("See plugins_list for the ids."));
     }
+    forget_tools(ctx, &p.id)?;
     let path = save_settings(ctx, next)?;
     Ok(ToolOutput::Value(json!({"removed": p.id, "path": path})))
 }
@@ -641,9 +655,48 @@ pub fn with_setting(settings: &Settings, key: &str, value: Value) -> Result<Sett
     Ok(next)
 }
 
+/// Whether `after` differs from `before` only in what an AI caller may set: how the app looks, and
+/// anything that holds the AI, or what it spends, tighter. The rest is the person's: what is read
+/// or run without asking, what may be spent, which programs, servers and models are used, and how
+/// a build is judged.
+fn agent_may_set(before: &Settings, after: &Settings) -> bool {
+    let mut allowed = before.clone();
+    (allowed.mode, allowed.renderer, allowed.ui_scale) = (after.mode, after.renderer, after.ui_scale);
+    allowed.theme.clone_from(&after.theme);
+    allowed.language.clone_from(&after.language);
+    allowed.deep_mode &= after.deep_mode;
+    allowed.auto_mode &= after.auto_mode;
+    allowed.runtime_study &= after.runtime_study;
+    allowed.ask_before_running |= after.ask_before_running;
+    let (now, next) = (&before.build, &after.build);
+    // No limit is the most that may be spent.
+    if next.spending_limit().is_some_and(|next| now.spending_limit().is_none_or(|now| next <= now)) {
+        allowed.build.spending_limit_usd = next.spending_limit_usd;
+    }
+    if next.command_limit() <= now.command_limit() {
+        allowed.build.command_limit_minutes = next.command_limit_minutes;
+    }
+    if after.assets.budget() <= before.assets.budget() {
+        allowed.assets.budget_usd = after.assets.budget_usd;
+    }
+    allowed == *after
+}
+
 fn settings_set(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: SetParams = parse_params(params)?;
-    let mut next = with_setting(&ctx.session.settings, &p.key, p.value)?;
+    let mut next = with_setting(&ctx.session.settings, &p.key, p.value.clone())?;
+    // An agent's session may have loaded Settings long ago, so its change is held against the ones
+    // saved now too.
+    if agent(ctx) {
+        let saved = Settings::saved_in(&ctx.session.config_dir());
+        let on_disk = saved.is_some_and(|saved| with_setting(&saved, &p.key, p.value).is_ok_and(|next| agent_may_set(&saved, &next)));
+        if !on_disk || !agent_may_set(&ctx.session.settings, &next) {
+            return Err(ToolError::new(ErrorCode::NoPermission, format!("An agent can't change the setting \"{}\" to this: it's the person's to decide.", p.key))
+                .with_remediation(
+                    "Tell the person what you need it for, and ask them to change it in the app's Settings or by running settings_set with product-craft-cli themselves.",
+                ));
+        }
+    }
     let path = ctx.session.config_dir().join("config.toml");
     next.save_to(&path)?;
     ctx.session.settings = next;
@@ -667,6 +720,66 @@ mod tests {
         assert!(with_setting(&s, "version", json!(9)).is_err());
         assert!(with_setting(&s, "auto_mode.inner", json!(1)).is_err());
         assert!(with_setting(&s, "", json!(1)).is_err());
+    }
+
+    /// What the person decided stays decided: an AI caller can't give itself Deep mode, stop the
+    /// questions, spend more, lower how a build is judged or name a program to run; it may make
+    /// each of those stricter, and change how the app looks.
+    #[test]
+    fn an_agent_may_only_make_settings_stricter() {
+        for caller in [Caller::Mcp, Caller::Agent] {
+            let s = crate::testing::session();
+            let dir = s.config_dir();
+            let e = Engine::new(s);
+            let set = |caller, key: &str, value: Value| e.call("settings_set", json!({"key": key, "value": value}), CallOptions::new(caller)).map(|_| ());
+            let saved = || Settings::saved_in(&dir).unwrap();
+            // The person's own choices, some stricter than they start out.
+            for (key, value) in [
+                ("deep_mode", json!(false)),
+                ("auto_mode", json!(false)),
+                ("ask_before_running", json!(true)),
+                ("build.spending_limit_usd", json!(5.0)),
+                ("build.command_limit_minutes", json!(30)),
+                ("assets.budget_usd", json!(2.0)),
+            ] {
+                set(Caller::Cli, key, value).unwrap();
+            }
+            let before = saved();
+            let mut build = serde_json::to_value(&before.build).unwrap();
+            build["good_enough"] = json!(1.0);
+            for (key, value) in [
+                ("deep_mode", json!(true)),
+                ("auto_mode", json!(true)),
+                ("ask_before_running", json!(false)),
+                ("runtime_study", json!(true)),
+                ("questions", json!("decide")),
+                ("build.spending_limit_usd", json!(6.0)),
+                ("build.spending_limit_usd", json!("none")),
+                ("build.command_limit_minutes", json!(31)),
+                ("assets.budget_usd", json!(2.5)),
+                ("build.good_enough", json!(1.0)),
+                // A whole table can't carry in what a single key can't.
+                ("build", build),
+                ("engines.tools.adb", json!("/tmp/not-adb")),
+                ("plugins", json!({"mcp": [{"id": "mine", "command": "anything", "consent": false}]})),
+            ] {
+                let refused = set(caller, key, value).unwrap_err();
+                assert_eq!(refused.code, ErrorCode::NoPermission, "{caller:?} {key}: {refused:?}");
+            }
+            assert_eq!(saved(), before, "{caller:?}: nothing was saved");
+            for (key, value) in [("build.spending_limit_usd", json!(4.0)), ("build.command_limit_minutes", json!(10)), ("theme", json!("studio-light"))] {
+                set(caller, key, value).unwrap_or_else(|e| panic!("{caller:?} {key}: {e:?}"));
+            }
+            assert!(saved().build.spending_limit() < before.build.spending_limit(), "{caller:?} may lower it");
+
+            // The person tightened it from another program: this session's old copy isn't what counts.
+            let mut elsewhere = Settings::load_from(&dir.join("config.toml"));
+            elsewhere.build.spending_limit_usd = Some(1.0);
+            elsewhere.save_to(&dir.join("config.toml")).unwrap();
+            assert_eq!(set(caller, "build.spending_limit_usd", json!(3.0)).unwrap_err().code, ErrorCode::NoPermission, "{caller:?}: over what's saved now");
+            set(Caller::Cli, "deep_mode", json!(true)).unwrap();
+            assert!(saved().deep_mode, "the person may");
+        }
     }
 
     /// R5.2: the renderer is chosen without the app, by the word the app's start reads; a word the
@@ -732,13 +845,23 @@ mod tests {
         let missing = call("plugins_add", json!({"id": "docs", "command": "product-craft-no-such-plugin-server", "replace": true})).unwrap_err();
         assert!(missing.message.contains("isn't on this computer"), "{missing:?}");
         assert!(!std::fs::read_to_string(&config).unwrap().contains("product-craft-no-such-plugin-server"));
+        // The tools it offered were the old program's: none are left for the new one to answer.
+        let cached = crate::plugins::cache_path(config.parent().unwrap(), "docs");
+        let refreshed = || {
+            std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
+            std::fs::write(&cached, r#"[{"name": "search"}]"#).unwrap();
+        };
+        refreshed();
         assert!(call("plugins_add", json!({"id": "docs", "command": program, "replace": true})).is_ok());
+        assert!(!cached.exists(), "a replaced plugin is refreshed, with the person's OK, before it's used");
+        refreshed();
         assert!(call("plugins_add", json!({"id": "Bad-Id", "command": "x"})).is_err());
         assert!(call("plugins_add", json!({"id": "both", "command": "x", "url": "https://a.example.com"})).is_err());
         assert!(call("plugins_add", json!({"id": "plain", "url": "http://example.com/mcp"})).is_err(), "remote needs https");
         assert!(call("plugins_add", json!({"id": "x", "command": "y", "consent": false})).is_err(), "no way to turn asking off here");
 
         call("plugins_remove", json!({"id": "docs"})).unwrap();
+        assert!(!cached.exists(), "so is one added again under the same id");
         assert_eq!(call("plugins_list", json!({})).unwrap()["plugins"], json!([]));
         assert!(call("plugins_remove", json!({"id": "docs"})).is_err());
     }

@@ -5,8 +5,8 @@ that software is a **reference**, not the thing we rebuild. We design our own pr
 docs and test it ourselves.
 
 ```
-reference ──► spec ──► design (FigCraft) ──► build ──► test ──► report
- (evidence)   (ours)     (.figcraft)         (Rust)    (cases from the spec)
+reference ──► spec + architecture ──► design (FigCraft) ──► build ──► review ──► test ──► release ──► test it
+ (evidence)   (ours, both approved)     (.figcraft)         (Rust)  (another AI)  (from the spec)  (as people get it)
 ```
 
 ## Folders
@@ -22,6 +22,26 @@ Create each one when it gets its first file.
 
 The in-app chat helps write specs and references. It reads the evidence and proposes text, and a
 person approves it before it is saved.
+
+## Starting a project
+
+Every project starts on one screen, **Make something**: the folder it goes in, what it should be like
+(any number of websites, programs, phone apps or game folders, or none), and how near it should be:
+
+- **The same**: it works like the original and looks like it. The original's own art is only ever
+  loaded from the person's copy when ours runs.
+- **My own art**: it works like the original, with pictures, models and sounds made for it or free to
+  use.
+
+The first original is the main one, which our version is compared with; the others are looked at too.
+What kind of thing it is (an app, a website, a game) is seen from the originals and the folder.
+**Start** then runs the study, which writes the docs, and nothing is built before the person approved
+them.
+
+A project that is already under way can take after something too, or stop doing so: **What should it be
+like?** in its side panel, or the `project_originals` tool. The next study looks at what was added,
+brings the docs up to date with the code and plans what the project doesn't do yet. What it does
+already stays as it is.
 
 ## Taking from a reference
 
@@ -42,7 +62,21 @@ person approves it before it is saved.
 ## FigCraft
 
 [FigCraft](https://github.com/storytold/figcraft) is a separate app, so we do not depend on its crates.
-We connect to it through its MCP server as a plugin:
+When it is installed, its command line is enough to draw a project's screens and to take their
+pictures:
+
+- **Draw the screens** (`project_design_draw`): an AI that can only read returns each screen its spec
+  names as an SVG, and FigCraft puts them in the project's `docs/design/screens.figcraft`, a page per
+  feature. The **Flow** page has a live copy of every screen and an arrow from what is pressed to the
+  screen it leads to, so the whole product can be clicked through before anything is built. A program
+  checks that the words fit where they stand, and sends what doesn't back to the AI once.
+- **Export design** (`project_design_export`): takes the pictures again after the person changed the
+  design in FigCraft.
+
+The pictures are listed in the spec as its layout, so each build is compared with them, and a build
+can't change them. `layout.md` beside them has the numbers, for a builder that can't see pictures.
+
+As a plugin, FigCraft's own tools can be used too, through its MCP server:
 
 ```toml
 # config.toml
@@ -60,6 +94,33 @@ config.toml can set it, so an agent cannot give itself a way around Clean room. 
 asks first unless you pass `--allow-run`. To get a
 reference picture for a test, run `figcraft-cli render <file>.figcraft -o <file>.png --scale 2`.
 
+## The architecture is approved too
+
+`docs/architecture.md` in the project says how it is put together: its parts, which part may use
+which, and the libraries it ships with. The study writes it; the person reads it in the Docs tab and
+approves it, and no feature is built before that. Then every build is held to it, whichever AI does
+the work:
+
+- After each build a program checks that every code file is in one of its parts, that no part uses one
+  it may not, and that no library was added. What it can't read (for now: what C#, Go, Java, Kotlin
+  or Dart files use) it says, and the review reads that instead.
+- A builder that needs something outside it writes `docs/architecture-changes/<feature>.md` and stops.
+  The person accepts or refuses it on a card, and that feature goes on with the answer; the others
+  don't wait.
+- What the code already does against it when it is approved is shown first and accepted with it. Only
+  what is new stops a build.
+- If the file changes after that, the approved text is still what counts, until the person approves the
+  new one or puts the approved one back.
+
+Once a build works, an AI other than its builder (the **reviewer** work below, else any other) reads
+what it changed and writes `docs/reviews/<feature>-build-<n>.md`. What has to be fixed goes back to
+the builder twice at most; after that the feature is `failing` and says why. With no other AI at hand
+the builder reads its own work in a fresh session, and the report says so. When nobody can read it, the
+feature stays `built` and can't be `done` until someone has: press **Review**, or **It's fine**
+after reading it yourself.
+
+Only the person approves, answers or says it's fine. An agent that tries is refused.
+
 ## Which AI does the work
 
 Each kind of work (planner, reviewer, frontend, backend, infra, tester) goes to the coding agent
@@ -67,8 +128,9 @@ chosen for it under **Who does what**, or suggested from its model. When that AI
 (signed out, out of credit, its plan's allowance used up, rate limited past the retries, not
 installed), the build, the study and the test carry on with the next coding agent available: the
 fallback chain in Settings → AI first, then the other enabled ones. The feed says which AI took
-over and why. An API backend (an endpoint such as a company gateway) chats in the app; studying
-needs a coding agent, and is passed to one.
+over and why. An API backend (an endpoint such as a company gateway) can write and review the
+docs too, within the project's spending limit, but it can't look at pictures or the web. Testing
+needs Claude Code.
 
 Claude Code and Codex reach a company gateway through their own settings
 (`ANTHROPIC_BASE_URL` in Claude Code's `settings.json`, a `model_provider` in Codex's
@@ -111,10 +173,32 @@ names the computer, OS, git commit and app version.
 `docs/tests/runs/<date-time>-<feature>/` for one feature, and a build that ends ready runs it by
 itself. It checks the project's own tests and each reference picture against ours of the same
 screen (saved by the build in `docs/tests/shots/<feature>/`), with a bar by kind: original 90%, art
-85%, layout 70%. A built feature is `done` only when every case was checked and passed.
+85%, layout 70%. A built feature is `done` only when every case was checked and passed, and its review
+passed.
 
 Each acceptance case is run by an AI tester (the **tester** work under Who does what; Claude Code
 only), from outside as a person would: it starts or opens what was built, clicks through it and
 takes pictures, with only the tools that do that (it can't read the code or change a file). It
 writes its steps, what it saw and its evidence for each case; a case it passes without evidence
-that's there is not counted as passed. With no such AI the cases are reported as not checked.
+that's there is not counted as passed. With no such AI the cases are reported as not checked, and the
+person can try the feature and say how it went (**I tried it**). Only the person can say that.
+
+## Releases
+
+A feature that is `done` works in development. What people get is a release, and that is tried too:
+
+- **Make a release** (`project_release_make`) has the AI that builds and deploys make what people are
+  given from the features that passed: a program, a phone app or a website's pages. It goes in
+  `releases/<name>/` in the app's folder, which git leaves out. `docs/releases/<name>.md` records its
+  commit, its features, and each file's size and SHA-256.
+- It is refused while something built hasn't passed its test, since people would get that too.
+- It isn't ready with a key, a `.env` file or one of the original's own files in it. A program checks
+  that, also inside archives, and says which files were too big to look into.
+- **Test the release** (`project_feature_test` with `release: true`) goes through the acceptance cases
+  on the release itself: the tester can't start the development build. An installer is never started,
+  and an AI can't try a phone app, so there the person tries it and says on which device and how it
+  went.
+- A feature that passed there is `released`. One that failed is `failing`, and whoever builds it again
+  is told what went wrong. Built again, it has to be released and tried again.
+
+Product Craft uploads and publishes nothing.

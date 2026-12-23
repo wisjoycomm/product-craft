@@ -66,18 +66,27 @@ pub const TOOLS: &[&str] = &[
     "project_feature_study",
     "project_feature_approve",
     "project_features_approve_all",
+    "project_architecture_show",
+    "project_architecture_approve",
+    "project_architecture_restore",
+    "project_architecture_answer",
     "project_feature_priority",
     "project_features_build_all",
     "project_design_export",
+    "project_design_draw",
     "project_duplicate",
     "project_delete",
     "project_questions_set",
     "project_approvals_set",
     "project_builder_set",
     "project_stack_set",
+    "project_create",
+    "project_originals",
     "project_study",
     "project_feature_build",
+    "project_feature_review",
     "project_feature_test",
+    "project_release_make",
     "project_feature_assign",
     "project_build_finish",
     "project_pin_create",
@@ -176,7 +185,7 @@ pub fn allows(id: &str) -> bool {
 }
 
 const REASON: &str = "This looks inside the original (its code, files or page source), which Clean room never does.";
-const REMEDIATION: &str = "Turn on Deep mode: the switch in the title bar or Settings, `settings_set deep_mode true`, or `--deep` on the CLI.";
+const REMEDIATION: &str = "The person can turn on Deep mode: the switch in the title bar or Settings, or `--deep` on the CLI. An agent can't.";
 
 /// Why `id` can't run in this mode, if it can't.
 pub(crate) fn availability(id: &str, clean_room: bool) -> Option<Availability> {
@@ -213,10 +222,15 @@ mod tests {
             "setup_",
             "project_builder_",
             "project_stack_",
+            "project_create",
+            "project_originals",
             "project_study",
+            "project_design_draw",
             "project_feature_build",
             "project_features_build_all",
+            "project_feature_review",
             "project_feature_test",
+            "project_release_make",
             "project_feature_assign",
         ];
         for id in TOOLS {

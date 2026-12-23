@@ -199,6 +199,52 @@ fn file_name(l: &str) -> &str {
     l.rsplit('/').next().unwrap_or(l)
 }
 
+/// The packages looked into when a download holds several, and the biggest of them: one is held in
+/// memory while its files are listed.
+const INNER_PACKAGES: usize = 4;
+const MAX_INNER_PACKAGE: u64 = 512 << 20;
+
+/// Which engine made the game in an Android `package` (an APK or app bundle, or a download that
+/// holds several APKs), by the names of the files in it: nothing is unpacked to disk or run.
+pub fn detect_android(package: &Path) -> Option<Found> {
+    use product_craft_formats::zip_file::read_named_entry;
+    let mut file = std::fs::File::open(package).ok()?;
+    let names = names_in(&mut file)?;
+    android_engine(&names).or_else(|| {
+        let mut inner: Vec<&String> = names.iter().filter(|n| n.to_ascii_lowercase().ends_with(".apk")).collect();
+        // The one for a kind of processor holds the engine's own library.
+        inner.sort_by_key(|n| !["arm", "x86"].iter().any(|kind| n.to_ascii_lowercase().contains(kind)));
+        inner.into_iter().take(INNER_PACKAGES).find_map(|n| {
+            let apk = read_named_entry(&mut file, n, MAX_INNER_PACKAGE).ok()??;
+            android_engine(&names_in(&mut std::io::Cursor::new(apk))?)
+        })
+    })
+}
+
+/// The names of the files in a package.
+fn names_in(package: &mut (impl Read + Seek)) -> Option<Vec<String>> {
+    let records = product_craft_formats::zip_file::directory_record_names(package, 16 << 20, MAX_COUNTED).ok()?;
+    Some(records.into_iter().map(|r| String::from_utf8_lossy(&r.name).into_owned()).collect())
+}
+
+fn android_engine(names: &[String]) -> Option<Found> {
+    type Rule<'a> = (Made, &'a dyn Fn(&str) -> bool);
+    let rules: [Rule; 5] = [
+        (Made::Unity, &|l| file_name(l) == "libunity.so" || l.contains("assets/bin/data/")),
+        (Made::Unreal, &|l| ["libunreal.so", "libue4.so"].contains(&file_name(l))),
+        (Made::Godot, &|l| file_name(l).starts_with("libgodot")),
+        (Made::GameMaker, &|l| ["libyoyo.so", "game.droid"].contains(&file_name(l))),
+        (Made::Love, &|l| file_name(l) == "liblove.so"),
+    ];
+    // The other engines' files are named as they are in a game for a computer.
+    let listing: Vec<(String, PathBuf)> = names.iter().map(|n| (n.to_ascii_lowercase(), PathBuf::new())).collect();
+    let by_name = |(engine, pred): &Rule| {
+        let (clue, _) = listing.iter().find(|(l, _)| pred(l))?;
+        Some(Found { engine: *engine, version: None, clue: clue.clone(), note: None })
+    };
+    rules.iter().find_map(by_name).or_else(|| detect_in(&listing))
+}
+
 // ---- what a game is made of ---------------------------------------------------------------------
 
 /// A library or tool a game was built with.
@@ -1145,6 +1191,29 @@ mod tests {
         assert!(Builder::Unreal.needs_for("macos").contains("Xcode"));
         assert!(!Builder::Unreal.needs_for("macos").contains("Visual Studio"));
         assert!(Builder::Unreal.needs_for("windows").contains("Visual Studio"));
+    }
+
+    /// A phone's game says which engine made it, also when it was given out as several packages in
+    /// one; an app that is no game, and a file that is no package, say none.
+    #[test]
+    fn an_android_package_says_which_engine_made_it() {
+        use product_craft_testkit::electron::zip_stored;
+        let d = tempfile::tempdir().unwrap();
+        let engine = |bytes: &[u8]| {
+            let file = d.path().join("game.apk");
+            std::fs::write(&file, bytes).unwrap();
+            detect_android(&file).map(|f| f.engine)
+        };
+        let apk = |name: &str| zip_stored(&[("AndroidManifest.xml", b""), ("classes.dex", b""), (name, b"")]);
+        assert_eq!(engine(&apk("lib/arm64-v8a/libunity.so")), Some(Made::Unity));
+        assert_eq!(engine(&apk("assets/bin/Data/globalgamemanagers")), Some(Made::Unity));
+        assert_eq!(engine(&apk("lib/arm64-v8a/libUnreal.so")), Some(Made::Unreal));
+        assert_eq!(engine(&apk("lib/arm64-v8a/libgodot_android.so")), Some(Made::Godot));
+        assert_eq!(engine(&apk("assets/www/js/rpg_core.js")), Some(Made::RpgMaker), "an engine whose files are named as on a computer");
+        assert_eq!(engine(&apk("lib/arm64-v8a/libnotes.so")), None);
+        assert_eq!(engine(b"no package at all"), None);
+        let (base, processor) = (apk("res/icon.png"), apk("lib/arm64-v8a/libunity.so"));
+        assert_eq!(engine(&zip_stored(&[("com.tea.apk", &base), ("config.arm64_v8a.apk", &processor), ("icon.png", b"")])), Some(Made::Unity));
     }
 
     #[test]

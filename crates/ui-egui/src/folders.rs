@@ -1,18 +1,19 @@
 //! Where a new project goes: the projects folder from Settings, or a folder the person picks,
-//! which may already have their files. Then they're asked (unless they said not to) whether those
-//! files are the app to edit in place or material to start from.
+//! which may already have their files. Files that are plainly a project of theirs are worked on in
+//! place; about any others they're asked (unless they said not to) whether those are the app to edit
+//! or material to start from.
 
 use crate::i18n::{tr, trf};
 use crate::state::Modal;
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, Pick, widgets};
 use egui::{RichText, Ui};
-use product_craft_ai::rebuild::stacks;
+use product_craft_ai::rebuild::project;
 use product_craft_engine::workspace::{self, ExistingFiles, FolderState, Workspace};
 use std::path::PathBuf;
 
-/// The Make screen's "Saved in" line: the folder the project will be in, and a way to pick another.
-pub fn make_line(app: &mut CraftApp, ui: &mut Ui) {
+/// Where the new project goes: its folder, a way to pick another, and what the files there are to it.
+pub fn place(app: &mut CraftApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let d = &app.state.make;
     let (place, how) = match &d.folder {
@@ -28,29 +29,35 @@ pub fn make_line(app: &mut CraftApp, ui: &mut Ui) {
         None => (trf("a new folder in {dir}", &[("dir", &app.settings.projects_dir().display().to_string())]), None),
     };
     let picked = d.folder.is_some();
-    // Where it goes (and what the files there are), then what can be changed, each on its own line.
-    ui.horizontal(|ui| {
-        crate::icons::show(ui, "folder", theme::icon::SM, t.text_faint);
-        ui.label(RichText::new(tr("Saved in")).size(theme::SMALL).color(t.text_dim));
-        ui.add(egui::Label::new(RichText::new(&place).size(theme::SMALL).color(t.text)).truncate()).on_hover_text(&place);
+    widgets::control_line(ui, |ui| {
+        crate::icons::show(ui, "folder", theme::icon::MD, t.icon);
+        ui.label(RichText::new(tr("Saved in")).size(theme::BODY).color(t.text_dim));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if widgets::secondary(ui, None, if picked { "Pick another folder…" } else { "Choose a folder…" }).clicked() {
+                app.pick(Pick::ProjectFolder);
+            }
+            // The folder takes what the button leaves: a long one is cut short, whole on hover.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(&place).font(theme::semibold(theme::BODY))).truncate()).on_hover_text(&place);
+            });
+        });
     });
+    // What the files there are to it, or that a project already there can be picked.
     ui.horizontal_wrapped(|ui| {
-        ui.add_space(theme::space::XL);
-        if let Some(how) = how {
+        if let Some(how) = &how {
             ui.label(RichText::new(how).size(theme::SMALL).color(t.text_dim));
             if widgets::link_sized(ui, "Change…", theme::SMALL).clicked() {
                 app.state.modal = Some(Modal::ExistingFiles);
             }
             ui.label(RichText::new("·").size(theme::SMALL).color(t.text_faint));
         }
-        if widgets::link_sized(ui, if picked { "Pick another folder…" } else { "Choose a folder…" }, theme::SMALL).clicked() {
-            app.pick(Pick::ProjectFolder);
-        }
         if picked {
-            ui.label(RichText::new("·").size(theme::SMALL).color(t.text_faint));
             if widgets::link_sized(ui, "Use the projects folder", theme::SMALL).clicked() {
                 clear(app);
             }
+        } else {
+            let mine = tr("Already have a project? Choose its folder, and its docs are written from its files.");
+            ui.label(RichText::new(mine).size(theme::SMALL).color(t.text_dim));
         }
     });
 }
@@ -63,8 +70,10 @@ fn clear(app: &mut CraftApp) {
     d.existing = None;
 }
 
-/// A folder was picked for the new project: an existing project opens; one with files asks what
-/// they are (or uses the answer from Settings).
+/// A folder was picked for the new project: an existing project opens, and what was chosen for it
+/// to take after is offered to it. Files that are plainly a
+/// project of the person's (a stack's own files, or a git repository) are worked on in place; about
+/// any others they're asked, unless Settings says.
 pub fn picked(app: &mut CraftApp, folder: PathBuf) {
     match workspace::folder_state(&folder) {
         Ok(FolderState::Project) => open_project(app, &folder),
@@ -74,35 +83,14 @@ pub fn picked(app: &mut CraftApp, folder: PathBuf) {
         }
         Ok(FolderState::HasFiles { names, count }) => {
             clear(app);
+            let a_project = project::stack_of(&folder).is_some() || folder.join(".git").exists();
             let d = &mut app.state.make;
             d.folder = Some(folder);
             d.folder_files = Some((names, count));
-            match app.settings.existing_files {
+            match app.settings.existing_files.or(a_project.then_some(ExistingFiles::Edit)) {
                 Some(choice) => choose(app, choice),
                 None => app.state.modal = Some(Modal::ExistingFiles),
             }
-        }
-        Err(e) => app.toast(e.for_people(), true),
-    }
-}
-
-/// "Work on my project" picked a folder: its files are the app, edited in place (nothing asked).
-/// An existing project opens; an empty folder has nothing to work on.
-pub fn picked_own(app: &mut CraftApp, folder: PathBuf) {
-    // The dialog runs beside the window: a pick that ends after leaving the door is dropped, or
-    // a version made on Make would edit that folder.
-    if !app.state.make.mine {
-        return;
-    }
-    match workspace::folder_state(&folder) {
-        Ok(FolderState::Project) => open_project(app, &folder),
-        Ok(FolderState::Empty) => app.toast(tr("That folder is empty. Pick the folder your project's files are in."), true),
-        Ok(FolderState::HasFiles { names, count }) => {
-            clear(app);
-            let d = &mut app.state.make;
-            d.folder = Some(folder);
-            d.folder_files = Some((names, count));
-            choose(app, ExistingFiles::Edit);
         }
         Err(e) => app.toast(e.for_people(), true),
     }
@@ -114,6 +102,7 @@ fn open_project(app: &mut CraftApp, folder: &std::path::Path) {
             app.toast(tr("That folder is already a project, so it's open now."), false);
             app.open_workspace(ws);
             app.remember_project(folder);
+            app.offer_what_was_chosen();
         }
         Err(e) => app.toast(e.for_people(), true),
     }
@@ -128,7 +117,7 @@ fn choose(app: &mut CraftApp, choice: ExistingFiles) {
         let d = &mut app.state.make;
         d.existing = Some(choice);
         // Read here, once: the screens that use it are drawn every frame.
-        d.folder_stack = (choice == ExistingFiles::Edit).then(|| stacks::found_in(&folder)).flatten().map(|s| s.name.clone());
+        d.folder_stack = (choice == ExistingFiles::Edit).then(|| project::stack_of(&folder)).flatten().map(str::to_string);
     } else {
         clear(app);
         let names = clash.join(", ");

@@ -31,7 +31,7 @@ use product_craft_engine::Settings;
 use product_craft_evidence::{ErrorCode, ToolError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Read settings strictly before a model-selection save; only a missing file uses the current session.
 /// Malformed files and I/O errors are returned rather than replaced by default settings.
@@ -172,6 +172,11 @@ pub struct BackendOptions {
     /// the web. Set per call by the caller, never saved.
     #[serde(skip)]
     pub research: bool,
+    /// The same, for what a Clean room may read: nothing outside the folder it runs in, nor these
+    /// paths inside it. Only for an agent that [can be kept to
+    /// that](crate::cli_agents::AgentAdapter::keeps_to_its_folder). Set per call, never saved.
+    #[serde(skip)]
+    pub only_here: Option<Vec<PathBuf>>,
 }
 
 impl BackendOptions {

@@ -94,7 +94,8 @@ impl Check for ScreenshotCheck {
         // The person's pictures, and the picture of the original running (runtime study).
         let mut pictures = ws.references();
         pictures.extend(Some(ws.capture_dir().join("window.png")).filter(|p| p.is_file()));
-        let bar = cx.build_settings().picture_good_enough;
+        // With art of its own, it isn't meant to look like the pictures.
+        let bar = cx.build_settings().picture_good_enough.filter(|_| !ws.manifest.own_art());
         let mut similarity = None;
         let note = match picture_likeness(&img, &pictures) {
             Likeness::Best { score, name } => {

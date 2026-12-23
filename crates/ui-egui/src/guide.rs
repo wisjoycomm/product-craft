@@ -17,29 +17,45 @@ static TOPICS: &[Topic] = &[
         "The whole flow",
         "Every project goes the same way, and you decide at each step.",
         &[
-            "Study: the AI reads the project and writes its docs, with one spec per feature.",
+            "Study: the AI looks at the project and at what it should be like, and writes its docs, with one spec per feature.",
             "Approve: you read each spec and say it's right. Nothing is built from a spec you haven't approved.",
+            "The architecture is yours to approve too: how the project is put together, for every AI that builds in it.",
             "Build: one feature at a time, or all of them in turn.",
             "Test: each built feature is checked against its spec, with a report.",
+            "Release: what people get is made from the features that passed, then tried on a real device.",
         ],
     ),
     (
         "Start a project",
-        "New project has three doors.",
+        "One screen for every project: \"Make something\" under New project.",
         &[
-            "Make my own version: recreate a website, an app or a game, or start from nothing.",
-            "Work on my project: pick the folder of something you already have. This is where Study, specs and Build all are.",
-            "Just look inside: ask how something works. It only answers; nothing is built.",
+            "Pick the folder it goes in: a new one, or one you already have. A project you already have is studied where it is.",
+            "Add what it should be like: websites, programs, phone apps or a game's folder. Add several, or none for an idea of your own. The first is the main one, which your version is compared with.",
+            "Choose how near it should be: The same, or My own art (the same behaviour, with pictures, models and sounds of your own).",
+            "Choose how closely the original may be looked at: Clean room or Deep.",
+            "Press Start. The study comes first: it writes the docs and the specs you approve.",
+            "\"Just look inside\" is for asking how something works. It only answers; nothing is built.",
         ],
     ),
     (
         "Study and approve",
-        "For a project of your own.",
+        "Every project starts with its docs.",
         &[
-            "Press \"Study the project\". It writes files under docs/ and changes no code.",
+            "Start runs the study by itself; \"Study the project\" runs it again. It writes files under docs/ and changes no code.",
+            "To have a project you're working on take after a website, an app or a game, press \"What should it be like?\" beside it. The next study plans what it does and yours doesn't.",
             "Open the Docs tab to read them, and the Features tab to see one row per feature.",
             "Press Approve on a feature, or \"Approve all\".",
             "To change a spec, open it in the Docs tab and study that feature again.",
+        ],
+    ),
+    (
+        "Architecture",
+        "How the project is put together, decided once, by you.",
+        &[
+            "The study writes docs/architecture.md: the project's parts, what each may use, and its libraries. Read it in the Docs tab and press Approve. No feature is built before that.",
+            "Every build is then held to it, whichever AI does the work: a program checks the code after each build.",
+            "When a feature needs something outside it, only that build stops and asks you. Accept or refuse it on the card that appears; the other features go on.",
+            "If it changes after you approved it, you approve it again or put the approved one back.",
         ],
     ),
     (
@@ -57,6 +73,7 @@ static TOPICS: &[Topic] = &[
         &[
             "Build: builds one feature.",
             "Build all: queues every approved feature, core first, and builds them one at a time.",
+            "Another AI than the builder then reads what the build changed, and what it finds is fixed before the feature counts as built.",
             "A failed feature doesn't hold back the rest. Two failures in a row stop the queue.",
             "\"Stop the queue\" lets the build at work finish and starts no more.",
         ],
@@ -66,8 +83,19 @@ static TOPICS: &[Topic] = &[
         "A build alone doesn't make a feature done.",
         &[
             "A build that ends ready runs the feature's test by itself; Test runs it again.",
-            "Done means every acceptance case and picture was checked and passed.",
+            "\"Tested in development\" means every acceptance case and picture was checked and passed.",
+            "Tried it yourself? Press \"I tried it\" and say how it went. What went wrong is told to whoever builds it again.",
             "The report and its evidence are saved in docs/tests/runs/.",
+        ],
+    ),
+    (
+        "Release",
+        "What people get, made from the features that passed their test.",
+        &[
+            "Press \"Make a release\". It's there once nothing built still has to pass its test: people would get that too.",
+            "The files go in the project's releases folder, and docs/releases lists them. Nothing is uploaded or published.",
+            "\"Test the release\" has an AI open it as people get it. On a phone, try it yourself and press \"I tried it\".",
+            "\"Tested on a real device\" means the feature passed there. Built again, it has to pass again.",
         ],
     ),
     (
@@ -83,17 +111,21 @@ static TOPICS: &[Topic] = &[
         "Copying an original",
         "Clean room or Deep decides how closely it may be looked at.",
         &[
-            "Clean room: nothing inside the original is read. Attach screenshots so it can look right.",
+            "Clean room: nothing inside the original is read. Say what it does, or attach screenshots so it can look right.",
             "Deep: its code and files are read, for your private use.",
+            "The same, in Deep: its own art is loaded from your copy when yours runs. It's never saved with your project or put in a release.",
+            "My own art: pictures, models and sounds are made for it, or free to use.",
         ],
     ),
     (
         "Designs",
-        "Pictures of your layouts for builds to be compared with.",
+        "See each screen before it's built.",
         &[
-            "Put a FigCraft design file in the project's docs/design folder.",
-            "\"Export design\" then appears in the Features tab and saves each screen as a picture.",
-            "Product Craft doesn't draw the design for you yet: make it in FigCraft.",
+            "\"Draw the screens\" in the Features tab has an AI draw the screens your specs name. It needs FigCraft, and Claude Code or an AI with an API key.",
+            "\"Open the design\" shows them in FigCraft: a page for each feature, and a Flow page with arrows that show which screen leads where. That page is made anew each time an AI draws. The best time to look is before you approve.",
+            "Change what you like there and save it. Then press \"Export design\" on the feature, so its build is compared with your version.",
+            "To have one drawn again, open its spec in the Docs tab and press \"Draw its screens\". Its earlier page is kept. Close the design in FigCraft first, or saving it there undoes the new drawing.",
+            "A design of your own works too: save it in the project's docs/design folder, with one page per feature, named after it, and one frame per screen.",
         ],
     ),
     (

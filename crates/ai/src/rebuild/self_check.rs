@@ -105,6 +105,38 @@ pub fn summary(checks: &[CheckResult], good_enough: f64) -> String {
     text
 }
 
+/// Every check works and all it claims holds.
+pub(super) fn all_hold(checks: &[CheckResult]) -> bool {
+    checks.iter().all(|c| c.passed && c.failed_claims().next().is_none())
+}
+
+/// The last round of checks looked at the build as it is, and all of it holds.
+pub(super) fn works(ws: &Workspace) -> bool {
+    let checks = &ws.manifest.checks;
+    let last = checks.iter().rposition(|c| Some(c.round) != checks.last().map(|l| l.round)).map_or(0, |i| i + 1);
+    !ws.manifest.awaiting_check && !checks.is_empty() && all_hold(checks.get(last..).unwrap_or_default())
+}
+
+/// What the last round of checks found wrong, for a builder that carries on after it: the round
+/// ended the run, so nobody told it. Empty when nothing was, or the build has changed since.
+pub fn last_found(ws: &Workspace) -> String {
+    let last = ws.manifest.checks.last().map(|c| c.round).filter(|_| !ws.manifest.awaiting_check);
+    let round = ws.manifest.checks.iter().filter(|c| Some(c.round) == last && !c.skipped);
+    let wrong: Vec<String> = round
+        .flat_map(|c| {
+            let failed = (!c.passed).then(|| format!("{}: {}", c.check, c.note));
+            failed.into_iter().chain(c.failed_claims().map(|f| format!("{} ({})", f.title, f.detail)))
+        })
+        .collect();
+    if wrong.is_empty() {
+        return String::new();
+    }
+    // Some agents take the prompt on their command line, whose length is limited.
+    let more = wrong.len().saturating_sub(20);
+    let more = if more == 0 { String::new() } else { format!("; and {more} more") };
+    format!("\n\nThe last check of your build found this to fix: {}{more}.", wrong.iter().take(20).cloned().collect::<Vec<_>>().join("; "))
+}
+
 /// What the builder is told about its own check: each result with its likeness and the bar,
 /// what's still unknown (the checks' and its own open questions), where its pictures are, and
 /// whether it would pass.
@@ -190,7 +222,7 @@ impl Worker {
             let (text, line) = match checked {
                 Ok(checks) => {
                     let line = format!("The builder checked its work: {}.", summary(&checks, good_enough));
-                    let kind_checks = kind.checks(ws);
+                    let kind_checks = kinds::checks_of(ws, kind.as_ref());
                     (report(&checks, good_enough, &open_questions(ws), |c| kinds::can_refine(&kind_checks, c)), line)
                 }
                 Err(e) if e.code == ErrorCode::Cancelled => {

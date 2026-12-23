@@ -59,13 +59,41 @@ pub fn state_dirs(capture: &Path) -> Result<Vec<String>, ToolError> {
 /// when there were none). An unreadable inventory is reported, not treated as empty.
 pub fn pictured_states(ws: &Workspace) -> Result<Vec<String>, ToolError> {
     let mut out = Vec::new();
-    for (dir, v) in state_inventories(ws)? {
+    for (dir, v) in state_inventories(&ws.capture_dir())? {
         let width = v.get("width").and_then(Value::as_u64).map(|w| format!(", {w} px")).unwrap_or_default();
         out.extend(v.get("states").and_then(Value::as_array).into_iter().flatten().filter_map(|s| {
             let file = s.get("file").and_then(Value::as_str)?;
             let label = s.get("label").and_then(Value::as_str).filter(|l| !l.is_empty()).unwrap_or("a control");
             Some(format!("{dir}/{file} ({label}, {}{width})", s.get("kind").and_then(Value::as_str).unwrap_or("menu")))
         }));
+    }
+    Ok(out)
+}
+
+/// What a look at a site found besides its start page, for the README.md of `capture`: its other
+/// pages, and what each menu, pop-up and tab showed once open. Empty when there was nothing more.
+pub fn found_besides(capture: &Path) -> Result<String, ToolError> {
+    let mut out = String::new();
+    let list = capture.join(ROUTES_FILE);
+    let pages: Vec<Route> = if inventory_absent(&list)? { Vec::new() } else { read_inventory(&list)? };
+    if !pages.is_empty() {
+        out.push_str("\n## Its other pages\n\n");
+        out.extend(pages.iter().map(|r| format!("- {}: routes/{}/, README.md first\n", r.path, r.slug)));
+    }
+    let mut opened = String::new();
+    for (dir, v) in state_inventories(capture)? {
+        let width = v.get("width").and_then(Value::as_u64).map(|w| format!(", {w} px")).unwrap_or_default();
+        for s in v.get("states").and_then(Value::as_array).into_iter().flatten() {
+            let text = |k: &str| s.get(k).and_then(Value::as_str).filter(|t| !t.is_empty());
+            let picture = text("file").map(|f| format!(": {dir}/{f}")).unwrap_or_default();
+            let lines: Vec<&str> = s.get("shows").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            let shows = if lines.is_empty() { String::new() } else { format!(". It shows: {}", lines.join(" / ")) };
+            opened.push_str(&format!("- {} ({}{width}){picture}{shows}\n", text("label").unwrap_or("A control"), text("kind").unwrap_or("menu")));
+        }
+    }
+    if !opened.is_empty() {
+        out.push_str("\n## Its menus, pop-ups and tabs, opened one at a time\n\n");
+        out.push_str(&opened);
     }
     Ok(out)
 }
@@ -90,10 +118,10 @@ fn read_inventory<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Tool
 }
 
 /// Read every recorded control inventory before a check opens the preview or replaces results.
-fn state_inventories(ws: &Workspace) -> Result<Vec<(String, Value)>, ToolError> {
+fn state_inventories(capture: &Path) -> Result<Vec<(String, Value)>, ToolError> {
     let mut inventories = Vec::new();
-    for dir in state_dirs(&ws.capture_dir())? {
-        let path = ws.capture_dir().join(&dir).join("states.json");
+    for dir in state_dirs(capture)? {
+        let path = capture.join(&dir).join("states.json");
         // Captures are written before the inventory. An interrupted study can leave
         // pictures without a completed record, just as an absent route list can.
         if inventory_absent(&path)? {
@@ -263,6 +291,12 @@ impl TargetKind for WebsiteKind {
                 states.join(", ")
             ));
         }
+        if !cx.ws.manifest.own_project() {
+            out.push(works::links_brief(copies(cx.ws)));
+        }
+        if copies(cx.ws) {
+            out.push(works::differences_brief(cx.ws));
+        }
         // Product Craft serves the built folder itself, so outside it there was nothing to run (#1590).
         if !cx.ws.manifest.own_project() {
             out.push(HOW_TO_RUN.into());
@@ -271,7 +305,11 @@ impl TargetKind for WebsiteKind {
     }
 
     fn follow_up_sections(&self, cx: &BriefCx) -> Vec<String> {
-        super::website_language::brief(cx.ws)
+        let mut out = super::website_language::brief(cx.ws);
+        if copies(cx.ws) {
+            out.push(works::differences_brief(cx.ws));
+        }
+        out
     }
 
     fn record_requests(&self, ws: &mut Workspace, requests: &[&str]) -> Result<(), ToolError> {
@@ -279,8 +317,13 @@ impl TargetKind for WebsiteKind {
     }
 
     fn checks(&self, ws: &Workspace) -> Vec<Box<dyn Check>> {
-        // A site made from a request alone has nothing to compare with: it must build.
-        if matches!(ws.manifest.target, TargetRef::Website { .. }) { vec![Box::new(WebVisualCheck)] } else { vec![Box::new(BuildCheck)] }
+        // A site made from a request alone has nothing to compare with: it must build, and work. So
+        // must a copy built feature by feature, until its last feature is there to compare.
+        if copies(ws) && works::still_to_build(ws).is_empty() {
+            vec![Box::new(WebVisualCheck)]
+        } else {
+            vec![Box::new(BuildCheck), Box::new(works::SiteWorksCheck)]
+        }
     }
 
     fn refine(&self, check: &CheckResult, sees_pictures: bool) -> String {
@@ -301,6 +344,11 @@ impl TargetKind for WebsiteKind {
             ),
         }
     }
+}
+
+/// Whether the project recreates a website, so its build is held to an original.
+fn copies(ws: &Workspace) -> bool {
+    matches!(ws.manifest.target, TargetRef::Website { .. })
 }
 
 /// How alike two captures' visible text is (`capture.json`'s `text` and `headings`).
@@ -515,23 +563,25 @@ fn health_list(v: &Value, p: &str) -> Vec<Value> {
 }
 
 /// The build's error texts the original doesn't log.
-fn new_errors(original: &Value, built: &Value) -> Vec<String> {
+pub(super) fn new_errors(original: &Value, built: &Value) -> Vec<String> {
     let text = |e: &Value| e.get("text").and_then(Value::as_str).unwrap_or_default().to_string();
     let theirs: Vec<String> = health_list(original, "/health/errors").iter().map(text).collect();
     health_list(built, "/health/errors").iter().map(text).filter(|t| !t.is_empty() && !theirs.contains(t)).collect()
 }
 
-/// The build's failing requests the original doesn't have, by path, as `/logo.png (404)`.
-fn new_failures(original: &Value, built: &Value) -> Vec<String> {
+/// The build's failing requests the original doesn't have, by path, as `/logo.png (404)`. A browser
+/// asks for /favicon.ico by itself, so that one counts only when the page names it.
+pub(super) fn new_failures(original: &Value, built: &Value) -> Vec<String> {
     let path = |f: &Value| {
         let url = f.get("url").and_then(Value::as_str).unwrap_or_default();
         let rest = url.split_once("://").map_or(url, |(_, r)| r);
         rest.find('/').map_or("/".to_string(), |i| rest.get(i..).unwrap_or("/").to_string())
     };
     let theirs: Vec<String> = health_list(original, "/health/failed_requests").iter().map(path).collect();
+    let icon_named = health_list(built, "/meta/icons").iter().any(|i| i.as_str().is_some_and(|i| i.ends_with("/favicon.ico")));
     health_list(built, "/health/failed_requests")
         .iter()
-        .filter(|f| !theirs.contains(&path(f)))
+        .filter(|f| !theirs.contains(&path(f)) && (icon_named || path(f) != "/favicon.ico"))
         .map(|f| {
             let why = f
                 .get("status")
@@ -546,8 +596,9 @@ fn new_failures(original: &Value, built: &Value) -> Vec<String> {
 
 /// What `page` of the build must do, each judged on its own from the two captures: not scroll
 /// sideways at any width where the original doesn't, log no errors and fail no requests the
-/// original doesn't, and have the original's landmarks. A claim is made only when both captures
-/// hold what it needs (older captures make none).
+/// original doesn't, and have the original's landmarks. A claim is made only when the captures
+/// hold what it needs (older captures make none). Clean room doesn't read the original's errors, so
+/// there every error of the build counts.
 pub fn page_claims(page: &str, original: &Value, built: &Value) -> Vec<Claim> {
     let mut out = Vec::new();
     let n = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
@@ -562,9 +613,10 @@ pub fn page_claims(page: &str, original: &Value, built: &Value) -> Vec<Claim> {
             out.push(Claim::new(format!("{page} doesn't scroll sideways at {w} px"), pw <= w + 1, format!("it's {pw} px wide")));
         }
     }
-    if original.get("health").is_some() && built.get("health").is_some() {
+    if built.get("health").is_some() {
         let errors = new_errors(original, built);
-        out.push(Claim::new(format!("{page} logs no errors the original doesn't"), errors.is_empty(), errors.first().cloned().unwrap_or_default()));
+        let beside = if original.get("health").is_some() { " the original doesn't" } else { "" };
+        out.push(Claim::new(format!("{page} logs no errors{beside}"), errors.is_empty(), errors.first().cloned().unwrap_or_default()));
         let failing = new_failures(original, built);
         out.push(Claim::new(
             format!("{page} loads every file it asks for"),
@@ -615,8 +667,18 @@ fn family(stack: &str) -> String {
 }
 
 /// The values of a `design` list (`[{value, count}]`), most used first.
-fn design_values<'a>(capture: &'a Value, key: &str) -> Vec<&'a str> {
+pub(super) fn design_values<'a>(capture: &'a Value, key: &str) -> Vec<&'a str> {
     capture.pointer(&format!("/design/{key}")).and_then(Value::as_array).into_iter().flatten().filter_map(|x| x.get("value").and_then(Value::as_str)).collect()
+}
+
+/// The original's most used colours that the build doesn't use, as `#c8553d (background)`.
+pub(super) fn missing_colours(original: &Value, built: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for (key, what) in [("backgrounds", "background"), ("text_colors", "text")] {
+        let ours = design_values(built, key);
+        out.extend(design_values(original, key).into_iter().take(6).filter(|c| !ours.iter().any(|o| same_colour(c, o))).map(|c| format!("{c} ({what})")));
+    }
+    out
 }
 
 /// What a person sees differ between the original's capture and the build's, for the builder:
@@ -625,12 +687,14 @@ fn design_values<'a>(capture: &'a Value, key: &str) -> Vec<&'a str> {
 /// content column differ (sections are paired by tag and heading, in order). Both are
 /// `capture.json` documents; empty when nothing differs or there's nothing to compare.
 pub fn design_notes(original: &Value, built: &Value) -> Vec<String> {
+    let mut out = colour_and_font_notes(original, built);
+    out.extend(layout_notes(original, built));
+    out
+}
+
+fn colour_and_font_notes(original: &Value, built: &Value) -> Vec<String> {
     let mut out = Vec::new();
-    let mut colours = Vec::new();
-    for (key, what) in [("backgrounds", "background"), ("text_colors", "text")] {
-        let ours = design_values(built, key);
-        colours.extend(design_values(original, key).into_iter().take(6).filter(|c| !ours.iter().any(|o| same_colour(c, o))).map(|c| format!("{c} ({what})")));
-    }
+    let colours = missing_colours(original, built);
     if !colours.is_empty() {
         out.push(format!("colours the original uses that the build doesn't: {}", colours.join(", ")));
     }
@@ -639,6 +703,12 @@ pub fn design_notes(original: &Value, built: &Value) -> Vec<String> {
     {
         out.push(format!("main font: {} in the original, {} in the build", family(a), family(b)));
     }
+    out
+}
+
+/// Where the build's text sizes, spacing and sections differ from the original's.
+fn layout_notes(original: &Value, built: &Value) -> Vec<String> {
+    let mut out = Vec::new();
     for (key, what) in [("font_sizes", "text sizes"), ("spacing", "spacing")] {
         let ours = design_values(built, key);
         let missing: Vec<&str> = design_values(original, key).into_iter().take(8).filter(|v| !ours.contains(v)).collect();
@@ -736,12 +806,13 @@ fn block_diffs(original: &Value, built: &Value) -> Vec<String> {
 }
 
 /// Pair each state the study pictured with the build's: the same kind of control with the same
-/// label, ignoring case and spacing. The build's half is None when it has no such control or
-/// couldn't picture it. Both are `states.json` documents.
+/// label, ignoring case, spacing and an arrow at its end (a build may draw it). The build's half is
+/// None when it has no such control or couldn't picture it. Both are `states.json` documents.
 pub fn pair_states<'a>(original: &'a Value, built: &'a Value) -> Vec<(&'a Value, Option<&'a Value>)> {
     let rows = |v: &'a Value| v.get("states").and_then(Value::as_array).into_iter().flatten().filter(|s| s.get("file").is_some());
     let key = |s: &Value| {
-        let label = s.get("label").and_then(Value::as_str).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let label = s.get("label").and_then(Value::as_str).unwrap_or_default().trim_end_matches(|c: char| !c.is_alphanumeric() && !c.is_ascii());
+        let label = label.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
         (s.get("kind").and_then(Value::as_str).unwrap_or_default().to_string(), label)
     };
     rows(original).map(|o| (o, rows(built).find(|b| key(b) == key(o)))).collect()
@@ -757,7 +828,7 @@ pub fn captured_signed_in(ws: &Workspace) -> bool {
 }
 
 /// Read a JSON file, or None.
-fn read_json(path: &Path) -> Option<Value> {
+pub(super) fn read_json(path: &Path) -> Option<Value> {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
 
@@ -870,12 +941,26 @@ impl Check for WebVisualCheck {
     }
 
     fn run(&self, cx: &mut CheckCx) -> Result<CheckResult, ToolError> {
-        self.run_with_capture(cx, |cx, url, built, widths| {
-            cx.call("web_site_open", json!({"url": url, "settle_ms": 1200, "signed_in": false}))?;
-            cx.call("web_site_capture", json!({"output_directory": built.display().to_string(), "include_html": false, "widths": widths}))?;
-            Ok(())
-        })
+        self.run_with_capture(cx, open_and_capture)
     }
+}
+
+/// Open a page of the build and capture it into `built`, which must not exist yet.
+pub(super) fn open_and_capture(cx: &CheckCx, url: &str, built: &Path, widths: &[u32]) -> Result<(), ToolError> {
+    cx.call("web_site_open", json!({"url": url, "settle_ms": 1200, "signed_in": false}))?;
+    cx.call("web_site_capture", json!({"output_directory": built.display().to_string(), "include_html": false, "widths": widths}))?;
+    Ok(())
+}
+
+/// Where this round's captures of the build go, cleared of an earlier run's. The capture makes the
+/// folder itself, inside one that exists.
+pub(super) fn fresh_round_dir(ws: &Workspace, round: u32) -> Result<PathBuf, ToolError> {
+    let out = ws.checks_dir().join(format!("round-{round}"));
+    if out.exists() {
+        let _ = std::fs::remove_dir_all(&out);
+    }
+    std::fs::create_dir_all(ws.checks_dir()).map_err(|e| ToolError::io(ws.checks_dir().display(), e))?;
+    Ok(out)
 }
 
 impl WebVisualCheck {
@@ -886,18 +971,16 @@ impl WebVisualCheck {
     ) -> Result<CheckResult, ToolError> {
         let (ws, round) = (cx.ws, cx.round);
         let recorded_routes = routes(ws)?;
-        let recorded_states = state_inventories(ws)?;
+        let recorded_states = state_inventories(&ws.capture_dir())?;
         let settings = cx.build_settings();
         let widths = settings.widths();
         let Some(site) = site_dir(&ws.app_dir()) else {
             return Ok(CheckResult::new(self.id(), round, false, missing_site_note(ws.app_place(), app_is_empty(ws))));
         };
         let base = cx.serve_preview(&site)?;
-        let out = ws.checks_dir().join(format!("round-{round}"));
-        if out.exists() {
-            let _ = std::fs::remove_dir_all(&out);
-        }
-        std::fs::create_dir_all(ws.checks_dir()).map_err(|e| ToolError::io(ws.checks_dir().display(), e))?;
+        let out = fresh_round_dir(ws, round)?;
+        let asked = works::Asked::read(ws);
+        let mut seen: Vec<works::Seen> = Vec::new();
         // The start page, then every other page studied: the same path on the build.
         let mut pages = vec![("start page".to_string(), String::new(), base.clone())];
         for r in recorded_routes {
@@ -943,13 +1026,22 @@ impl WebVisualCheck {
             claims.extend(content.claim);
             unknowns.extend(content.unknown);
             let mut text = content.note.map(|n| format!("; {n}")).unwrap_or_default();
+            let path = if dir.is_empty() { "/" } else { name.as_str() };
+            if let Some(built) = &b {
+                if let Some(original) = &o {
+                    claims.extend(works::copy_claims(&page, path, original, built, &asked));
+                }
+                seen.push(works::Seen { page: page.clone(), path: path.to_string(), original: o.clone(), built: built.clone() });
+            }
             if per_width.is_empty() {
                 notes.push(format!("{name}: couldn't be compared{text}"));
                 continue;
             }
             let score = per_width.iter().map(|p| p.1).sum::<f64>() / per_width.len() as f64;
             scores.push(score);
-            likeness.push(PageLikeness { name: name.clone(), dir: dir.clone(), similarity: score });
+            if !asked.own_art {
+                likeness.push(PageLikeness { name: name.clone(), dir: dir.clone(), similarity: score });
+            }
             let widths = per_width
                 .iter()
                 .map(|(w, s, l, d, hb, ha)| format!("{w} px: {s:.0}% alike (layout {l:.0}%, detail {d:.0}%; page height {hb} vs {ha} px)"))
@@ -963,7 +1055,7 @@ impl WebVisualCheck {
                     [structure_likeness(&o, &b).map(|s| s.note())]
                         .into_iter()
                         .flatten()
-                        .chain(design_notes(&o, &b))
+                        .chain(if asked.own_art { layout_notes(&o, &b) } else { design_notes(&o, &b) })
                         .chain(health_notes_with_language(
                             &o,
                             &b,
@@ -974,7 +1066,11 @@ impl WebVisualCheck {
                 }
                 _ => String::new(),
             });
-            notes.push(if pages.len() == 1 { format!("{widths}{text}") } else { format!("{name}: {score:.0}% ({widths}{text})") });
+            notes.push(match (asked.own_art, pages.len()) {
+                (true, _) => format!("{name}: laid out beside the original{text}"),
+                (false, 1) => format!("{widths}{text}"),
+                (false, _) => format!("{name}: {score:.0}% ({widths}{text})"),
+            });
         }
         if scores.is_empty() {
             return Ok(CheckResult {
@@ -983,6 +1079,20 @@ impl WebVisualCheck {
                 ..CheckResult::new(self.id(), round, false, format!("The build couldn't be compared with the original. {}", notes.join(" | ")))
             });
         }
+        // Pages the build links to that the study didn't see are the build's all the same.
+        let studied = seen.len();
+        let first = widths.first().copied().unwrap_or(1440);
+        let dead = works::follow_links(&site, &base, &mut seen, works::LINKED_PAGES, |r| {
+            let dir = out.join("linked").join(&r.slug);
+            std::fs::create_dir_all(out.join("linked")).map_err(|e| ToolError::io(out.display(), e))?;
+            capture(cx, &r.url, &dir, &[first])?;
+            Ok(read_json(&dir.join("capture.json")))
+        })?;
+        for s in seen.iter().skip(studied) {
+            claims.extend(works::alone_claims(&s.page, &s.built));
+        }
+        claims.push(works::links_claim(&dead));
+        notes.extend(asked.refused.iter().cloned());
         for (dir, original) in recorded_states {
             notes.extend(states_note(cx, &base, &out, &dir, &original, &mut unknowns, &mut claims)?);
         }
@@ -996,7 +1106,18 @@ impl WebVisualCheck {
         let avg = scores.iter().sum::<f64>() / scores.len() as f64;
         // One page needs no list; with several, each one's likeness is kept for the project page.
         let pages = if likeness.len() > 1 { likeness } else { Vec::new() };
-        Ok(CheckResult { similarity: Some(avg), artifacts, pages, unknowns, claims, ..CheckResult::new(self.id(), round, true, notes.join(" | ")) })
+        // Asked to look different, it isn't held to looking alike; everything else still counts.
+        let good_enough = asked.quote(works::What::Look, "/").map(|_| 0.0);
+        Ok(CheckResult {
+            // With art of its own there is no look to be near to.
+            similarity: (!asked.own_art).then_some(avg),
+            good_enough,
+            artifacts,
+            pages,
+            unknowns,
+            claims,
+            ..CheckResult::new(self.id(), round, true, notes.join(" | "))
+        })
     }
 }
 
@@ -1097,6 +1218,11 @@ mod tests {
         assert!(missing_site_note("app/", true).starts_with("app/ has no files yet"));
         std::fs::write(ws.app_dir().join("package.json"), "{}").unwrap();
         assert!(!folder_is_empty(&ws.app_dir()));
+        // A studied project has its docs, and what is kept out of git, before any code.
+        let studied = d.path().join("studied");
+        std::fs::create_dir_all(studied.join("docs").join("specs")).unwrap();
+        std::fs::write(studied.join(".gitignore"), "/Original/\n").unwrap();
+        assert!(folder_is_empty(&studied));
         assert!(!missing_site_note("app/", false).contains("has no files"));
         assert!(folder_is_empty(&d.path().join("never-made")), "a missing folder is empty");
     }

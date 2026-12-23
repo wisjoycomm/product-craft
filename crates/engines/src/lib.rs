@@ -437,6 +437,8 @@ mod tests {
             .env("PATH", &path_empty)
             .env("USERPROFILE", &home)
             .env("ProgramFiles", &pf)
+            // Windows sets ProgramFiles from this one when a program starts.
+            .env("ProgramW6432", &pf)
             .env("ProgramFiles(x86)", &pf86)
             .env("LOCALAPPDATA", &local)
             .env(INNER_STORE, &store)

@@ -5,12 +5,15 @@
 //! ```text
 //! ---
 //! feature: Web chat
-//! status: approved          # draft · needs_approval · approved · building · built · failing · done
+//! status: approved          # draft · needs_approval · approved · building · blocked · built · failing · done · released
 //! review_rounds: 2
 //! area: frontend            # what kind of work it is: who builds it (optional)
 //! builder: Codex            # the AI that builds it, chosen for this feature (optional)
 //! last_build: 2026-12-21 · a1b2c3d · ready: 5 of 5 checks passed   # written by its builds
+//! last_review: 2026-12-21 · passed: read by Claude Opus, docs/reviews/web-chat-build-1.md   # written by its builds
 //! last_test: 2026-12-21 · a1b2c3d · passed 7 of 7 · docs/tests/runs/…   # written by its tests
+//! release: 2026-12-22-090000   # the release its last build is in ([`crate::releases`])
+//! last_release_test: 2026-12-22 · passed on Pixel 8 · docs/tests/runs/…   # written by its test on a real device
 //! ---
 //! # Web chat
 //! …the spec…
@@ -39,7 +42,7 @@
 //! written from the specs after every change here and when the project is read, so it never
 //! drifts and a merge conflict in it mends itself; a `PLAN.md` the person wrote is left alone.
 
-use product_craft_evidence::ToolError;
+use product_craft_evidence::{ErrorCode, ToolError};
 use product_craft_platform::write_atomic;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -62,12 +65,16 @@ pub enum FeatureStatus {
     Queued,
     /// Its build started and hasn't ended yet.
     Building,
+    /// Its build stopped to ask for a change to the architecture; it goes on once the person answers.
+    Blocked,
     /// Its build ended ready; its test hasn't passed it yet (or couldn't check everything).
     Built,
     /// Its last build or test failed: `last_build` or `last_test` says why. Build it again to retry.
     Failing,
-    /// Its test passed: every acceptance case and picture checked.
+    /// Its test passed in development: every acceptance case and picture checked where it's built.
     Done,
+    /// It passed on a real device too, in the project's newest release.
+    Released,
 }
 
 impl FeatureStatus {
@@ -78,15 +85,22 @@ impl FeatureStatus {
             Self::Approved => "approved",
             Self::Queued => "queued",
             Self::Building => "building",
+            Self::Blocked => "blocked",
             Self::Built => "built",
             Self::Failing => "failing",
             Self::Done => "done",
+            Self::Released => "released",
         }
+    }
+
+    /// Its test passed, in development at least: it can go in a release.
+    pub fn tested(self) -> bool {
+        matches!(self, Self::Done | Self::Released)
     }
 
     /// The person agreed to the spec: approved, being built or built.
     pub fn agreed(self) -> bool {
-        matches!(self, Self::Approved | Self::Queued | Self::Building | Self::Built | Self::Failing | Self::Done)
+        !matches!(self, Self::Draft | Self::NeedsApproval)
     }
 
     fn parse(s: &str) -> Self {
@@ -94,9 +108,11 @@ impl FeatureStatus {
             "approved" => Self::Approved,
             "queued" => Self::Queued,
             "building" => Self::Building,
+            "blocked" => Self::Blocked,
             "built" => Self::Built,
             "failing" => Self::Failing,
             "done" => Self::Done,
+            "released" => Self::Released,
             "needs_approval" => Self::NeedsApproval,
             _ => Self::Draft,
         }
@@ -147,14 +163,44 @@ pub struct Feature {
     /// When its last build ended, at which commit, and how: written by its builds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_build: Option<String>,
+    /// When another AI last read what its build changed, how that ended and the report: written by
+    /// its builds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_review: Option<String>,
     /// When its last test ran, at which commit, its result and its report: written by its tests.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_test: Option<String>,
+    /// The release its last build is in ([`crate::releases`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release: Option<String>,
+    /// When its last build was tested on a real device, as people get it, and how that ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_release_test: Option<String>,
     /// The pictures its screens are compared with (`Reference images`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<RefImage>,
     pub path: PathBuf,
 }
+
+impl Feature {
+    /// Its last build hasn't passed its review, so it isn't done whatever its test says. A feature
+    /// built before builds were reviewed has nothing recorded, and keeps what it had.
+    pub fn review_open(&self) -> bool {
+        self.last_review.as_deref().is_some_and(|r| !r.contains(REVIEW_PASSED))
+    }
+
+    /// What was found wrong with its last build, each saying where the report is: by its test, by
+    /// its test on a real device, by its review.
+    pub fn found_wrong(&self) -> Vec<&str> {
+        let failed = |t: &&str| t.contains("· failed");
+        let tests = [self.last_test.as_deref(), self.last_release_test.as_deref()].into_iter().flatten().filter(failed);
+        tests.chain(self.last_review.as_deref().filter(|r| r.contains(REVIEW_TO_FIX))).collect()
+    }
+}
+
+/// How `last_review` says that nothing has to be fixed.
+const REVIEW_PASSED: &str = "· passed:";
+const REVIEW_TO_FIX: &str = "· to fix:";
 
 /// The priority of a spec that names none.
 const DEFAULT_PRIORITY: u8 = 2;
@@ -168,7 +214,10 @@ struct Spec {
     area: Option<String>,
     builder: Option<String>,
     last_build: Option<String>,
+    last_review: Option<String>,
     last_test: Option<String>,
+    release: Option<String>,
+    last_release_test: Option<String>,
     body: String,
 }
 
@@ -182,7 +231,10 @@ fn parse(text: &str) -> Spec {
         area: None,
         builder: None,
         last_build: None,
+        last_review: None,
         last_test: None,
+        release: None,
+        last_release_test: None,
         body: text.clone(),
     };
     if let Some(rest) = text.strip_prefix("---\n")
@@ -198,7 +250,10 @@ fn parse(text: &str) -> Spec {
                 "priority" => spec.priority = value.parse().ok().filter(|p| (1..=3).contains(p)),
                 "builder" if !value.is_empty() => spec.builder = Some(value.to_string()),
                 "last_build" if !value.is_empty() => spec.last_build = Some(value.to_string()),
+                "last_review" if !value.is_empty() => spec.last_review = Some(value.to_string()),
                 "last_test" if !value.is_empty() => spec.last_test = Some(value.to_string()),
+                "release" if !value.is_empty() => spec.release = Some(value.to_string()),
+                "last_release_test" if !value.is_empty() => spec.last_release_test = Some(value.to_string()),
                 _ => {}
             }
         }
@@ -210,14 +265,17 @@ fn parse(text: &str) -> Spec {
 fn render(title: &str, spec: &Spec) -> String {
     let optional = |key: &str, v: &Option<String>| v.as_ref().map(|v| format!("{key}: {v}\n")).unwrap_or_default();
     format!(
-        "---\nfeature: {title}\nstatus: {}\nreview_rounds: {}\n{}{}{}{}{}---\n{}",
+        "---\nfeature: {title}\nstatus: {}\nreview_rounds: {}\n{}{}{}{}{}{}{}{}---\n{}",
         spec.status.word(),
         spec.review_rounds,
         spec.priority.map(|p| format!("priority: {p}\n")).unwrap_or_default(),
         optional("area", &spec.area),
         optional("builder", &spec.builder),
         optional("last_build", &spec.last_build),
+        optional("last_review", &spec.last_review),
         optional("last_test", &spec.last_test),
+        optional("release", &spec.release),
+        optional("last_release_test", &spec.last_release_test),
         spec.body
     )
 }
@@ -252,7 +310,10 @@ pub fn read(path: &Path) -> Result<Feature, ToolError> {
         builder: spec.builder,
         images: ref_images(&spec.body, path),
         last_build: spec.last_build,
+        last_review: spec.last_review,
         last_test: spec.last_test,
+        release: spec.release,
+        last_release_test: spec.last_release_test,
         path: path.to_path_buf(),
     })
 }
@@ -278,7 +339,7 @@ fn ref_images(body: &str, spec: &Path) -> Vec<RefImage> {
             _ => continue,
         };
         let path = path.trim().trim_matches('`').replace('\\', "/");
-        let full = path.split('/').filter(|p| !p.is_empty()).fold(app.to_path_buf(), |p, part| p.join(part));
+        let full = doc_path(app, &path);
         let files = if path.contains("..") {
             0
         } else if full.is_dir() {
@@ -289,6 +350,19 @@ fn ref_images(body: &str, spec: &Path) -> Vec<RefImage> {
         out.push(RefImage { exists: files > 0, files, path, kind, screen: screen.trim_start_matches(':').trim().to_string() });
     }
     out
+}
+
+/// Where a file a doc names is: in the app's folder, or, when that is the project's `app/`, from
+/// the project folder for what's named from there: `app/…`, and `capture/…` and `reference/…`, what
+/// was seen of the original and the pictures the person gave of it.
+pub fn doc_path(app: &Path, path: &str) -> PathBuf {
+    let from = |dir: &Path| path.split('/').filter(|p| !p.is_empty()).fold(dir.to_path_buf(), |p, part| p.join(part));
+    let own = from(app);
+    let beside = ["app/", "capture/", "reference/"].iter().any(|dir| path.starts_with(dir));
+    match app.parent().filter(|_| app.ends_with("app") && beside && !own.exists()) {
+        Some(project) => from(project),
+        None => own,
+    }
 }
 
 /// The pictures in `dir` and the folders under it.
@@ -328,7 +402,7 @@ pub fn list(app: &Path) -> Vec<Feature> {
 pub fn find(app: &Path, name: &str) -> Result<Feature, ToolError> {
     let wanted = slug(name);
     list(app).into_iter().find(|f| f.slug == name || f.slug == wanted).ok_or_else(|| {
-        ToolError::new(product_craft_evidence::ErrorCode::NotFound, format!("No feature named {name:?}."))
+        ToolError::new(ErrorCode::NotFound, format!("No feature named {name:?}."))
             .with_remediation("List them with project_features_list, or add one with project_feature_add.")
     })
 }
@@ -356,7 +430,10 @@ pub fn add(app: &Path, title: &str, request: Option<&str>) -> Result<Feature, To
         area: None,
         builder: None,
         last_build: None,
+        last_review: None,
         last_test: None,
+        release: None,
+        last_release_test: None,
         body: format!("# {title}\n{asked}"),
     };
     write_atomic(&path, render(title, &spec).as_bytes())?;
@@ -455,6 +532,11 @@ pub fn queue_all(app: &Path) -> Result<Vec<Feature>, ToolError> {
     Ok(list(app).into_iter().filter(|f| f.status == FeatureStatus::Queued).collect())
 }
 
+/// The features not built yet, besides the one being built. A failing one counts: it's built again.
+pub fn still_to_build(app: &Path) -> Vec<Feature> {
+    list(app).into_iter().filter(|f| !matches!(f.status, FeatureStatus::Building | FeatureStatus::Built) && !f.status.tested()).collect()
+}
+
 /// The queued feature to build next.
 pub fn next_queued(app: &Path) -> Option<Feature> {
     list(app).into_iter().find(|f| f.status == FeatureStatus::Queued)
@@ -479,15 +561,25 @@ fn plan_beside(spec: &Path) {
 /// Each keeps when, at which commit and how in `last_build`; a ready one is built (its test makes it
 /// done), the others failing.
 pub fn record_build(app: &Path, ready: bool, note: &str) -> Result<Vec<Feature>, ToolError> {
+    let (status, how) = if ready { (FeatureStatus::Built, "ready") } else { (FeatureStatus::Failing, "failed") };
+    end_build(app, status, how, note)
+}
+
+/// The features that were building stop until the person answers ([`crate::architecture`]).
+pub(crate) fn record_blocked(app: &Path, note: &str) -> Result<Vec<Feature>, ToolError> {
+    end_build(app, FeatureStatus::Blocked, "stopped", note)
+}
+
+fn end_build(app: &Path, status: FeatureStatus, how: &str, note: &str) -> Result<Vec<Feature>, ToolError> {
     let building: Vec<Feature> = list(app).into_iter().filter(|f| f.status == FeatureStatus::Building).collect();
     if building.is_empty() {
         return Ok(building);
     }
     let (_, date, _) = crate::journal::now_utc();
     let commit = head_commit(app).map(|c| format!(" · {c}")).unwrap_or_default();
-    let note: String = note.lines().next().unwrap_or_default().trim().chars().take(160).collect();
-    let line = format!("{date}{commit} · {}: {note}", if ready { "ready" } else { "failed" });
-    let status = if ready { FeatureStatus::Built } else { FeatureStatus::Failing };
+    let note = note.lines().next().unwrap_or_default().trim();
+    let note: String = note.strip_prefix("Ready: ").unwrap_or(note).chars().take(160).collect();
+    let line = format!("{date}{commit} · {how}: {note}");
     building
         .iter()
         .map(|f| {
@@ -495,6 +587,9 @@ pub fn record_build(app: &Path, ready: bool, note: &str) -> Result<Vec<Feature>,
             let mut spec = parse(&text);
             spec.status = status;
             spec.last_build = Some(line.clone());
+            // No release holds this build.
+            spec.release = None;
+            spec.last_release_test = None;
             write_atomic(&f.path, render(&f.title, &spec).as_bytes())?;
             read(&f.path)
         })
@@ -502,11 +597,40 @@ pub fn record_build(app: &Path, ready: bool, note: &str) -> Result<Vec<Feature>,
         .inspect(|_| write_plan(app))
 }
 
+/// How the reading of what a feature's build changed ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Review {
+    /// Nothing has to be fixed.
+    Passed,
+    /// Something has to be fixed before the feature is done.
+    ToFix,
+    /// Nobody read it.
+    NotRead,
+}
+
+/// Keep how the review of a feature's build ended; `note` says who read it and where what they
+/// found is written, or why nobody did. Until it passes the feature isn't done ([`Feature::review_open`]).
+pub fn record_review(feature: &Feature, review: Review, note: &str) -> Result<Feature, ToolError> {
+    let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = parse(&text);
+    let (_, date, _) = crate::journal::now_utc();
+    let how = match review {
+        Review::Passed => REVIEW_PASSED,
+        Review::ToFix => REVIEW_TO_FIX,
+        Review::NotRead => "· not reviewed:",
+    };
+    let note: String = note.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
+    spec.last_review = Some(format!("{date} {how} {note}"));
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
+    read(&feature.path)
+}
+
 /// How a feature's test ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TestVerdict {
-    /// Every case was checked and passed: the feature is done.
+    /// Every case was checked and passed: the feature is done, once its review passed too.
     Passed,
     /// A case failed: the feature is failing, to build again.
     Failed,
@@ -523,6 +647,7 @@ pub fn record_test(feature: &Feature, verdict: TestVerdict, line: &str) -> Resul
     let commit = head_commit(app).map(|c| format!(" · {c}")).unwrap_or_default();
     spec.last_test = Some(format!("{date}{commit} · {line}"));
     match verdict {
+        TestVerdict::Passed if feature.review_open() || feature.status.tested() => {}
         TestVerdict::Passed => spec.status = FeatureStatus::Done,
         TestVerdict::Failed => spec.status = FeatureStatus::Failing,
         TestVerdict::Unmeasured => {}
@@ -530,6 +655,41 @@ pub fn record_test(feature: &Feature, verdict: TestVerdict, line: &str) -> Resul
     write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
     plan_beside(&feature.path);
     read(&feature.path)
+}
+
+/// Keep the result of a feature's test on a real device (`line`: the device, counts and report):
+/// only for what a release holds. Passed is released, failed is failing.
+pub fn record_release_test(feature: &Feature, verdict: TestVerdict, line: &str) -> Result<Feature, ToolError> {
+    let text = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = parse(&text);
+    if spec.release.is_none() || !spec.status.tested() {
+        return Err(ToolError::new(ErrorCode::BadInput, format!("\"{}\" isn't in a release as it is now.", feature.title))
+            .with_remediation("Test it in development first, then make a release: a real device is for what people will get."));
+    }
+    let (_, date, _) = crate::journal::now_utc();
+    spec.last_release_test = Some(format!("{date} · {line}"));
+    match verdict {
+        TestVerdict::Passed => spec.status = FeatureStatus::Released,
+        TestVerdict::Failed => spec.status = FeatureStatus::Failing,
+        TestVerdict::Unmeasured => {}
+    }
+    write_atomic(&feature.path, render(&feature.title, &spec).as_bytes())?;
+    plan_beside(&feature.path);
+    read(&feature.path)
+}
+
+/// The features `slugs` are in the release `name` now. What was tested on a device before was
+/// another release, so each waits for that test again.
+pub(crate) fn released(app: &Path, slugs: &[String], name: &str) -> Result<(), ToolError> {
+    for f in list(app).into_iter().filter(|f| f.status.tested() && slugs.contains(&f.slug)) {
+        let text = std::fs::read_to_string(&f.path).map_err(|e| ToolError::io(f.path.display(), e))?;
+        let mut spec = parse(&text);
+        spec.status = FeatureStatus::Done;
+        spec.release = Some(name.to_string());
+        write_atomic(&f.path, render(&f.title, &spec).as_bytes())?;
+    }
+    write_plan(app);
+    Ok(())
 }
 
 /// The items under a spec's `Acceptance cases` heading: its bullets and numbered lines.
@@ -567,7 +727,7 @@ pub fn pictures(f: &Feature) -> String {
 }
 
 /// The short id of the commit `app` is at, when it's a git checkout.
-fn head_commit(app: &Path) -> Option<String> {
+pub(crate) fn head_commit(app: &Path) -> Option<String> {
     let out = product_craft_platform::process::Process::new("git")
         .args(["rev-parse", "--short", "HEAD"])
         .cwd(app)
@@ -595,25 +755,27 @@ pub fn write_plan(app: &Path) {
     }
     let rank = |s: FeatureStatus| match s {
         FeatureStatus::Building => 0,
-        FeatureStatus::Queued => 1,
-        FeatureStatus::Failing => 2,
-        FeatureStatus::Built => 3,
-        FeatureStatus::NeedsApproval => 4,
-        FeatureStatus::Approved => 5,
-        FeatureStatus::Draft => 6,
-        FeatureStatus::Done => 7,
+        FeatureStatus::Blocked => 1,
+        FeatureStatus::Queued => 2,
+        FeatureStatus::Failing => 3,
+        FeatureStatus::Built => 4,
+        FeatureStatus::NeedsApproval => 5,
+        FeatureStatus::Approved => 6,
+        FeatureStatus::Draft => 7,
+        FeatureStatus::Done => 8,
+        FeatureStatus::Released => 9,
     };
     let mut sorted: Vec<&Feature> = all.iter().collect();
     sorted.sort_by_key(|f| rank(f.status));
-    let (done, open): (Vec<&Feature>, Vec<&Feature>) = sorted.into_iter().partition(|f| f.status == FeatureStatus::Done);
+    let (done, open): (Vec<&Feature>, Vec<&Feature>) = sorted.into_iter().partition(|f| f.status.tested());
     let cell = |v: &Option<String>| v.as_deref().unwrap_or("-").replace('|', "/");
     let table = |rows: &[&Feature]| {
         let mut s = String::from(
-            "| Feature | Status | Priority | Area | Built by | Pictures | Last build | Last test | Spec |\n|---|---|---|---|---|---|---|---|---|\n",
+            "| Feature | Status | Priority | Area | Built by | Pictures | Last build | Last review | Last test | On a real device | Spec |\n|---|---|---|---|---|---|---|---|---|---|---|\n",
         );
         for f in rows {
             s.push_str(&format!(
-                "| {} | {} | {} | {} | {} | {} | {} | {} | [spec](specs/{}.md) |\n",
+                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | [spec](specs/{}.md) |\n",
                 f.title.replace('|', "/"),
                 f.status.word(),
                 f.priority,
@@ -621,7 +783,9 @@ pub fn write_plan(app: &Path) {
                 cell(&f.builder),
                 pictures(f),
                 cell(&f.last_build),
+                cell(&f.last_review),
                 cell(&f.last_test),
+                cell(&f.last_release_test),
                 f.slug
             ));
         }
@@ -728,6 +892,19 @@ mod tests {
         std::fs::write(d.path().join("docs/PLAN.md"), "# My own plan\n").unwrap();
         add(d.path(), "Export", None).unwrap();
         assert_eq!(plan(), "# My own plan\n", "a plan the person wrote is never written over");
+    }
+
+    #[test]
+    fn a_feature_is_done_only_when_its_review_passed_too() {
+        let d = tempfile::tempdir().unwrap();
+        let f = add(d.path(), "Web chat", None).unwrap();
+        let f = set_status(&f, FeatureStatus::Built, false).unwrap();
+        for open in [Review::NotRead, Review::ToFix] {
+            let f = record_review(&f, open, "Claude, docs/reviews/web-chat-build-1.md").unwrap();
+            assert_eq!(record_test(&f, TestVerdict::Passed, "3 of 3").unwrap().status, FeatureStatus::Built, "{open:?}");
+        }
+        let read = record_review(&f, Review::Passed, "Claude, docs/reviews/web-chat-build-2.md").unwrap();
+        assert_eq!(record_test(&read, TestVerdict::Passed, "3 of 3").unwrap().status, FeatureStatus::Done);
     }
 
     #[test]

@@ -56,6 +56,17 @@
         ]
       }
     },
+    "architecture": {
+      "description": "The architecture the person approved (`docs/architecture.md` in the app's folder), which\nevery build is held to. The person's, like the budget. An older build drops it when it\nsaves; the person is then asked to approve it again before anything more is built, so\nnothing is lost unseen and the format version stays.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ArchitectureApproval"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "asset_budget_usd": {
       "description": "What generated pictures and 3D models may cost before the person is asked (US dollars).",
       "type": "number",
@@ -124,6 +135,10 @@
       "description": "The builder has read the original's code (a decompiled function) in this project, in any run.\nDeep mode reminds a builder that hasn't; kept here because every request starts a new run, so\na run-only flag repeated the reminder after each request. An older build drops it when it\nsaves, which costs at most one more reminder, so the format version stays.",
       "type": "boolean"
     },
+    "docs_first": {
+      "description": "It started with its docs, not with a build: until the person approves a spec, what they\nwrite is for the docs and nothing is built. An older build drops it when it saves; what\nthey write then builds at once, as it did before this, so the format version stays.",
+      "type": "boolean"
+    },
     "generate_assets": {
       "description": "The person lets the builder generate pictures and 3D models (paid, so off until they turn\nit on; it also needs a key for an asset provider).",
       "type": "boolean",
@@ -133,6 +148,17 @@
       "description": "The agent's last plain-words summary, shown when the project is reopened.",
       "type": "string",
       "default": ""
+    },
+    "likeness": {
+      "description": "How near to those it is to be; none: never asked (a project from before that, or one with\nnothing to take after).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Likeness"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "limits_to_tell": {
       "description": "What the project's next build first tells the person about its build limits; none once\nthey were told. A new project starts with `new` (set where the app, CLI and MCP make one), a\nproject from before version 10 with `changed`. The person's, like the spending limit.",
@@ -158,6 +184,13 @@
       "description": "One line on what's happening or what went wrong.",
       "type": "string",
       "default": ""
+    },
+    "other_originals": {
+      "description": "What else it takes after, besides `target`: the study looks at each of them too. The\nperson's, like the budget, and so is `likeness`. An older build drops both when it saves:\na later study then looks at `target` alone, so the format version stays.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TargetRef"
+      }
     },
     "questions": {
       "description": "What the builder's questions get in this project; none: the app's default\n(`Settings::questions`). The person's, like the budget.",
@@ -189,6 +222,17 @@
     "status": {
       "$ref": "#/$defs/Status",
       "default": "new"
+    },
+    "study": {
+      "description": "The study of its docs that is going on. Still here when nothing runs, it was cut off (the\napp or the computer closed), and the same can be asked again. An older build drops it.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StudyAsked"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "target": {
       "$ref": "#/$defs/TargetRef"
@@ -250,6 +294,31 @@
           "type": "string",
           "const": "refuse"
         }
+      ]
+    },
+    "ArchitectureApproval": {
+      "description": "The person's approval of how a project is put together.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "description": "The day they approved it (UTC).",
+          "type": "string"
+        },
+        "digest": {
+          "description": "Names the text they approved.",
+          "type": "string"
+        },
+        "known": {
+          "description": "What the code already did outside it then, which they accepted with it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "digest",
+        "date"
       ]
     },
     "BuildStage": {
@@ -393,6 +462,21 @@
         "passed"
       ]
     },
+    "Likeness": {
+      "description": "How near a product is to be to what it takes after, as the person chose when it was made.",
+      "oneOf": [
+        {
+          "description": "The same: what it does and how it looks.",
+          "type": "string",
+          "const": "same"
+        },
+        {
+          "description": "It does the same, laid out the same, with pictures, models and sounds of our own.",
+          "type": "string",
+          "const": "own_art"
+        }
+      ]
+    },
     "LimitsToTell": {
       "description": "What a project still has to be told about its build limits before its next build (R5.3).",
       "oneOf": [
@@ -467,6 +551,30 @@
           "const": "needs_you"
         }
       ]
+    },
+    "StudyAsked": {
+      "description": "What a study of a project's docs was asked for (`project_study`).",
+      "type": "object",
+      "properties": {
+        "architecture": {
+          "description": "Only docs/architecture.md.",
+          "type": "boolean"
+        },
+        "feature": {
+          "description": "Only this feature's spec.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "description": "The person's notes on the docs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
     },
     "TargetRef": {
       "description": "What is being rebuilt.",

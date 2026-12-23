@@ -1,0 +1,5 @@
+# Every project starts with its docs, and you approve how it is put together
+
+What changed: "Make something" is one screen for every project, and Start first studies it: the docs, a spec per feature and docs/architecture.md, which says what the project's parts are and which libraries it uses. No feature is built before you approved its spec and the architecture. The parts and libraries the new features need are in it too, marked as planned, so you approve them once and not at every build. A program then holds every build to that architecture, and another AI reads what each build changed. A build that needs something outside it stops and asks you. The app no longer has a quick build that skips the docs. A study that was cut off (the app or the computer closed) offers to study again with what you asked for; it used to offer to carry on a build.
+Why: with several AIs building, each one put the project together its own way, and nobody was asked.
+How to change it back: a project without specs is built as before from the command line, with `product-craft-cli rebuild`, or by an agent over MCP. For a project with specs there is no way around the approval.

@@ -25,10 +25,26 @@ pub enum Screen {
     Workbench,
 }
 
+/// One more thing a draft takes after.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Also {
+    pub original: TargetRef,
+    /// Added as a game ([`MakeDraft::game`]).
+    #[serde(default)]
+    pub game: bool,
+}
+
 /// What the person is about to make (the Home prompt).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MakeDraft {
+    /// What it's made after; with several, the one its app is compared with.
     pub target: TargetRef,
+    /// What else it takes after: looked at too.
+    #[serde(default)]
+    pub also: Vec<Also>,
+    /// It works like those with art of its own, instead of looking the same too.
+    #[serde(default)]
+    pub own_art: bool,
     /// The address being typed for a website target.
     pub url: String,
     pub request: String,
@@ -46,15 +62,15 @@ pub struct MakeDraft {
     /// The builder may generate pictures and 3D models for this game (saved with the project).
     #[serde(default)]
     pub generate_assets: bool,
-    /// The person chose to build without Ghidra (Deep mode with the built-in decompiler) this time.
+    /// The person chose to go on without Ghidra (Deep mode with the built-in decompiler) this time.
     #[serde(default)]
     pub skip_ghidra: bool,
-    /// The front door is on "Just look inside" rather than "Make my own version".
+    /// The front door is on "Just look inside" rather than "Make something".
     #[serde(default)]
     pub look: bool,
-    /// The front door is on "Work on my project": the person's own folder, edited in place.
-    #[serde(default)]
-    pub mine: bool,
+    /// The box for the person's own words was opened, or written in.
+    #[serde(skip)]
+    pub say: bool,
     /// The folder the person picked for the project (else a new one in the projects folder).
     #[serde(default)]
     pub folder: Option<PathBuf>,
@@ -83,6 +99,8 @@ impl Default for MakeDraft {
     fn default() -> Self {
         MakeDraft {
             target: TargetRef::None,
+            also: Vec::new(),
+            own_art: false,
             url: String::new(),
             request: String::new(),
             editing_url: false,
@@ -92,7 +110,7 @@ impl Default for MakeDraft {
             generate_assets: false,
             skip_ghidra: false,
             look: false,
-            mine: false,
+            say: false,
             folder: None,
             folder_files: None,
             folder_stack: None,
@@ -426,6 +444,10 @@ pub enum Modal {
     PinRename(PathBuf, u32),
     /// Remove a pin? (Its copy can't be brought back.)
     PinDelete(PathBuf, u32),
+    /// How the person's own try of a feature or a release went (`UiState::tried`).
+    Tried,
+    /// What the open project takes after (`UiState::takes_after`).
+    TakesAfter,
 }
 
 /// The command palette.
@@ -511,6 +533,12 @@ pub struct UiState {
     /// What the Pin dialog is choosing.
     #[serde(skip)]
     pub pin_draft: crate::pins::PinDraft,
+    /// What the person is saying about their own try of a feature or a release.
+    #[serde(skip)]
+    pub tried: crate::release_view::TriedDraft,
+    /// What the open project is to take after, while the person changes it.
+    #[serde(skip)]
+    pub takes_after: crate::takes_after_view::TakesAfterDraft,
     /// The name being typed in the Rename dialog.
     #[serde(default)]
     pub rename_input: String,
@@ -740,6 +768,8 @@ impl Default for UiState {
             just_ask: false,
             plan_height: None,
             pin_draft: Default::default(),
+            tried: Default::default(),
+            takes_after: Default::default(),
             answers: BTreeMap::new(),
             plugin_form: PluginForm::default(),
             remote_commands: BTreeMap::new(),

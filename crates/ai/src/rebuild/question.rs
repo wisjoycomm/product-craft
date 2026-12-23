@@ -12,11 +12,15 @@
 //!
 //! Every question carries what the project is and its most recently changed files, so a plain
 //! "where is…" is answered even without tools.
+//!
+//! A study and a review are asked the same way, of a [`Reader`]: a coding agent held to reading, or
+//! our own loop.
 
 use super::*;
-use crate::agent::{EngineHost, LoopConfig, ReadOnlyHost};
+use crate::agent::{ApiConversation, EngineHost, LoopConfig, ReadOnlyHost};
 use crate::cli_agents::CliSpec;
-use product_craft_engine::Toolset;
+use product_craft_engine::tools::interaction_tools;
+use product_craft_engine::{Session, Settings, Toolset};
 use serde::Serialize;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -74,7 +78,13 @@ fn answered_from(session: Option<&str>, resumes: bool) -> AnsweredFrom {
 /// so before the question is sent. The choice is [`builder_backend`]'s, from the UI's list.
 pub fn cannot_answer<'a>(backends: &'a [crate::BackendConfig], saved: Option<&str>, chosen: Option<&str>) -> Option<&'a crate::BackendConfig> {
     let b = saved.and_then(|n| backends.iter().find(|b| b.enabled && b.name == n)).or_else(|| crate::default_builder(backends, chosen))?;
-    (b.kind == BackendKind::AgentCli && !crate::cli_agents::adapter_for(&b.model).answers_questions()).then_some(b)
+    (!only_reads(b)).then_some(b)
+}
+
+/// Whether this AI can be held to reading: every one that answers in our own loop, and the coding
+/// agents that [can](crate::cli_agents::AgentAdapter::answers_questions).
+pub(super) fn only_reads(b: &crate::BackendConfig) -> bool {
+    b.kind != BackendKind::AgentCli || crate::cli_agents::adapter_for(&b.model).answers_questions()
 }
 
 /// Answer `question` about `ws` (see the module docs), with the person's `settings` (taken from
@@ -83,7 +93,7 @@ pub fn cannot_answer<'a>(backends: &'a [crate::BackendConfig], saved: Option<&st
 /// the UI thread.
 pub fn ask(
     hub: &AiHub,
-    settings: &product_craft_engine::Settings,
+    settings: &Settings,
     logs: Option<std::path::PathBuf>,
     ws: &Workspace,
     question: &str,
@@ -133,20 +143,12 @@ pub fn ask(
             (crate::cli_agents::conversation(spec), from, builder_session)
         }
         _ => {
-            // An engine of its own, pointed at this project, so a build running meanwhile keeps its.
-            let engine = Arc::new(Engine::new(product_craft_engine::Session::new(settings.clone())));
-            engine.session().ext.insert(Arc::new(InboxDir(ws.inbox_dir())));
-            let host = Arc::new(ReadOnlyHost(EngineHost(engine)));
+            let host = Arc::new(ReadOnlyHost(EngineHost(engine_on(ws, settings.clone()))));
             let slot = hub.build_model(&entry)?;
             let toolsets = [Toolset::Core, Toolset::Build].into_iter().collect();
             // The project root, so its request records go to the project's journal, not the investigation folder.
             let project = Some(ws.root.clone());
-            let conv = crate::agent::ApiConversation::start_with(
-                host,
-                vec![slot],
-                LoopConfig { prices: cfg.prices.clone(), project, ..LoopConfig::default() },
-                toolsets,
-            )?;
+            let conv = ApiConversation::start_with(host, vec![slot], LoopConfig { prices: cfg.prices.clone(), project, ..LoopConfig::default() }, toolsets)?;
             (Box::new(conv), AnsweredFrom::TheFiles, None)
         }
     };
@@ -200,6 +202,13 @@ pub fn ask(
     Ok(Answered { answer, from, backend: entry.config.name.clone(), cost_usd, cost_is_estimate, builder_notice, builder_replacement })
 }
 
+/// An engine of its own, pointed at `ws`, so a build running meanwhile keeps its own.
+fn engine_on(ws: &Workspace, settings: Settings) -> Arc<Engine> {
+    let engine = Arc::new(Engine::new(Session::new(settings)));
+    engine.session().ext.insert(Arc::new(InboxDir(ws.inbox_dir())));
+    engine
+}
+
 /// The builder's session, kept in the project, put back where its agent looks when this computer
 /// doesn't have it (#451), so the question is answered from the builder's own conversation. Only
 /// for an agent here (a remote one keeps its sessions there). Without it the question is answered
@@ -235,17 +244,43 @@ fn forget_lost_session(root: &Path, lost: &str) -> Result<bool, ToolError> {
 /// The answer's text and cost, once its turn is done. `cost_is_estimate` says whether the cost is
 /// the agent's own estimate rather than a key's charge.
 pub(super) fn collect(conv: &mut dyn Conversation, cancel: &CancelToken, wait: Duration) -> Result<(String, Option<f64>, bool), ToolError> {
+    listen(conv, cancel, wait).map(|(text, used)| match used {
+        Some(AgentEvent::TurnDone { cost_usd, cost_is_estimate, .. }) => (text, cost_usd, cost_is_estimate),
+        _ => (text, None, false),
+    })
+}
+
+/// The answer's text and what its turn says it used (an [`AgentEvent::TurnDone`]), when it says.
+pub(super) fn listen(conv: &mut dyn Conversation, cancel: &CancelToken, wait: Duration) -> Result<(String, Option<AgentEvent>), ToolError> {
+    let (answer, used) = listen_with(conv, cancel, wait, &mut |_, _| Ok(()));
+    Ok((answer?, used))
+}
+
+/// [`listen`], ended by the first event `see` refuses; what the turn used comes with a failure too.
+fn listen_with(
+    conv: &mut dyn Conversation,
+    cancel: &CancelToken,
+    wait: Duration,
+    see: &mut dyn FnMut(&AgentEvent, &dyn Conversation) -> Result<(), ToolError>,
+) -> (Result<String, ToolError>, Option<AgentEvent>) {
     let start = Instant::now();
-    let mut text = String::new();
+    let mut said = Said::default();
     let mut idle_since: Option<Instant> = None;
     loop {
+        let mut failed = None;
         for e in conv.poll() {
+            if failed.is_none()
+                && let Err(refused) = see(&e, &*conv)
+            {
+                conv.stop();
+                failed = Some(refused);
+            }
+            said.hear(&e);
             match e {
-                AgentEvent::TextDelta { text: t } => text.push_str(&t),
-                AgentEvent::TurnDone { cost_usd, cost_is_estimate, .. } => return Ok((text.trim().to_string(), cost_usd, cost_is_estimate)),
-                AgentEvent::Error { message, remediation, .. } => {
+                done @ AgentEvent::TurnDone { .. } => return (failed.map_or_else(|| Ok(said.text.trim().to_string()), Err), Some(done)),
+                AgentEvent::Error { message, remediation, .. } if failed.is_none() => {
                     let e = ToolError::new(ErrorCode::ProgramFailed, message);
-                    return Err(match remediation {
+                    failed = Some(match remediation {
                         Some(r) => e.with_remediation(r),
                         None => e,
                     });
@@ -253,26 +288,286 @@ pub(super) fn collect(conv: &mut dyn Conversation, cancel: &CancelToken, wait: D
                 _ => {}
             }
         }
+        if let Some(e) = failed {
+            return (Err(e), used_after_all(conv));
+        }
         if cancel.is_cancelled() {
             conv.stop();
-            return Err(ToolError::new(ErrorCode::Cancelled, "The question was stopped."));
+            return (Err(ToolError::new(ErrorCode::Cancelled, "The question was stopped.")), used_after_all(conv));
         }
         if start.elapsed() > wait {
             conv.stop();
-            return Err(ToolError::new(ErrorCode::TimedOut, "No answer came in time.").with_remediation("Ask again, or ask something shorter."));
+            let late = ToolError::new(ErrorCode::TimedOut, "No answer came in time.").with_remediation("Ask again, or ask something shorter.");
+            return (Err(late), used_after_all(conv));
         }
         // Finished without saying it was done: whatever it said is the answer.
         if conv.is_busy() {
             idle_since = None;
         } else if idle_since.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(2) {
-            if text.trim().is_empty() {
-                return Err(ToolError::new(ErrorCode::ProgramFailed, "The AI stopped without answering.").with_remediation("Ask again."));
+            if said.text.trim().is_empty() {
+                return (Err(ToolError::new(ErrorCode::ProgramFailed, "The AI stopped without answering.").with_remediation("Ask again.")), None);
             }
-            return Ok((text.trim().to_string(), None, false));
+            return (Ok(said.text.trim().to_string()), None);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+/// The words of a turn: what's said before and after a tool ran are paragraphs of their own, so a
+/// heading that follows a remark still starts its line.
+#[derive(Default)]
+pub(super) struct Said {
+    pub(super) text: String,
+    apart: bool,
+}
+
+impl Said {
+    pub(super) fn hear(&mut self, event: &AgentEvent) {
+        match event {
+            AgentEvent::TextDelta { text } => {
+                if std::mem::take(&mut self.apart) && !self.text.is_empty() {
+                    self.text.push_str("\n\n");
+                }
+                self.text.push_str(text);
+            }
+            AgentEvent::ToolStarted { .. } | AgentEvent::ToolFinished { .. } => self.apart = true,
+            _ => {}
+        }
+    }
+}
+
+/// What a turn that failed or was stopped used, when it says so right after.
+fn used_after_all(conv: &mut dyn Conversation) -> Option<AgentEvent> {
+    let start = Instant::now();
+    loop {
+        // Read first: what it said before it went idle is in the next poll.
+        let busy = conv.is_busy();
+        if let Some(done) = conv.poll().into_iter().find(|e| matches!(e, AgentEvent::TurnDone { .. })) {
+            return Some(done);
+        }
+        if !busy || start.elapsed() > Duration::from_secs(1) {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// How many times what was used is saved while another writer holds the usage lock. Each try waits
+/// the lock's two seconds, so a run saving at the same time never makes it drop the cost.
+const USAGE_TRIES: u32 = 3;
+
+/// Add what an answer used to the project's usage, beside the builds' (its latest run stays the
+/// build's own). A busy lock is waited out; a failure that remains is returned so the caller can say
+/// the total is short.
+pub(super) fn add_usage(ws: &Workspace, input: u64, output: u64, cost_usd: Option<f64>, estimate: bool) -> Result<(), ToolError> {
+    let mut attempt = 1;
+    loop {
+        match ProjectUsage::update(&ws.root, |u| u.add_turn(input, output, cost_usd, estimate)) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.code == ErrorCode::TimedOut && attempt < USAGE_TRIES => attempt += 1,
+            Err(e) => {
+                log::warn!("Couldn't record what an answer used in {}: {}", ws.root.display(), e.message);
+                return Err(e);
+            }
+        }
+    }
+}
+
+/// [`add_usage`] for what a turn reports.
+pub(super) fn add_turn(ws: &Workspace, turn: Option<&AgentEvent>) {
+    if let Some(AgentEvent::TurnDone { input_tokens, output_tokens, cost_usd, cost_is_estimate, .. }) = turn {
+        // A failure is logged there, and not worth losing the answer over.
+        let _ = add_usage(ws, *input_tokens, *output_tokens, *cost_usd, *cost_is_estimate);
+    }
+}
+
+/// What a reader may open.
+#[derive(Clone, Copy)]
+pub(super) enum Opens<'a> {
+    /// Nothing: what it's told is all it has.
+    Nothing,
+    /// The project's folder, but nothing there that the project takes after.
+    Project(&'a Workspace),
+    /// Any file.
+    Anything,
+}
+
+/// How an AI reads for a project.
+#[derive(Clone, Copy)]
+pub(super) struct Way<'a> {
+    pub opens: Opens<'a>,
+    /// What it opens files with, as it is told.
+    pub tools: &'static str,
+    /// It can look at pictures.
+    pub sees: bool,
+    /// It can look things up on the web.
+    pub research: bool,
+}
+
+/// How `entry` reads for `ws`. In Clean room, with something to take after, it opens the project's
+/// own folder when it can be kept to it, and nothing otherwise. The engine keeps our own loop to it.
+pub(super) fn way<'a>(ws: &'a Workspace, entry: &crate::BackendEntry, deep: bool) -> Way<'a> {
+    let nothing_closed = deep || !ws.manifest.has_originals();
+    let c = &entry.config;
+    if c.kind != BackendKind::AgentCli {
+        let opens = if nothing_closed { Opens::Anything } else { Opens::Project(ws) };
+        let tools = "build_files_list, build_files_search and build_file_read, with paths from the project folder";
+        return Way { opens, tools, sees: false, research: false };
+    }
+    let here = c.ssh_host.as_deref().is_none_or(|h| h.trim().is_empty());
+    let opens = match nothing_closed {
+        true => Opens::Anything,
+        false if here && crate::cli_agents::adapter_for(&c.model).keeps_to_its_folder() => Opens::Project(ws),
+        false => Opens::Nothing,
+    };
+    Way { opens, tools: "Read, Glob, Grep", sees: !matches!(opens, Opens::Nothing), research: nothing_closed && c.model == "claude-code" }
+}
+
+/// Follows what a reader kept to the project's folder does open. Its agent refuses the rest by
+/// itself; where one didn't, what it says can't be used.
+struct Closed<'a> {
+    ws: &'a Workspace,
+    /// Calls that had to be refused, until they end, with why.
+    calls: HashMap<String, String>,
+}
+
+impl Closed<'_> {
+    fn see(&mut self, e: &AgentEvent, conv: &dyn Conversation) -> Result<(), ToolError> {
+        let opened = match e {
+            AgentEvent::ToolStarted { call_id, tool, input } => {
+                let file = match tool.as_str() {
+                    "Read" => input["file_path"].as_str(),
+                    "Grep" => input["path"].as_str(),
+                    _ => None,
+                };
+                // What an allowed call returned stays open, wherever the agent put it.
+                let why = if file.is_some_and(|f| conv.kept_result(Path::new(f))) {
+                    interaction_tools::off_limits(Some(self.ws), tool, input)
+                } else {
+                    interaction_tools::study_off_limits(self.ws, tool, input)
+                };
+                if let Some(why) = why {
+                    self.calls.insert(call_id.clone(), why);
+                }
+                None
+            }
+            AgentEvent::ToolFinished { call_id, ok, .. } => self.calls.remove(call_id).filter(|_| *ok),
+            // One it never said the end of may have gone through.
+            AgentEvent::TurnDone { .. } => self.calls.drain().next().map(|(_, why)| why),
+            _ => None,
+        };
+        match opened {
+            Some(why) => {
+                Err(ToolError::new(ErrorCode::NoPermission, format!("It opened something it had to leave closed, so what it wrote isn't used. {why}")))
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+/// An AI asked to read and answer, in a session of its own, changing nothing. Only one that
+/// [can be held to that](only_reads).
+pub(super) struct Reader<'a> {
+    pub ws: &'a Workspace,
+    pub entry: &'a crate::BackendEntry,
+    pub keys: &'a crate::KeyStore,
+    /// The person's settings, in the mode it reads in.
+    pub settings: &'a Settings,
+    pub logs: Option<PathBuf>,
+    /// The folder a coding agent works in.
+    pub dir: PathBuf,
+    pub way: Way<'a>,
+}
+
+impl Reader<'_> {
+    /// Its answer to `prompt`, and what the turn says it used, which is the caller's to add to the
+    /// project's usage; what a failed turn used is added here. The error says whether another AI may
+    /// manage what this one couldn't.
+    pub fn ask(&self, prompt: &str, cancel: &CancelToken, wait: Duration) -> Result<(String, Option<AgentEvent>), (ToolError, bool)> {
+        let (answer, used) = match self.entry.config.kind {
+            BackendKind::AgentCli => self.ask_agent(prompt, cancel, wait),
+            _ => self.ask_our_loop(prompt, cancel, wait).unwrap_or_else(|e| (Err((e, true)), None)),
+        };
+        match answer {
+            Ok(text) => Ok((text, used)),
+            Err(e) => {
+                add_turn(self.ws, used.as_ref());
+                Err(e)
+            }
+        }
+    }
+
+    /// An AI with an API key, or a model on the person's own computer: our loop, with the engine's
+    /// tools that change nothing, held to the project's spending limit when a key is billed.
+    fn ask_our_loop(&self, prompt: &str, cancel: &CancelToken, wait: Duration) -> Result<Told, ToolError> {
+        let engine = engine_on(self.ws, self.settings.clone());
+        let hub = AiHub { engine: engine.clone(), settings_path: None, keys: self.keys.clone(), backend_edits: Mutex::default() };
+        let mut slot = hub.build_model(self.entry)?;
+        slot.max_turns = slot.max_turns.max(crate::agent::BUILDER_MAX_TURNS);
+        // What there is to look into besides the project is an original, in Deep mode only.
+        let looks_inside = matches!(self.way.opens, Opens::Anything) && self.ws.manifest.has_originals();
+        let toolsets = if looks_inside { vec![Toolset::Core, Toolset::Build] } else { vec![Toolset::Build] };
+        if !looks_inside {
+            slot.tools = crate::config::ToolList::Lean;
+        }
+        let gate = spending::key_billed(&self.entry.config).then(|| ledger::SpendGate::new(&self.ws.root));
+        let cfg = LoopConfig {
+            prices: crate::AiConfig::from_settings(self.settings).prices,
+            deep: self.settings.deep_mode,
+            lean_for_local: !looks_inside,
+            logs: self.logs.clone(),
+            project: Some(self.ws.root.clone()),
+            spend_gate: gate.clone(),
+            ..LoopConfig::default()
+        };
+        let mut conv = ApiConversation::start_with(Arc::new(ReadOnlyHost(EngineHost(engine))), vec![slot], cfg, toolsets.into_iter().collect())?;
+        conv.send(prompt);
+        let (answer, used) = listen_with(&mut conv, cancel, wait, &mut |_, _| Ok(()));
+        // Held back by the limit, a turn ends as if it were done.
+        let answer = match gate.and_then(|g| g.take_refused()) {
+            Some(spend) => Err((spend.reading_stopped(&self.ws.root), false)),
+            None => answer.map_err(|e| (e, conv.last_failure().is_some_and(crate::failure::TurnFailure::another_ai_may_work))),
+        };
+        Ok((answer, used))
+    }
+
+    fn ask_agent(&self, prompt: &str, cancel: &CancelToken, wait: Duration) -> Told {
+        let config = &self.entry.config;
+        let mut closed = match self.way.opens {
+            Opens::Project(ws) => Some(Closed { ws, calls: HashMap::new() }),
+            Opens::Nothing | Opens::Anything => None,
+        };
+        let only_here = closed
+            .as_ref()
+            .map(|c| c.ws.manifest.originals().filter_map(TargetRef::local).filter(|p| p.starts_with(&self.dir)).map(Path::to_path_buf).collect());
+        let spec = CliSpec {
+            question: true,
+            deep: !matches!(self.way.opens, Opens::Nothing),
+            logs: self.logs.clone(),
+            key: crate::cli_agents::acp::key_for(self.keys, &config.model, &config.name, config.kind),
+            // The prompt says it all: the default one sends it to tools it doesn't have here.
+            preamble: Some(String::new()),
+            ..CliSpec::new(
+                config.clone(),
+                crate::BackendOptions { research: self.way.research, only_here, ..self.entry.options.clone() },
+                false,
+                Some(self.dir.clone()),
+            )
+        };
+        let mut conv = crate::cli_agents::conversation(spec);
+        conv.send(prompt);
+        let mut see = |e: &AgentEvent, conv: &dyn Conversation| closed.as_mut().map_or(Ok(()), |c| c.see(e, conv));
+        let (answer, used) = listen_with(conv.as_mut(), cancel, wait, &mut see);
+        let answer = answer.map_err(|e| {
+            let may = e.code == ErrorCode::NoPermission || conv.last_failure().is_some_and(crate::failure::TurnFailure::another_ai_may_work);
+            (e, may)
+        });
+        (answer, used)
+    }
+}
+
+/// A reader's answer, or why there is none with whether another AI may manage; and what it used.
+type Told = (Result<String, (ToolError, bool)>, Option<AgentEvent>);
 
 /// What the project is and where its files are, for any question.
 fn context(ws: &Workspace) -> String {
@@ -382,6 +677,37 @@ mod tests {
         assert_eq!(name(Some("OpenCode"), Some("Claude Code")), None, "a builder that's off is replaced by the default");
         assert_eq!(name(None, Some("Codex")), Some("Codex"));
         assert_eq!(name(None, None), Some("Codex"), "the first agent that's on");
+    }
+
+    /// In Clean room what the project takes after stays closed: an AI that can be kept to the
+    /// project's folder reads there, any other is only told what was seen from outside. In Deep mode,
+    /// or with nothing to take after, there is nothing to close.
+    #[test]
+    fn what_a_reader_may_open_follows_the_mode_and_the_ai() {
+        let d = tempfile::tempdir().unwrap();
+        let project = |target| Workspace::create(d.path(), "Notes", "A notes app", target).unwrap();
+        let (after, own) = (project(TargetRef::parse("https://tea.test")), project(TargetRef::None));
+        let ai = |agent: &str, ssh_host: Option<&str>| crate::BackendEntry {
+            config: crate::BackendConfig {
+                name: agent.into(),
+                kind: BackendKind::AgentCli,
+                model: agent.into(),
+                base_url: None,
+                ssh_host: ssh_host.map(str::to_string),
+                enabled: true,
+            },
+            options: Default::default(),
+        };
+        let may_open = |ws, ai: &crate::BackendEntry, deep| match way(ws, ai, deep).opens {
+            Opens::Nothing => "nothing",
+            Opens::Project(_) => "the project",
+            Opens::Anything => "anything",
+        };
+        let claude = ai("claude-code", None);
+        assert_eq!(may_open(&after, &claude, false), "the project");
+        assert_eq!(may_open(&after, &ai("claude-code", Some("studio")), false), "nothing", "another computer's files can't be followed");
+        assert_eq!(may_open(&after, &ai("copilot", None), false), "nothing", "it can't be kept to a folder");
+        assert_eq!((may_open(&after, &claude, true), may_open(&own, &claude, false)), ("anything", "anything"));
     }
 
     /// A copy of the builder's session has no tool server, and saw the build's tools as gone.

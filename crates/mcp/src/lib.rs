@@ -45,13 +45,25 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 const RPC_LIMITS: craft_jsonrpc::Limits =
     craft_jsonrpc::Limits { max_message_bytes: MAX_REQUEST_BYTES, max_batch_items: 0, integer_ids_only: false, allow_null_ids: true };
 
-const INSTRUCTIONS: &str = "Product Craft shows how software works, with evidence. Start with core_investigation_show and core_session_show. \
-Open a target with core_target_open (absolute path), then use focused tools; ask for summaries first and page for detail. \
-Only the Essentials toolset is listed at first: call list_toolsets and enable_toolset to add native, Android, web and other tools. \
+/// What a client's AI is told when it connects: how a product is made, then how software is looked
+/// into in the mode it's in.
+fn instructions(clean_room: bool) -> String {
+    let looking = if clean_room {
+        "This is Clean room (Deep mode off): nothing inside a target is read, so work from what can be seen from outside, such as web_site_open and web_site_capture. \
+A refused tool says how the user turns Deep mode on; only they can."
+    } else {
+        "Open a target with core_target_open (absolute path), then use focused tools; ask for summaries first and page for detail."
+    };
+    format!(
+        "Product Craft makes products, new or after one that exists, and shows how software works, with evidence. \
+Only the Essentials toolset is listed at first: call list_toolsets and enable_toolset to add the others. Tools that run code or change a device need the user's approval. \
+To make or remake a product, enable projects: project_create, then project_study writes its specs and docs/architecture.md, the user approves them, and project_feature_build builds one feature, holds it to them, has another AI review it and tests it. \
+Only the user approves; ask them with core_person_ask. \
+To look into software, start with core_investigation_show and core_session_show. {looking} \
 Keep the investigation memory current (core_brief_write, core_plan_update, core_hypothesis_record, core_finding_record with evidence ids, core_handoff_write at the end of each turn). \
-Cite evidence ids, separate observations from inferences, and record open questions as unknowns. \
-Tools that run code or change a device need the user's approval. \
-In Clean room (Deep mode off) only the tools that work from outside are listed: nothing inside a target is read, and a refused tool says how to turn Deep mode on.";
+Cite evidence ids, separate observations from inferences, and record open questions as unknowns."
+    )
+}
 
 /// Server options.
 #[derive(Debug, Clone)]
@@ -354,7 +366,7 @@ impl Server {
                 "logging": {},
             },
             "serverInfo": {"name": SERVER_NAME, "title": "Product Craft", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": INSTRUCTIONS,
+            "instructions": instructions(self.engine.session().clean_room()),
         })
     }
 
@@ -436,10 +448,12 @@ impl Server {
     /// one Clean room runs (the rest would only be refused). In restricted mode, tools that act on
     /// the machine or reach the network without allowance are omitted.
     fn listed(&self, s: &product_craft_engine::ToolSpec, clean: bool) -> bool {
-        if self.restricted_refusal(s.id).is_some() || self.outside_only(s.id) {
-            return false;
-        }
-        self.visible(s.toolset) && (!clean || product_craft_engine::clean_room::allows(s.id))
+        self.visible(s.toolset) && self.offered(s) && (!clean || product_craft_engine::clean_room::allows(s.id))
+    }
+
+    /// Whether this server runs the tool at all, whatever the mode.
+    fn offered(&self, s: &product_craft_engine::ToolSpec) -> bool {
+        self.restricted_refusal(s.id).is_none() && !self.outside_only(s.id)
     }
 
     fn tools_list(&self) -> Value {
@@ -456,19 +470,22 @@ impl Server {
         json!({ "tools": tools })
     }
 
+    /// Each toolset, with how many tools enabling it adds in the mode it's in, and how many more
+    /// only Deep mode runs.
     fn toolsets_json(&self) -> Value {
-        let sets: Vec<Value> = self
-            .engine
-            .registry()
+        let registry = self.engine.registry();
+        let clean = self.engine.session().clean_room();
+        let sets: Vec<Value> = registry
             .toolsets()
             .iter()
             .map(|t| {
-                json!({
-                    "id": t.id(),
-                    "title": t.title(),
-                    "tools": self.engine.registry().in_toolset(*t).count(),
-                    "enabled": self.visible(*t),
-                })
+                let offered = registry.in_toolset(*t).filter(|s| self.offered(s)).count();
+                let runs = registry.in_toolset(*t).filter(|s| self.offered(s) && (!clean || product_craft_engine::clean_room::allows(s.id))).count();
+                let mut set = json!({"id": t.id(), "title": t.title(), "tools": runs, "enabled": self.visible(*t)});
+                if runs < offered {
+                    set["needs_deep_mode"] = json!(offered - runs);
+                }
+                set
             })
             .collect();
         json!({"toolsets": sets, "all_tools": self.opts.all_tools})
@@ -604,7 +621,7 @@ impl Server {
         let opts = |c: Consent| CallOptions::new(Caller::Mcp).with_consent(c).with_cancel(token.clone()).with_progress(&progress);
         match self.engine.call(name, args.clone(), opts(consent)) {
             // With an inbox, the person approves in the app instead of the call failing.
-            Err(e) if e.code == product_craft_evidence::ErrorCode::ConsentRequired => match self.ask_consent(name, &e.message, token)? {
+            Err(e) if e.code == product_craft_evidence::ErrorCode::ConsentRequired => match self.ask_consent(name, &what_is_asked(&e.message, &args), token)? {
                 Some(true) => self.engine.call(name, args, opts(Consent::Granted)),
                 Some(false) => Err(ToolError::new(product_craft_evidence::ErrorCode::ConsentRequired, "the person declined this action")
                     .with_remediation("Continue without it, or explain why it's needed and ask again.")),
@@ -864,6 +881,15 @@ fn send_raw_to(out: &Writer, line: &str) {
 fn send_to(out: &Writer, msg: &Value) {
     let Ok(line) = serde_json::to_string(msg) else { return };
     send_raw_to(out, &line);
+}
+
+/// Why a call needs the person's OK, and what it was asked to do (which page, which program): an
+/// OK given without seeing that covers anything. Keys in it are hidden.
+fn what_is_asked(why: &str, args: &Value) -> String {
+    match args.as_object() {
+        Some(a) if !a.is_empty() => format!("{why}\n\n{}", serde_json::to_string_pretty(&product_craft_engine::journal::bounded(args)).unwrap_or_default()),
+        _ => why.to_string(),
+    }
 }
 
 fn tool_error_body(e: &ToolError) -> Value {

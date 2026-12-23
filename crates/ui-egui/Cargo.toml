@@ -43,10 +43,16 @@ sys-locale = "0.3.2"
 # The system menu bar (a safe API over AppKit); MIT OR Apache-2.0.
 muda = { version = "0.21.2", default-features = false }
 
+[build-dependencies]
+# The manifest this crate's tests need to start; build.rs only uses it with Windows' GNU toolchain.
+winresource = "0.1"
+
 [dev-dependencies]
 product-craft-testkit = { workspace = true }
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot", "eframe"] }
 tempfile = "3"
+# Two tests build build.rs as a module of their own.
+winresource = "0.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Unit tests need a Linux window backend without the desktop binary's feature unification.

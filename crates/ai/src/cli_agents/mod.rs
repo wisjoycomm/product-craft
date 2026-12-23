@@ -1160,6 +1160,8 @@ pub struct CliConversation {
     busy: Arc<AtomicBool>,
     stop: Stop,
     session: Arc<Mutex<Option<String>>>,
+    /// The session the run at work named as its own (see [`Conversation::kept_result`]).
+    at_work: Arc<Mutex<Option<String>>>,
     verified: Arc<Mutex<Option<bool>>>,
     /// The last run's saved session wasn't there (see [`Conversation::session_lost`]).
     lost: Arc<AtomicBool>,
@@ -1181,6 +1183,7 @@ impl CliConversation {
             busy: Arc::default(),
             stop: Stop::default(),
             session,
+            at_work: Arc::default(),
             verified: Arc::default(),
             lost: Arc::default(),
             failure: Arc::default(),
@@ -1206,9 +1209,11 @@ impl CliConversation {
         self.lost.store(false, Ordering::SeqCst);
         self.empty.store(false, Ordering::SeqCst);
         *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.at_work.lock().unwrap_or_else(PoisonError::into_inner) = None;
         let (spec, tx, stop, busy) = (self.spec.clone(), self.tx.clone(), self.stop.clone(), self.busy.clone());
         let state = RunState {
             session: self.session.clone(),
+            at_work: self.at_work.clone(),
             verified: self.verified.clone(),
             lost: self.lost.clone(),
             failure: self.failure.clone(),
@@ -1291,6 +1296,7 @@ fn remote_command(program: &str, args: Vec<String>, env: &[(&'static str, String
 /// checked, whether the session it was to continue was missing, and whether the run did nothing.
 struct RunState {
     session: Arc<Mutex<Option<String>>>,
+    at_work: Arc<Mutex<Option<String>>>,
     verified: Arc<Mutex<Option<bool>>>,
     lost: Arc<AtomicBool>,
     failure: Arc<Mutex<Option<TurnFailure>>>,
@@ -1323,7 +1329,7 @@ const RESULT_GRACE: Duration = Duration::from_secs(5);
 /// next message; one it was asked to continue but doesn't have is forgotten and flagged in
 /// `state.lost` before the error that says so is sent.
 fn run_cli(spec: &CliSpec, text: &str, retry: bool, tx: &Sender<AgentEvent>, stop: &Stop, state: &RunState) -> AgentEvent {
-    let RunState { session, verified, lost, failure, empty } = state;
+    let RunState { session, at_work, verified, lost, failure, empty } = state;
     let name = spec.config.name.clone();
     let agent = spec.config.model.clone();
     let program = match program_of(&spec.config, &spec.options) {
@@ -1505,6 +1511,7 @@ fn run_cli(spec: &CliSpec, text: &str, retry: bool, tx: &Sender<AgentEvent>, sto
     let (held2, agent2, program2, host2) = (held.clone(), agent.clone(), program.clone(), remote.clone());
     let parser = Arc::new(Mutex::new(StreamParser::new(adapter.clone())));
     let (p2, tx2, tx_err, lost2, failure2) = (parser.clone(), tx.clone(), tx.clone(), lost.clone(), failure.clone());
+    let at_work = at_work.clone();
     let (stderr_parser, stderr_lost) = (parser.clone(), lost.clone());
     let failed_tools = Arc::new(AtomicBool::new(false));
     let (failed_tools2, failed_tools3) = (failed_tools.clone(), failed_tools.clone());
@@ -1532,6 +1539,10 @@ fn run_cli(spec: &CliSpec, text: &str, retry: bool, tx: &Sender<AgentEvent>, sto
             }
             let mut p = p2.lock().unwrap_or_else(PoisonError::into_inner);
             let events = p.line(l);
+            // Known before the calls it goes with are.
+            if let Some(id) = &p.session_id {
+                at_work.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(|| id.clone());
+            }
             if let (Some(dir), Some(id)) = (&records, &p.run_session) {
                 let mut h = held2.lock().unwrap_or_else(PoisonError::into_inner);
                 if h.is_none() {
@@ -1843,6 +1854,17 @@ impl Conversation for CliConversation {
 
     fn session_id(&self) -> Option<String> {
         CliConversation::session_id(self)
+    }
+
+    /// Only on this computer, and only what the run at work put there.
+    fn kept_result(&self, path: &Path) -> bool {
+        let CliSpec { config, options, adapters, .. } = &self.spec;
+        let here = config.ssh_host.as_deref().is_none_or(|h| h.trim().is_empty());
+        let id = self.at_work.lock().unwrap_or_else(PoisonError::into_inner).clone().filter(|_| here);
+        let Some(dir) = id.and_then(|id| adapters.for_backend(&config.model, options).kept_results(&id)) else { return false };
+        // Followed through links on both sides, so one put there leads nowhere else.
+        let real = |p: &Path| std::fs::canonicalize(p).ok();
+        path.is_file() && real(path).zip(real(&dir)).is_some_and(|(path, dir)| path.starts_with(dir))
     }
 
     /// Set by the last run (see `run_cli`) and cleared when the next message is sent.
@@ -3276,6 +3298,28 @@ mod tests {
         assert!(!adapter_for("codex").answers_questions() && !adapter_for("gemini-cli").answers_questions() && !adapter_for("aider").answers_questions());
     }
 
+    /// A reader kept to the project's folder has the agent itself refuse the rest, and the original
+    /// that lies in that folder; any other question goes without such settings.
+    #[test]
+    fn a_question_kept_to_the_project_closes_the_original_in_it() {
+        let (original, rule) = match cfg!(windows) {
+            true => (r"D:\Made\notes\Old Game", "//d/Made/notes/Old Game"),
+            false => ("/made/notes/Old Game", "//made/notes/Old Game"),
+        };
+        let asked = |only_here| {
+            let options = BackendOptions { only_here, ..Default::default() };
+            build_args(adapter_for("claude-code").as_ref(), &options, "where?", "PRE", &mcp(), None, Access::Question)
+        };
+        let kept = asked(Some(vec![PathBuf::from(original)]));
+        let settings: serde_json::Value = serde_json::from_str(&kept[kept.iter().position(|x| x == "--settings").unwrap() + 1]).unwrap();
+        let permissions = &settings["permissions"];
+        assert_eq!(permissions["blockReadsOutsideWorkingDirectories"], true);
+        for closed in [format!("Read({rule})"), format!("Read({rule}/**)")] {
+            assert!(permissions["deny"].as_array().unwrap().contains(&closed.as_str().into()), "{permissions}");
+        }
+        assert!(!asked(None).contains(&"--settings".to_string()));
+    }
+
     #[test]
     fn a_clean_room_builder_reads_through_us_and_a_deep_one_sees_every_tool() {
         let clean = build_args(adapter_for("claude-code").as_ref(), &BackendOptions::default(), "build it", "PRE", &mcp(), None, Access::CleanRoomBuild);
@@ -4453,7 +4497,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
             let ours: Vec<&str> = agent_env(builder.then_some(std::time::Duration::from_secs(7200)), false, None)
                 .iter()
                 .map(|(name, _)| *name)
-                .filter(|name| name.starts_with("CRAFT_"))
+                .filter(|name| name.starts_with("PRODUCT_CRAFT_"))
                 .collect();
             assert_eq!(ours, [product_craft_engine::AGENT_ENV]);
             // The value is the run's mode: only a Deep run lets our CLI inside the agent go Deep.
@@ -4533,7 +4577,14 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
             let options = BackendOptions { acp: Some(false), command: Some("no-such-copilot-xyz".into()), ..Default::default() };
             let spec = CliSpec::new(config, options, false, None);
             let (sender, receiver) = std::sync::mpsc::channel();
-            let state = RunState { session: Arc::default(), verified: Arc::default(), lost: Arc::default(), failure: Arc::default(), empty: Arc::default() };
+            let state = RunState {
+                session: Arc::default(),
+                at_work: Arc::default(),
+                verified: Arc::default(),
+                lost: Arc::default(),
+                failure: Arc::default(),
+                empty: Arc::default(),
+            };
             let done = run_cli(&spec, "hello", false, &sender, &Stop::default(), &state);
             let mut output: Vec<_> = receiver.try_iter().collect();
             output.push(done);
@@ -4570,7 +4621,14 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
             let mut spec = CliSpec::new(config, BackendOptions::default(), false, None);
             spec.adapters.register(Arc::new(AcpOnlyAgent(guidance)));
             let (sender, receiver) = std::sync::mpsc::channel();
-            let state = RunState { session: Arc::default(), verified: Arc::default(), lost: Arc::default(), failure: Arc::default(), empty: Arc::default() };
+            let state = RunState {
+                session: Arc::default(),
+                at_work: Arc::default(),
+                verified: Arc::default(),
+                lost: Arc::default(),
+                failure: Arc::default(),
+                empty: Arc::default(),
+            };
             let done = run_cli(&spec, "hello", false, &sender, &Stop::default(), &state);
             let mut output: Vec<_> = receiver.try_iter().collect();
             output.push(done);

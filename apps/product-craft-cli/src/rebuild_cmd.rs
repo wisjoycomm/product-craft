@@ -7,7 +7,7 @@ use clap::Args;
 use product_craft_ai::rebuild::{self, RebuildRun, RunEvent, RunOptions};
 use product_craft_ai::{AgentEvent, AiHub, BackendKind};
 use product_craft_engine::inbox::{Answer, Request, RequestKind};
-use product_craft_engine::workspace::Workspace;
+use product_craft_engine::workspace::{Status, Workspace};
 use product_craft_evidence::ToolError;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -159,7 +159,17 @@ fn run(io: &mut Io<'_>, cli: &Cli, a: &RebuildArgs) -> Result<bool, ToolError> {
                 );
             }
             let generate_assets = a.generate_assets && !agent;
-            let ws = rebuild::project::new_project(&settings, &a.target, &a.request, place, a.build_with.as_deref(), generate_assets, a.backend.as_deref())?;
+            let new = rebuild::project::NewProject {
+                originals: rebuild::project::typed_originals([a.target.as_str()])?,
+                request: &a.request,
+                place,
+                build_with: a.build_with.as_deref(),
+                generate_assets,
+                builder: a.backend.as_deref(),
+                likeness: None,
+                docs_first: false,
+            };
+            let ws = rebuild::project::new_project(&settings, &new)?;
             if folder.is_some() {
                 engine.session().remember_project(&ws.root)?;
             }
@@ -184,6 +194,7 @@ fn run(io: &mut Io<'_>, cli: &Cli, a: &RebuildArgs) -> Result<bool, ToolError> {
         clean_room: Some(engine.session().clean_room()),
         ..RunOptions::default()
     };
+    let root = ws.root.clone();
     let mut run = RebuildRun::start(&hub, ws, opts)?;
     if let Some(replacement) = replacement {
         errln!(io, "{}", rebuild::replaced_builder_notice(&replacement.saved, &replacement.used));
@@ -223,10 +234,14 @@ fn run(io: &mut Io<'_>, cli: &Cli, a: &RebuildArgs) -> Result<bool, ToolError> {
                 RunEvent::TurnUsage { .. } => {}
                 RunEvent::Finished { ok: o, message, paused } => {
                     end_line(io, &mut line_open);
+                    // It can stop for the person's answer without having failed: that isn't done.
+                    let waits = o && Workspace::open(&root).is_ok_and(|w| w.manifest.status == Status::NeedsYou);
                     outln!(
                         io,
                         "{}",
-                        if o {
+                        if waits {
+                            format!("Waiting for you: {message}")
+                        } else if o {
                             format!("Done. {message}")
                         } else if paused {
                             message
@@ -234,7 +249,10 @@ fn run(io: &mut Io<'_>, cli: &Cli, a: &RebuildArgs) -> Result<bool, ToolError> {
                             format!("Stopped: {message}")
                         }
                     );
-                    ok = o;
+                    if waits {
+                        outln!(io, "  See it with: product-craft-cli project-architecture-show \"{}\"", root.display());
+                    }
+                    ok = o && !waits;
                 }
             }
         }
