@@ -104,6 +104,7 @@ pub const TOOLS: &[&str] = &[
     "rebuild_note_withdraw",
     "rebuild_question_ask",
     "rebuild_questions_list",
+    "project_extras_list",
     "rebuild_stop",
     // The builder's own project.
     "build_files_list",
@@ -226,6 +227,7 @@ mod tests {
             "project_stack_",
             "project_create",
             "project_originals",
+            "project_extras_list",
             "project_study",
             "project_design_draw",
             "project_feature_build",

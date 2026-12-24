@@ -1101,6 +1101,9 @@ impl AgentAdapter for Codex {
     }
 
     fn parse_stderr(&self, p: &mut StreamParser, line: &str) -> Vec<AgentEvent> {
+        if let Some(text) = crate::rebuild::extras::left_out_by_codex(line) {
+            return vec![AgentEvent::Status { text }];
+        }
         let diagnostic = line.trim().to_ascii_lowercase();
         if p.session_missing || !diagnostic.starts_with("error:") || !diagnostic.contains("no rollout found for thread id ") {
             return Vec::new();
@@ -1342,10 +1345,14 @@ fn codex_models(json: &str) -> Vec<String> {
     c.models.into_iter().map(|m| m.slug).collect()
 }
 
-/// Whether the `config.toml` in Codex's home (`$CODEX_HOME`, else `~/.codex`) picks another provider.
+/// Codex's home: `$CODEX_HOME`, else `~/.codex`.
+pub(crate) fn codex_home() -> Option<std::path::PathBuf> {
+    std::env::var_os("CODEX_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".codex")))
+}
+
+/// Whether the `config.toml` in Codex's home picks another provider.
 fn codex_has_another_provider() -> bool {
-    let home = std::env::var_os("CODEX_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".codex")));
-    home.and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok()).is_some_and(|c| codex_uses_another_provider(&c))
+    codex_home().and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok()).is_some_and(|c| codex_uses_another_provider(&c))
 }
 
 /// Whether Codex's `config.toml` picks a model provider other than OpenAI, in the profile it

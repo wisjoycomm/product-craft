@@ -152,9 +152,10 @@ pub fn ask(
             (Box::new(conv), AnsweredFrom::TheFiles, None)
         }
     };
+    let skill = super::extras::note(question, &ws.app_dir());
     let prompt = |from| match from {
-        AnsweredFrom::BuildersSession => format!("{}\n\nQuestion: {question}", context(ws)),
-        AnsweredFrom::TheFiles => format!("{PREAMBLE}{}\n\nQuestion: {question}", context(ws)),
+        AnsweredFrom::BuildersSession => format!("{}\n\nQuestion: {question}{skill}", context(ws)),
+        AnsweredFrom::TheFiles => format!("{PREAMBLE}{}\n\nQuestion: {question}{skill}", context(ws)),
     };
     // Read the builder's total before the question starts: a build turn that finishes meanwhile
     // may advance the same session, and the fork's total includes that too.

@@ -46,6 +46,7 @@ mod brief;
 mod changes;
 mod check;
 pub mod docs_study;
+pub mod extras;
 pub mod feed;
 mod kept_check;
 pub mod kinds;
@@ -538,6 +539,7 @@ impl RebuildRun {
                 notes.iter().flat_map(|n| n.questions.iter().cloned()).collect()
             };
             if let Ok(ws) = Workspace::open(&self.root) {
+                file_text = extras::with_note(file_text, &ws.app_dir());
                 (file_text, questions) = note_with_just_asked(file_text, &ws, self.clean_room, &waiting);
             }
         }
@@ -1107,7 +1109,7 @@ impl Worker {
         let mut questions = attached;
         questions.extend(extra);
         let context = just_asked(&questions);
-        let texts: Vec<String> = notes.into_iter().map(|n| n.text).collect();
+        let texts: Vec<String> = notes.into_iter().map(|n| extras::with_note(n.text, &ws.app_dir())).collect();
         Ok(Some((context + &added_prompt(&texts) + &pictures_reminder(ws, sees_pictures), questions)))
     }
 
@@ -1334,6 +1336,9 @@ impl Worker {
                 let at = _relay.as_ref().map_or(&open, |r| &r.editor);
                 spec.options.args.extend(open_editor::agent_args(&entry.config.model, at, open_editor::may_use_freely(&ws.manifest, auto_mode)));
                 editor_note = format!("\n\n{}", open_editor::note(&open));
+                self.emit(RunEvent::Agent(AgentEvent::Status { text: extras::given(&open.name) }));
+            } else if let Some(name) = extras::unity_server(&ws.app_dir()) {
+                self.emit(RunEvent::Agent(AgentEvent::Status { text: extras::not_given(&name) }));
             }
         }
         // A session from the other mode is not resumed (it may have read the original there),
@@ -1388,7 +1393,10 @@ impl Worker {
                 if api_loop { format!("{API_BUILDER}{}\n\n{b}", if sees_pictures { "" } else { BLIND_BUILDER }) } else { b }
             }
         };
-        let found = self_check::last_found(ws) + &review::still_to_fix(ws, &building) + &editor_note;
+        let found = self_check::last_found(ws)
+            + &review::still_to_fix(ws, &building)
+            + &editor_note
+            + &extras::note(opts.message.as_deref().unwrap_or_default(), &ws.app_dir());
         prompt.push_str(&found);
         // The extraction step left the original's files in app/Original/: the builder starts from them.
         if first && ws.app_dir().join(ORIGINALS_MANIFEST).is_file() {
@@ -2308,7 +2316,7 @@ impl Worker {
                         "The builder's earlier conversation isn't on this computer, or has grown too long to continue. Starting a new one from what the project already has…",
                     )
                     .map_err(|e| self.give_back_taken(ws, e))?;
-                    prompt = f + &taken_prompt(&self.taken_in_turn);
+                    prompt = f + &taken_prompt(&self.taken_in_turn, &ws.app_dir());
                     self.refresh_agent_cap(ws)?;
                     retry = false;
                 }
@@ -2615,8 +2623,8 @@ impl Worker {
 
 /// What a new conversation is sent, after its start, for the notes the lost one took; nothing
 /// when they asked for nothing.
-fn taken_prompt(taken: &[Note]) -> String {
-    let texts: Vec<String> = taken.iter().map(|n| n.text.clone()).filter(|t| !t.trim().is_empty()).collect();
+fn taken_prompt(taken: &[Note], app: &std::path::Path) -> String {
+    let texts: Vec<String> = taken.iter().map(|n| n.text.clone()).filter(|t| !t.trim().is_empty()).map(|t| extras::with_note(t, app)).collect();
     if texts.is_empty() {
         return String::new();
     }

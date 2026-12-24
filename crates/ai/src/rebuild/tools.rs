@@ -260,6 +260,17 @@ pub fn specs() -> Vec<ToolSpec> {
             run: rebuild_questions_list,
         },
         ToolSpec {
+            id: "project_extras_list",
+            title: "List a project's skills and MCP servers",
+            summary: "The skills and MCP servers an AI can use in a project: `skills` (the project's own first, then the person's, from the .claude, .agents and .codex folders) and `servers` (from its .mcp.json and Codex's config.toml: whether one on this computer answers, and which coding agents get it when they build here; its address without the path, which can hold a key). A message to the builder that starts with `/<name>` asks for that one: a skill's instructions go along with it. Servers from .mcp.json are given in Deep mode only.",
+            beginner: "Shows the skills and tools the AI can use in this project.",
+            toolset: Toolset::Projects,
+            effects: Effects::READ_ONLY,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<ProjectParams>,
+            run: project_extras_list,
+        },
+        ToolSpec {
             id: "rebuild_check",
             title: "Check my build",
             summary: "For the builder: test the project's current build against the original now, with the same checks Product Craft runs after each turn (a website's likeness at each width with the padding, colour, font and layout differences; an app's or game's picture against the original's; whether it builds; the mechanics sheet; credits). The project's running build answers it, so the builder can fix what it lists and check again before replying. Not counted as a round. project defaults to the project this tool server works for.",
@@ -1223,6 +1234,11 @@ fn project_feature_assign(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput
     let feature = features::set_builder(&features::find(&ws.app_dir(), &p.feature)?, name)?;
     let builds = super::workers::feature_builder(&cfg, &feature);
     Ok(ToolOutput::Value(json!({"project": ws.root, "feature": feature, "builds": builds})))
+}
+
+fn project_extras_list(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: ProjectParams = parse_params(params)?;
+    Ok(ToolOutput::Value(json!(super::extras::list(&open(&p.project)?.app_dir()))))
 }
 
 fn rebuild_questions_list(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {

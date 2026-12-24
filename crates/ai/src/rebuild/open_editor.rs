@@ -31,14 +31,29 @@ pub(super) struct OpenEditor {
     pub url: String,
 }
 
+/// Every server `app`'s `.mcp.json` names, with its address when it has one.
+pub(super) fn named(app: &Path) -> Vec<(String, Option<String>)> {
+    let doc: Value = std::fs::read(app.join(".mcp.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let named = doc.get("mcpServers").and_then(Value::as_object).into_iter().flatten();
+    named.map(|(name, s)| (name.clone(), s.get("url").and_then(Value::as_str).map(str::to_string))).collect()
+}
+
+/// The host and port of a server's address, without the rest: that can hold its key.
+pub(super) fn address(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let port = if scheme.eq_ignore_ascii_case("https") { 443 } else { 80 };
+    (!host.is_empty()).then(|| if host.ends_with(']') || !host.contains(':') { format!("{host}:{port}") } else { host.to_string() })
+}
+
 /// The servers on this computer that `app`'s `.mcp.json` names by address. Never one that is a
 /// command: that would start a program because a project's file says so.
-fn servers(app: &Path) -> Vec<OpenEditor> {
-    let doc: Value = std::fs::read(app.join(".mcp.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+pub(super) fn servers(app: &Path) -> Vec<OpenEditor> {
     let plain = |n: &str| !n.is_empty() && n != crate::cli_agents::MCP_NAME && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
-    let named = doc.get("mcpServers").and_then(Value::as_object).into_iter().flatten();
-    named
-        .filter_map(|(name, s)| Some(OpenEditor { name: name.clone(), url: s.get("url")?.as_str()?.to_string() }))
+    named(app)
+        .into_iter()
+        .filter_map(|(name, url)| Some(OpenEditor { name, url: url? }))
         .filter(|s| plain(&s.name) && crate::http::is_this_computer(&s.url))
         .collect()
 }
@@ -161,8 +176,8 @@ impl Relay {
     /// None for an address it can't stand in for (https), or with no free port.
     pub fn start(editor: &OpenEditor) -> Option<Relay> {
         let rest = editor.url.strip_prefix("http://")?;
-        let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-        let to = if host.ends_with(']') || !host.contains(':') { format!("{host}:80") } else { host.to_string() };
+        let path = rest.split_once('/').map_or("", |(_, p)| p);
+        let to = address(&editor.url)?;
         let listener = TcpListener::bind("127.0.0.1:0").ok()?;
         let port = listener.local_addr().ok()?.port();
         let stopped = Arc::new(AtomicBool::new(false));
