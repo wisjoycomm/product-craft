@@ -201,6 +201,7 @@ mod tests {
                     send: true,
                     recall: false,
                     history: None,
+                    commands: &[],
                     font_size: 14.0,
                 };
                 if crate::prompt_box::show(ui, text, &[], b).paste {

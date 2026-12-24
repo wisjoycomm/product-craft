@@ -2679,7 +2679,7 @@ impl CraftApp {
         // Back from another window: projects may have been added, moved or removed meanwhile.
         if !self.headless && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
             self.refresh_projects();
-            self.refresh_side_panel();
+            self.refresh_extras();
         }
         // Another project shown (or none read yet): read its files.
         if let Some(root) = self.workspace.as_ref().map(|w| &w.root).filter(|r| **r != self.facts.root) {

@@ -1194,6 +1194,52 @@ fn tab_completes_a_slash_command_and_keeps_focus() {
     assert!(h.get_by_label("Ask for a change").is_focused(), "the box keeps focus");
 }
 
+/// A slash lists what can be used, the project's skills too; the arrows choose and Enter takes it
+/// without sending. The side panel names them as well, and who gets a server.
+#[test]
+fn a_slash_lists_the_projects_skills_and_enter_takes_one() {
+    use product_craft_ai::rebuild::extras::{Extras, Server, Skill};
+    use product_craft_engine::workspace::{TargetRef, Workspace};
+    let d = tempfile::tempdir().unwrap();
+    let ws = Workspace::create(d.path(), "Game", "A game", TargetRef::None).unwrap();
+    let skill = |name: &str, in_project| Skill { name: name.into(), description: "Works in the editor".into(), path: name.into(), in_project };
+    let server = Server { name: "kitwright".into(), from: ".mcp.json", address: None, running: Some(false), given_to: vec!["codex"] };
+    let extras = Extras { skills: vec![skill("unity-work", true), skill("mine", false)], servers: vec![server] };
+    let mut h = harness(move || {
+        let mut a = demo::app(demo::engine(Mode::Beginner, true));
+        a.facts = product_craft_ui_egui::project::Facts { root: ws.root.clone(), extras: Some(extras), ..Default::default() };
+        a.workspace = Some(ws);
+        a.state.screen = Screen::Project;
+        a
+    });
+    h.run_steps(3);
+    h.get_by_label("Not running. Builders get it in Deep mode only.");
+    h.get_by_label("/unity-work").click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.project_input, "/unity-work ");
+    h.state_mut().state.project_input.clear();
+    h.get_by_label("Ask for a change").focus();
+    h.run_steps(2);
+    h.get_by_label("Ask for a change").type_text("/");
+    h.run_steps(3);
+    for name in ["/btw", "/approvals", "/unity-work Works", "/mine", "/kitwright"] {
+        assert!(h.query_all_by_label_contains(name).next().is_some(), "{name} is offered");
+    }
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(h.state().state.project_input, "/approvals ", "chosen, not sent");
+    assert!(h.get_by_label("Ask for a change").is_focused());
+    // With the pointer: the press takes the focus from the box before the click arrives.
+    h.state_mut().state.project_input.clear();
+    h.get_by_label("Ask for a change").type_text("/mi");
+    h.run_steps(3);
+    h.get_by_label_contains("/mine Works").click();
+    h.run_steps(3);
+    assert_eq!(h.state().state.project_input, "/mine ");
+}
+
 /// #2434: Esc while typing in a project's prompt box went to the new-project screen, because egui
 /// lets go of a field's focus on Esc before the app asks whether one is focused.
 #[test]

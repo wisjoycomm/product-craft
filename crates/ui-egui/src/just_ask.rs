@@ -47,15 +47,18 @@ pub struct Answer {
 }
 
 /// The question in `text` when it's one: the switch is on "Just ask", or it starts with `/btw`.
-/// An error says why it shouldn't be sent as it is.
-pub fn question_in(text: &str, just_ask: bool) -> Result<Option<String>, String> {
+/// A message to the builder may start with the name of one of `choices` (a skill). An error says
+/// why it shouldn't be sent as it is.
+pub fn question_in(text: &str, just_ask: bool, choices: &[slash::Choice]) -> Result<Option<String>, String> {
     match slash::read(text) {
         Typed::Command(Command::Btw, "") => Err(tr("Type your question after /btw.")),
         Typed::Command(Command::Btw, question) => Ok(Some(question.to_string())),
         // Not a question: the prompt box hands it to `approvals::command_in` before asking here.
         Typed::Command(Command::Approvals, _) => Ok(None),
-        Typed::Unknown(name) => Err(trf("There's no /{name} command. You can use {commands}.", &[("name", name), ("commands", &slash::names())])),
-        Typed::Message => Ok(Some(text.trim()).filter(|t| just_ask && !t.is_empty()).map(str::to_string)),
+        Typed::Unknown(name) if !slash::known(name, choices) => {
+            Err(trf("There's no /{name} command. You can use {commands}.", &[("name", name), ("commands", &slash::names())]))
+        }
+        Typed::Unknown(_) | Typed::Message => Ok(Some(text.trim()).filter(|t| just_ask && !t.is_empty()).map(str::to_string)),
     }
 }
 
@@ -261,13 +264,15 @@ mod tests {
 
     #[test]
     fn a_question_is_marked_by_the_switch_or_btw() {
-        let question = |t: &str, just_ask| question_in(t, just_ask).unwrap();
+        let question = |t: &str, just_ask| question_in(t, just_ask, &[]).unwrap();
         assert_eq!(question("/btw where are the files", false).as_deref(), Some("where are the files"));
         assert_eq!(question("where are the files", true).as_deref(), Some("where are the files"));
         assert_eq!(question("make it blue", false), None);
         assert_eq!(question("? is a plain message now", false), None);
         assert_eq!(question("  ", true), None);
-        assert!(question_in("/btw", false).unwrap_err().contains("after /btw"));
-        assert!(question_in("/bwt where", true).unwrap_err().contains("/bwt"), "a typo isn't sent, whatever the switch says");
+        assert!(question_in("/btw", false, &[]).unwrap_err().contains("after /btw"));
+        assert!(question_in("/bwt where", true, &[]).unwrap_err().contains("/bwt"), "a typo isn't sent, whatever the switch says");
+        let skill = [slash::Choice { name: "unity".into(), what: String::new() }];
+        assert_eq!(question_in("/unity fix it", false, &skill), Ok(None), "a skill's name goes to the builder");
     }
 }

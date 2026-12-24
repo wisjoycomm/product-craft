@@ -626,6 +626,7 @@ fn request_box(app: &mut CraftApp, ui: &mut Ui, hint: String, attach: Option<&st
             send: false,
             recall: false,
             history: None,
+            commands: &[],
             font_size: theme::LEAD,
         },
     );

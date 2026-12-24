@@ -11,6 +11,7 @@ use crate::{CraftApp, Done, chat, icons, prompt_box, widgets};
 use egui::{Color32, RichText, Ui, Vec2};
 use product_craft_ai::AgentEvent;
 use product_craft_ai::rebuild::activity::{Action, ActivityNow};
+use product_craft_ai::rebuild::extras::Extras;
 use product_craft_ai::rebuild::feed::{self, apply};
 use product_craft_ai::rebuild::{self, AppKind, KindRegistry, KindWords, Note, RebuildRun, RunEvent, RunOptions, Started, Step, Stopped, TargetKind};
 use product_craft_engine::architecture::ArchitectureStatus;
@@ -1162,6 +1163,8 @@ pub struct Facts {
     pub originals: Vec<(TargetRef, Option<PathBuf>)>,
     /// The pictures its specs name, which the AI chose, by folder.
     pub spec_pictures: Vec<SpecPictures>,
+    /// The skills and MCP servers its AI can use; none until they're read ([`FactsReader`]).
+    pub extras: Option<Extras>,
     /// Generated assets: how many, what they cost.
     pub assets: (usize, f64),
     /// The builder's open questions, most important first.
@@ -1199,6 +1202,7 @@ impl Facts {
             references: ws.references().len(),
             originals: rebuild::notes_on_originals(ws),
             spec_pictures: spec_pictures(&features),
+            extras: None,
             // Summed from +0.0: an empty f64 `sum()` is -0.0, shown as "$-0.00".
             // A failed generation that may have been charged has a cost but no file.
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
@@ -1230,10 +1234,20 @@ pub struct TryWhere {
     pub emulators: Vec<(String, String)>,
 }
 
+/// The skills and MCP servers that weren't there when they were last read.
+fn new_extras(before: Option<&Extras>, now: Option<&Extras>) -> Vec<String> {
+    let names = |e: &Extras| -> Vec<String> { e.skills.iter().map(|s| format!("/{}", s.name)).chain(e.servers.iter().map(|s| s.name.clone())).collect() };
+    let (Some(before), Some(now)) = (before.map(names), now.map(names)) else { return Vec::new() };
+    now.into_iter().filter(|n| !before.contains(n)).collect()
+}
+
 /// Reading [`Facts`]: whether it's wanted again, the read under way, and when the last began.
 #[derive(Debug, Default)]
 pub struct FactsReader {
     wanted: bool,
+    /// The skills and MCP servers too: not at every step of a run, as it asks each server whether
+    /// it's there.
+    extras: bool,
     job: Option<u64>,
     at: Option<std::time::Instant>,
 }
@@ -1496,6 +1510,12 @@ impl CraftApp {
         self.facts_reader.wanted = true;
     }
 
+    /// [`Self::refresh_side_panel`], with the skills and MCP servers read again too.
+    pub(crate) fn refresh_extras(&mut self) {
+        self.facts_reader.extras = true;
+        self.refresh_side_panel();
+    }
+
     /// Start a wanted read when none is under way and the last began a second ago or more.
     pub(crate) fn read_facts(&mut self, ctx: &egui::Context) {
         const EVERY: std::time::Duration = std::time::Duration::from_secs(1);
@@ -1509,14 +1529,26 @@ impl CraftApp {
         let cargo = self.cargo_env.clone();
         r.wanted = false;
         r.at = Some(std::time::Instant::now());
-        r.job = Some(self.jobs.spawn("Read the project", false, move |_| Ok(Done::Facts(Box::new(Facts::read(&ws, godot.as_deref(), &cargo))))));
+        // Never without a window: what this computer has would change what tests see.
+        let extras = (std::mem::take(&mut r.extras) || self.facts.extras.is_none()) && !self.headless;
+        r.job = Some(self.jobs.spawn("Read the project", false, move |_| {
+            let mut facts = Facts::read(&ws, godot.as_deref(), &cargo);
+            facts.extras = extras.then(|| rebuild::extras::list(&ws.app_dir()));
+            Ok(Done::Facts(Box::new(facts)))
+        }));
     }
 
     pub(crate) fn facts_read(&mut self, job: u64, facts: Option<Facts>) {
         if self.facts_reader.job == Some(job) {
             self.facts_reader.job = None;
         }
-        if let Some(f) = facts.filter(|f| self.workspace.as_ref().is_some_and(|w| w.root == f.root)) {
+        if let Some(mut f) = facts.filter(|f| self.workspace.as_ref().is_some_and(|w| w.root == f.root)) {
+            let before = self.facts.extras.take().filter(|_| self.facts.root == f.root);
+            let new = new_extras(before.as_ref(), f.extras.as_ref());
+            if !new.is_empty() {
+                self.toast(trf("New for the AI here: {names}", &[("names", &new.join(", "))]), false);
+            }
+            f.extras = f.extras.or(before);
             self.facts = f;
             self.follow_architecture();
         }
@@ -1945,6 +1977,7 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     });
     ui.add_space(theme::space::MD);
     references(app, ui, ws);
+    extras_card(app, ui);
     if !m.stack.is_empty() && !app.beginner() {
         ui.add_space(theme::space::SM);
         widgets::caption(ui, "Built with");
@@ -2123,6 +2156,57 @@ fn references(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     if let Some((original, device)) = try_out {
         app.try_original(original, device);
     }
+}
+
+/// The skills and MCP servers the project's AI can use: whether each server answers and who gets
+/// it, and the project's skills, each put in the prompt box with a click.
+fn extras_card(app: &mut CraftApp, ui: &mut Ui) {
+    let Some(extras) = app.facts.extras.clone().filter(|e| !e.skills.is_empty() || !e.servers.is_empty()) else { return };
+    let t = Tokens::get(ui.ctx());
+    let faint = |ui: &mut Ui, text: String| {
+        ui.add(egui::Label::new(RichText::new(text).color(t.text_faint).size(theme::CAPTION)).wrap());
+    };
+    ui.add_space(theme::space::MD);
+    widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if !extras.servers.is_empty() {
+            widgets::caption(ui, "MCP servers");
+        }
+        for s in &extras.servers {
+            ui.add(egui::Label::new(&s.name).truncate()).on_hover_text(s.address.as_deref().unwrap_or(s.from));
+            let state = match (s.running, &s.address) {
+                (Some(true), _) => tr("Running."),
+                (Some(false), _) => tr("Not running."),
+                (None, Some(_)) => tr("On another computer."),
+                (None, None) => tr("Started when an AI needs it."),
+            };
+            let who = if s.given_to.is_empty() {
+                tr("Builders here don't get it.")
+            } else if s.from == ".mcp.json" && !app.settings.deep_mode {
+                tr("Builders get it in Deep mode only.")
+            } else {
+                let names: Vec<String> = s.given_to.iter().map(|a| product_craft_ai::cli_agents::display_for(a)).collect();
+                trf("For {names}.", &[("names", &names.join(", "))])
+            };
+            faint(ui, format!("{state} {who}"));
+        }
+        if !extras.skills.is_empty() {
+            if !extras.servers.is_empty() {
+                ui.add_space(theme::space::SM);
+            }
+            widgets::caption(ui, "Skills");
+        }
+        for s in extras.skills.iter().filter(|s| s.in_project) {
+            let use_it = trf("Click to use it in your next message. {about}", &[("about", &s.description)]);
+            if widgets::link_text(ui, RichText::new(format!("/{}", s.name)).size(theme::SMALL)).on_hover_text(use_it).clicked() {
+                app.state.project_input = format!("/{} {}", s.name, app.state.project_input.trim_start());
+            }
+        }
+        let own = extras.skills.iter().filter(|s| !s.in_project).count();
+        if own > 0 {
+            faint(ui, trf("{n} of your own. Type / in the prompt box to see them.", &[("n", &own.to_string())]));
+        }
+    });
 }
 
 /// How to see what was made: open the built site, or start the built program.
@@ -3119,6 +3203,8 @@ fn composer(app: &mut CraftApp, ui: &mut Ui, width: f32, t: &Tokens, last_waitin
         // Looked up here so the check of shown strings (`cargo xtask i18n-coverage`) sees it;
         // the paperclip button looks it up again, which leaves a translated tooltip as it is.
         let attach_tip = tr("Attach pictures or videos (or drop them here; paste pictures)");
+        let commands = crate::slash::choices(app.facts.extras.as_ref());
+        let named = crate::slash::typing(&app.state.project_input).is_some();
         let out = prompt_box::show(
             ui,
             &mut app.state.project_input,
@@ -3137,9 +3223,14 @@ fn composer(app: &mut CraftApp, ui: &mut Ui, width: f32, t: &Tokens, last_waitin
                 send: true,
                 recall: last_waiting.is_some(),
                 history: Some(&history),
+                commands: &commands,
                 font_size: theme::BODY,
             },
         );
+        // A skill may have been added since: the list is read again as a slash is typed.
+        if !named && crate::slash::typing(&app.state.project_input).is_some() {
+            app.refresh_extras();
+        }
         // Like the x on a note: the last one waiting comes back into the box to be edited.
         if out.recall
             && let Some(note) = last_waiting
@@ -3183,7 +3274,8 @@ fn composer(app: &mut CraftApp, ui: &mut Ui, width: f32, t: &Tokens, last_waitin
 
 /// Send what's in the prompt box: a question (the switch, or /btw) is answered without building.
 fn send_or_ask(app: &mut CraftApp) {
-    match crate::just_ask::question_in(&app.state.project_input, app.state.just_ask) {
+    let choices = crate::slash::choices(app.facts.extras.as_ref());
+    match crate::just_ask::question_in(&app.state.project_input, app.state.just_ask, &choices) {
         Ok(Some(q)) => {
             // It stays in the box: the project's builder can't answer it (#1695).
             if let Some(why) = cannot_answer(app) {
@@ -3662,6 +3754,19 @@ mod tests {
         h.get_by_label("Looked at.");
         h.get_by_label_contains("What was seen of game");
         assert!(h.query_by_label_contains("You haven't added").is_none());
+    }
+
+    #[test]
+    fn only_what_was_not_there_before_is_new() {
+        let with = |names: &[&str]| Extras {
+            skills: names
+                .iter()
+                .map(|n| rebuild::extras::Skill { name: n.to_string(), description: String::new(), path: n.into(), in_project: true })
+                .collect(),
+            ..Default::default()
+        };
+        assert_eq!(new_extras(Some(&with(&["a", "b"])), Some(&with(&["b", "c"]))), ["/c"]);
+        assert!(new_extras(None, Some(&with(&["a"]))).is_empty(), "the first read isn't news");
     }
 
     /// The side panel keeps to its width: a command time limit taken from Settings is long, and
