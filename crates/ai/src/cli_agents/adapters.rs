@@ -53,6 +53,20 @@ pub struct ArgsCx<'a> {
     pub run_dir: Option<&'a Path>,
 }
 
+/// What a builder plays an Android original with. The first ones only look at a device or save what
+/// they saw; our server asks the person before the last two, which change it.
+pub(crate) const PLAYING_TOOLS: &[&str] = &[
+    "adb_devices_find",
+    "adb_open_apps_find",
+    "adb_apps_find",
+    "adb_display_show",
+    "adb_window_show",
+    "adb_log_read",
+    "adb_screenshot_take",
+    "adb_app_launch",
+    "adb_screen_use",
+];
+
 /// One way of driving an agent CLI.
 pub trait AgentAdapter: Send + Sync {
     /// The agent id this adapter is registered under (`claude-code`), plus any other names.
@@ -1195,7 +1209,7 @@ impl AgentAdapter for Codex {
         // tool). build_command_run goes through our own approval (Clean room, the policy, Auto
         // mode) as for any builder; unapproved, `codex exec` refuses it and can't build (#1867).
         if cx.builder {
-            for tool in ["build_checklist", "build_command_run"] {
+            for tool in ["build_checklist", "build_command_run"].iter().chain(PLAYING_TOOLS) {
                 v.extend(["-c".into(), format!("mcp_servers.{MCP_NAME}.tools.{tool}.approval_mode=\"approve\"")]);
             }
         }

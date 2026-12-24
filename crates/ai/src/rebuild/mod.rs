@@ -54,7 +54,9 @@ pub mod limits;
 mod locate;
 mod long_step;
 pub mod notes;
+mod open_editor;
 mod output;
+pub mod play;
 pub mod project;
 pub mod question;
 mod queued_request;
@@ -85,6 +87,7 @@ use output::*;
 pub use output::{built_program, launch, site_dir};
 pub use runs::{RunSet, Started, Stopped, keep_queue_moving};
 pub use stand_in::StandIns;
+pub use study::notes_on_originals;
 
 pub use product_craft_engine::workspace::Step;
 
@@ -1317,8 +1320,22 @@ impl Worker {
         }
         // The run's mode comes from the same read as the resume decision: a settings change while
         // the run starts can't make the brief, the tool server and the recorded session disagree.
-        let spec = self.agent_spec(ws, &entry, opts)?;
+        let mut spec = self.agent_spec(ws, &entry, opts)?;
         let deep = spec.deep;
+        // A Unity project the person has open: the builder works in that editor, as it can't open
+        // a second one. Clean room's tools are a fixed list, and another computer can't reach it.
+        let mut editor_note = String::new();
+        // Kept until the run ends.
+        let mut _relay = None;
+        if deep && !api_loop && !remote && spec.options.acp != Some(true) && matches!(entry.config.model.as_str(), "codex" | "claude-code") {
+            let auto_mode = self.engine.session().settings.auto_mode;
+            if let Some(open) = open_editor::find(&ws.app_dir()) {
+                _relay = (entry.config.model == "codex").then(|| open_editor::Relay::start(&open)).flatten();
+                let at = _relay.as_ref().map_or(&open, |r| &r.editor);
+                spec.options.args.extend(open_editor::agent_args(&entry.config.model, at, open_editor::may_use_freely(&ws.manifest, auto_mode)));
+                editor_note = format!("\n\n{}", open_editor::note(&open));
+            }
+        }
         // A session from the other mode is not resumed (it may have read the original there),
         // so the builder needs the brief as if it had none.
         let resumed = spec.resume.is_some();
@@ -1371,7 +1388,7 @@ impl Worker {
                 if api_loop { format!("{API_BUILDER}{}\n\n{b}", if sees_pictures { "" } else { BLIND_BUILDER }) } else { b }
             }
         };
-        let found = self_check::last_found(ws) + &review::still_to_fix(ws, &building);
+        let found = self_check::last_found(ws) + &review::still_to_fix(ws, &building) + &editor_note;
         prompt.push_str(&found);
         // The extraction step left the original's files in app/Original/: the builder starts from them.
         if first && ws.app_dir().join(ORIGINALS_MANIFEST).is_file() {

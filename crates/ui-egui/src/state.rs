@@ -539,6 +539,9 @@ pub struct UiState {
     /// What the open project is to take after, while the person changes it.
     #[serde(skip)]
     pub takes_after: crate::takes_after_view::TakesAfterDraft,
+    /// An app several emulators have, until the person says where the AI is to use it.
+    #[serde(skip)]
+    pub try_where: Option<crate::project::TryWhere>,
     /// The name being typed in the Rename dialog.
     #[serde(default)]
     pub rename_input: String,
@@ -770,6 +773,7 @@ impl Default for UiState {
             pin_draft: Default::default(),
             tried: Default::default(),
             takes_after: Default::default(),
+            try_where: None,
             answers: BTreeMap::new(),
             plugin_form: PluginForm::default(),
             remote_commands: BTreeMap::new(),

@@ -337,7 +337,10 @@ fn looks(app: &Path, feature: &Feature, dir: &Path) -> Result<Vec<Case>, ToolErr
 
 /// The acceptance cases, run by the AI tester.
 fn acceptance(ws: &Workspace, feature: &Feature, place: Place<'_>, driver: Option<&Driver>, dir: &Path, stop: &CancelToken) -> Vec<Case> {
-    let wanted = features::acceptance_cases(feature);
+    let mut wanted = features::acceptance_cases(feature);
+    if let Place::Development = place {
+        wanted.extend(features::api_operations(feature).into_iter().map(|o| format!("The server answers as the spec's API section says: {o}")));
+    }
     if wanted.is_empty() {
         return vec![Case {
             id: "A0".into(),
@@ -475,13 +478,15 @@ pub const TESTER_TOOLS: &[&str] = &[
     "runtime_ui_walkthrough_record",
     "adb_app_launch",
     "adb_screenshot_take",
+    "adb_screen_use",
+    "project_api_call",
     "core_evidence_show",
 ];
 
 /// How long the tester may take over one feature.
 const TESTING: Duration = Duration::from_secs(30 * 60);
 
-const TESTER: &str = "You're the tester of one feature of a project, in Product Craft's test step. Test it from outside, as a person would: start or open what was built, look at it, click and type through it, and judge what you see against the spec. Product Craft's tools are all you have for that (load them with ToolSearch): project_play starts a part of the project (`part`: its folder) or its built program, project_preview serves a built website, web_site_open and the web_page and web_walkthrough tools open, look at and click through pages, native_window_capture, runtime_ui_read and runtime_ui_walkthrough_record take pictures of, read and press through an app's window, adb tools do so on a phone, web_pixels_compare compares two pictures. You can't read the project's code or change its files: don't try to.";
+const TESTER: &str = "You're the tester of one feature of a project, in Product Craft's test step. Test it from outside, as a person would: start or open what was built, look at it, click and type through it, and judge what you see against the spec. Product Craft's tools are all you have for that (load them with ToolSearch): project_play starts a part of the project (`part`: its folder) or its built program, project_preview serves a built website, web_site_open and the web_page and web_walkthrough tools open, look at and click through pages, native_window_capture, runtime_ui_read and runtime_ui_walkthrough_record take pictures of, read and press through an app's window, adb_app_launch and adb_screen_use open, use and show an app on a phone, project_api_call asks the project's own server (start its part first; project_play says where it listens), web_pixels_compare compares two pictures. You can't read the project's code or change its files: don't try to.";
 
 /// Which tools a tester has at `place`. A release is served for it, and its program is the only one
 /// it may start ([`only_the_release`]), so that the project's own build can't be taken for it.
@@ -492,7 +497,7 @@ fn tools_at(place: Place<'_>) -> Vec<&'static str> {
 /// An approval to start the release, not the project's own build: what is asked for ends with the
 /// call's own parameters.
 fn only_the_release(detail: &str) -> bool {
-    detail.find("\n{").and_then(|at| serde_json::from_str::<Value>(&detail[at..]).ok()).is_some_and(|asked| asked["release"] == true)
+    super::play::asked(detail)["release"] == true
 }
 
 /// What the tester found for one case.
@@ -553,34 +558,22 @@ impl Driver {
         let spec = std::fs::read_to_string(&feature.path).unwrap_or_default();
         let list: String = cases.iter().enumerate().map(|(i, c)| format!("A{}. {c}\n", i + 1)).collect();
         let prompt = format!(
-            "Project folder: {}\n{tested}\nFeature: {}\nSave each picture you take to {} as <case id>-<n>.png (native_window_capture's `output`); other tools keep theirs as evidence ids (ev_…).\n\nThe acceptance cases:\n{list}\nThe spec:\n{spec}\n\nFor each case: do its steps, watch what happens, and judge it. Passed only when you saw it work and have evidence of it; failed when what you saw differs; unmeasured, with the reason, when you couldn't run or see it. Close what you opened before you end. Write steps and what you saw in the spec's language.\n\nEnd your answer with the results, one entry per case, exactly like this:\n=== RESULTS\n[{{\"id\":\"A1\",\"status\":\"passed|failed|unmeasured\",\"steps\":[\"…\"],\"actual\":\"what you saw\",\"evidence\":[\"ev_…\",\"<path of a picture you saved>\"]}}]\n=== END",
+            "Project folder: {}\n{tested}\nFeature: {}\nSave each picture you take to {} as <case id>-<n>.png (native_window_capture's `output`); other tools keep theirs as evidence ids (ev_…).\n\nThe acceptance cases:\n{list}\nThe spec:\n{spec}\n\nFor each case: do its steps, watch what happens, and judge it. Passed only when you saw it work and have evidence of it; failed when what you saw differs; unmeasured, with the reason, when you couldn't run or see it. A case about the server: call that operation once as it should be called, and once with something wrong where the spec says what is refused; compare the status and the fields of the answer with the spec, and see that what was changed is still there when it's asked for again. Close what you opened before you end. Write steps and what you saw in the spec's language.\n\nEnd your answer with the results, one entry per case, exactly like this:\n=== RESULTS\n[{{\"id\":\"A1\",\"status\":\"passed|failed|unmeasured\",\"steps\":[\"…\"],\"actual\":\"what you saw\",\"evidence\":[\"ev_…\",\"<path of a picture you saved>\"]}}]\n=== END",
             app.display(),
             feature.title,
             dir.join("shots").display(),
         );
         // Our own inbox, answered here: the person allowed this test, which may run and look at
         // the app with these tools and no other.
-        let inbox = ws.inbox_dir().join("tester");
-        std::fs::create_dir_all(&inbox).map_err(|e| ToolError::io(inbox.display(), e))?;
-        let spec = CliSpec {
+        let held = Held {
+            name: "tester",
+            preamble: TESTER,
+            tools: tools_at(place),
             deep: !ws.manifest.has_originals(),
-            logs: self.logs.clone(),
-            key: self.key.clone(),
-            preamble: Some(TESTER.into()),
-            mcp_args: vec!["--all-tools".into(), "--inbox".into(), inbox.display().to_string(), "--only".into(), tools_at(place).join(",")],
-            ..CliSpec::new(self.entry.config.clone(), self.entry.options.clone(), false, Some(ws.investigation_dir()))
+            limit: TESTING,
+            allows: &|tool, detail| may_test(place, tool, detail),
         };
-        let done = AtomicBool::new(false);
-        let text = std::thread::scope(|s| {
-            s.spawn(|| allow_testing(&Inbox::new(&inbox), place, &done));
-            let mut conv = crate::cli_agents::conversation(spec);
-            conv.send(&prompt);
-            let r = super::question::collect(conv.as_mut(), stop, TESTING);
-            done.store(true, Ordering::SeqCst);
-            r
-        })?
-        .0;
-        let _ = std::fs::remove_dir_all(&inbox);
+        let text = self.converse(ws, &prompt, &held, stop)?;
         results(&text).ok_or_else(|| {
             ToolError::new(ErrorCode::Internal, "the tester's answer had no results")
                 .with_details(json!({"answer": text.chars().rev().take(2000).collect::<String>().chars().rev().collect::<String>()}))
@@ -588,15 +581,62 @@ impl Driver {
     }
 }
 
-/// Answer the tester's approvals until `done`: its tools are allowed, nothing else.
-fn allow_testing(inbox: &Inbox, place: Place<'_>, done: &AtomicBool) {
-    let tools = tools_at(place);
-    let its_own = |tool: &str, detail: &str| matches!(place, Place::Development) || tool != "project_play" || only_the_release(detail);
+/// What an AI held to some of our tools may do, and for how long.
+pub(super) struct Held<'a> {
+    /// Its inbox's folder in the project's.
+    pub name: &'a str,
+    pub preamble: &'a str,
+    pub tools: Vec<&'static str>,
+    pub deep: bool,
+    pub limit: Duration,
+    /// Whether a call of one of its tools that waits for an approval gets it, by what is asked.
+    pub allows: &'a (dyn Fn(&str, &str) -> bool + Sync),
+}
+
+impl Driver {
+    /// Give the AI `prompt` with only the tools it's held to, and return all it said.
+    pub(super) fn converse(&self, ws: &Workspace, prompt: &str, held: &Held<'_>, stop: &CancelToken) -> Result<String, ToolError> {
+        let inbox = ws.inbox_dir().join(held.name);
+        std::fs::create_dir_all(&inbox).map_err(|e| ToolError::io(inbox.display(), e))?;
+        let spec = CliSpec {
+            deep: held.deep,
+            logs: self.logs.clone(),
+            key: self.key.clone(),
+            preamble: Some(held.preamble.into()),
+            mcp_args: vec!["--all-tools".into(), "--inbox".into(), inbox.display().to_string(), "--only".into(), held.tools.join(",")],
+            ..CliSpec::new(self.entry.config.clone(), self.entry.options.clone(), false, Some(ws.investigation_dir()))
+        };
+        let done = AtomicBool::new(false);
+        let said = std::thread::scope(|s| {
+            s.spawn(|| answer_approvals(&Inbox::new(&inbox), held, &done));
+            let mut conv = crate::cli_agents::conversation(spec);
+            conv.send(prompt);
+            let r = super::question::collect(conv.as_mut(), stop, held.limit);
+            done.store(true, Ordering::SeqCst);
+            r
+        });
+        let _ = std::fs::remove_dir_all(&inbox);
+        Ok(said?.0)
+    }
+}
+
+/// Whether the tester may make this call.
+fn may_test(place: Place<'_>, tool: &str, detail: &str) -> bool {
+    match tool {
+        // A phone holds a person's own things: only an emulator is tapped on.
+        "adb_screen_use" => super::play::is_emulator(super::play::asked(detail)["serial"].as_str().unwrap_or_default()),
+        "project_play" => matches!(place, Place::Development) || only_the_release(detail),
+        _ => true,
+    }
+}
+
+/// Answer the approvals of an AI held to some tools until `done`: those are allowed, nothing else.
+fn answer_approvals(inbox: &Inbox, held: &Held<'_>, done: &AtomicBool) {
     while !done.load(Ordering::SeqCst) {
         for r in inbox.pending() {
-            let ours = r.action.as_deref().and_then(|a| a.strip_prefix("tool:")).is_some_and(|t| tools.contains(&t) && its_own(t, &r.detail));
+            let ours = r.action.as_deref().and_then(|a| a.strip_prefix("tool:")).is_some_and(|t| held.tools.contains(&t) && (held.allows)(t, &r.detail));
             if let Err(e) = inbox.answer(&r.id, &Answer { allow: Some(ours), ..Default::default() }) {
-                log::warn!("couldn't answer the tester's approval: {}", e.message);
+                log::warn!("couldn't answer the {}'s approval: {}", held.name, e.message);
             }
         }
         std::thread::sleep(Duration::from_millis(300));
@@ -735,8 +775,11 @@ mod tests {
             let id = inbox.post(kind, "Allow", &why, Vec::new(), false, Some(format!("tool:{tool}"))).unwrap();
             inbox.try_wait(&id, Duration::from_secs(20), &|| false).unwrap().and_then(|a| a.allow)
         };
+        let place = Place::Release(&release);
+        let allows = |tool: &str, detail: &str| may_test(place, tool, detail);
+        let held = Held { name: "tester", preamble: "", tools: tools_at(place), deep: false, limit: TESTING, allows: &allows };
         std::thread::scope(|s| {
-            s.spawn(|| allow_testing(&inbox, Place::Release(&release), &done));
+            s.spawn(|| answer_approvals(&inbox, &held, &done));
             assert_eq!(allowed("project_play", json!({"project": "shop", "release": true})), Some(true));
             assert_eq!(allowed("project_play", json!({"project": "shop"})), Some(false));
             assert_eq!(allowed("project_preview", json!({"project": "shop"})), Some(false));

@@ -521,8 +521,10 @@ impl Server {
                 &json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": pt, "progress": n, "message": "done"}}),
             );
         }
+        let mut picture = None;
         let body = match result {
             Ok(out) => {
+                picture = picture_of(&out);
                 let mut b = self.success_body(name, &out);
                 self.attach_provenance(&mut b, name);
                 b
@@ -535,6 +537,13 @@ impl Server {
             }
             Err(e) => tool_error_body(&e),
         };
+        // A picture is shown to the model, not read as text: it has a limit of its own.
+        let shown = |mut resp: Value| {
+            if let (Some(p), Some(Value::Array(content))) = (&picture, resp.pointer_mut("/result/content")) {
+                content.push(p.clone());
+            }
+            resp
+        };
         let resp = ok_response(id.clone(), body);
         let size = serde_json::to_string(&resp).map(|s| s.len()).unwrap_or(usize::MAX);
         // An approval answer is a protocol message, not result data: an error in its place loses
@@ -545,12 +554,12 @@ impl Server {
                 let sresp = ok_response(id.clone(), summary);
                 let ssize = serde_json::to_string(&sresp).map(|s| s.len()).unwrap_or(usize::MAX);
                 if ssize <= self.budget() {
-                    return sresp;
+                    return shown(sresp);
                 }
             }
             return ok_response(id.clone(), tool_error_body(&self.oversize_error(&resp, size)));
         }
-        resp
+        shown(resp)
     }
 
     fn call_enable(&self, args: &Value) -> Result<ToolOutput, ToolError> {
@@ -671,7 +680,15 @@ impl Server {
         {
             return json!({"content": [{"type": "text", "text": serde_json::to_string(v).unwrap_or_default()}], "isError": false});
         }
-        let payload = out.to_json();
+        let mut payload = out.to_json();
+        // The picture itself goes beside the text ([`picture_of`]).
+        if picture_of(out).is_some() {
+            for at in PICTURES {
+                if let Some(p) = payload.pointer_mut(&format!("/result{at}/base64")) {
+                    *p = json!("shown beside this result");
+                }
+            }
+        }
         let text = serde_json::to_string(&payload).unwrap_or_default();
         json!({"content": [{"type": "text", "text": text}], "structuredContent": payload, "isError": false})
     }
@@ -881,6 +898,19 @@ fn send_raw_to(out: &Writer, line: &str) {
 fn send_to(out: &Writer, msg: &Value) {
     let Ok(line) = serde_json::to_string(msg) else { return };
     send_raw_to(out, &line);
+}
+
+/// Where a tool's result holds the picture it took, for the model to look at.
+const PICTURES: &[&str] = &["/screenshot", "/screen", "/final_artifacts/screenshot"];
+/// Largest picture shown, as base64: what model services take.
+const PICTURE_BYTES: usize = 4 * 1024 * 1024;
+
+/// The picture in a result, as MCP shows one.
+fn picture_of(out: &ToolOutput) -> Option<Value> {
+    let ToolOutput::Evidence(e) = out else { return None };
+    let picture = PICTURES.iter().find_map(|at| e.result.pointer(at).filter(|p| p["media_type"] == "image/png"))?;
+    let data = picture["base64"].as_str().filter(|d| d.len() <= PICTURE_BYTES)?;
+    Some(json!({"type": "image", "data": data, "mimeType": "image/png"}))
 }
 
 /// Why a call needs the person's OK, and what it was asked to do (which page, which program): an

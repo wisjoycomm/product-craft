@@ -71,6 +71,9 @@ pub mod browser_tools;
 pub mod website_tools;
 // Saved sign-ins for websites, made by the person in a visible window.
 pub mod site_sign_in;
+// What a site's own server was seen to be asked.
+pub mod saved_data;
+pub mod site_api;
 // A stand-in backend answering a rebuilt front end from a network recording.
 pub mod standin_tools;
 pub mod window_tools;
@@ -152,6 +155,7 @@ pub fn all() -> Vec<crate::ToolSpec> {
     v.extend(android_tools::specs());
     v.extend(java_tools::specs());
     v.extend(adb_tools::specs());
+    v.extend(saved_data::specs());
     v.extend(frida_tools::specs());
     v.extend(format_tools::specs());
     v.extend(database_tools::specs());

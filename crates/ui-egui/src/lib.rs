@@ -63,6 +63,8 @@ use product_craft_engine::{CallOptions, Caller, Consent, Effects, Engine, Mode, 
 /// Tools that run in an engine of their own (see [`CraftApp::act_with`]).
 const ON_THEIR_OWN: &[&str] = &[
     "project_study",
+    "project_original_try",
+    "adb_open_apps_find",
     "project_feature_test",
     "project_feature_review",
     "project_design_export",
@@ -1475,6 +1477,7 @@ impl CraftApp {
             ("project_feature_review", r) => self.feature_reviewed(r),
             ("project_feature_add", r) => self.feature_added(r),
             ("project_originals", r) => self.originals_changed(params, r),
+            ("adb_open_apps_find", r) => self.open_apps_found(params, r),
             ("project_feature_assign" | "ai_worker_set", Err(e)) => self.toast(e.for_people(), true),
             ("project_feature_assign", Ok(_)) => self.refresh_side_panel(),
             ("project_design_export", r) => self.feature_changed(r),
@@ -1483,6 +1486,14 @@ impl CraftApp {
                 self.feature_changed(r);
             }
             ("project_feature_test", r) => self.tested(params, r),
+            ("project_original_try", r) => {
+                self.study_ended(params);
+                match r {
+                    Ok(_) => self.toast(tr("It was tried out. Study the project to bring its docs up to date with what was learned."), false),
+                    Err(e) if self.ask_where_to_try(params, &e) => {}
+                    Err(e) => self.toast(e.for_people(), true),
+                }
+            }
             ("project_study", r) => {
                 self.study_ended(params);
                 match r {

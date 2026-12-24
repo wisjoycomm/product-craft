@@ -18,6 +18,7 @@ use super::question::{Kept, Opens, Reader, Way, add_turn, only_reads, way};
 use super::*;
 use product_craft_engine::architecture::{self, ArchitectureStatus, DepartureKind};
 use product_craft_engine::features::{self, FeatureStatus, RefKind};
+use product_craft_engine::tools::site_api;
 use product_craft_engine::workspace::{Likeness, Step, StudyAsked};
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -48,6 +49,10 @@ priority: <1 core: the product doesn't work without it; 2 important; 3 can come 
 /// A coding agent cuts an answer that gets too long, so a big product's docs come in parts.
 const IN_PARTS: &str = "Keep one answer under about 8,000 words. Where that doesn't hold all of it, write the overview, which names every feature, the architecture and the core features' specs first, whole, and leave the rest: you're asked for it next. To drop a spec you wrote earlier, return it with nothing between its two lines. End with one line, exactly: LEFT: <the titles of the features whose spec is still to write, separated by ;>, or LEFT: none";
 const REFERENCE_IMAGES: &str = "A feature with screens has a section headed exactly \"## Reference images\": one line per picture its screens are compared with, as `- <path from the project folder> (<kind>): <screen or state>`. The kind is original (a screen of the original it copies: ours must look the same), layout (our own layout, such as a FigCraft render in docs/design: ours must match its places and sizes) or art (our final art: it replaces the layout of the same screen). Where a feature has many screens (a game's), give the folder that holds their pictures on one line instead, each picture named by its screen. Look for them in docs/references, docs/design, capture and reference. List only files and folders that are there; a screen with no picture goes under open points, asking the person for one (a screenshot of the original, or a layout). Each screen's acceptance cases compare ours with its picture.";
+/// What a spec says of the server side and of what is kept.
+const SERVER: &str = "A feature that needs a server has a section headed exactly \"## API\": one bullet per operation as `- GET /api/orders/{id}: what it does` (GET, POST, PUT, PATCH or DELETE), and indented under it who may call it, what is sent and what comes back (each field with its type, and which may be missing), the rules the server itself enforces, and each error with its status and when it happens. A feature that keeps anything has a section headed exactly \"## Data\": each table or store, whether it is on the server or on the device, its fields with their types, keys, links to others and limits, and what happens to it when the person comes back, signs out or is offline. The server is ours and is really built: nothing in it is a recorded or made-up answer, and whatever could be cheated with (prices, balances, results, who may see what) is decided there. docs/architecture.md has a place for the server and its database when a spec has an API section. Where nothing needs a server, say so in the overview instead.";
+/// The same, for what was learned of an original's server.
+const SERVER_SEEN: &str = " Where api.json or data/ is listed below, it is what the original's server and storage were seen to have: base both sections on it and cite the file. For each operation in its \"operations\" list, name it as it's written there in the spec that covers it, beside ours when ours differs, or in the overview when the product leaves it out. What was never seen (what only happens on their server) is our own design, and marked as that.";
 /// For art of our own: what a picture of the original is for.
 const OWN_ART: &str =
     " The person wants art of our own, so a picture of what it takes after is listed as layout, never as original: ours keeps its places and sizes.";
@@ -158,7 +163,11 @@ impl Source<'_> {
             (true, Some(Likeness::OwnArt)) => "the same behaviour and layout as the original, with pictures, models and sounds of our own: name the rules, numbers and timings that have to be the same, and the art that has to be made",
             (true, None) => "how near to the original it has to be, by what the person asked for",
         });
-        let _ = write!(s, "), reference images, acceptance cases (steps, expected result, how it's checked), and open points.\n\n{REFERENCE_IMAGES}");
+        let _ = write!(
+            s,
+            "), reference images, acceptance cases (steps, expected result, how it's checked), and open points.\n\n{REFERENCE_IMAGES}\n\n{SERVER}{}",
+            if originals { SERVER_SEEN } else { "" }
+        );
         if m.own_art() {
             s.push_str(if m.own_project() { OWN_LAYOUT } else { OWN_ART });
         }
@@ -220,10 +229,10 @@ impl Source<'_> {
             (false, true) => "what shows it in capture/ or reference/, or the person's words",
             (false, false) => "the person's words",
         });
-        s.push_str("), and a fix you propose. Group them under three headings: Blocking (a wrong claim, a missing feature, an acceptance case that can't be checked, a reference image whose file isn't there or a screen not compared with its picture, an architecture that ");
+        s.push_str("), and a fix you propose. Group them under three headings: Blocking (a wrong claim, a missing feature, an acceptance case that can't be checked, a feature that needs a server or keeps something without an API or Data section that says enough to build it, a reference image whose file isn't there or a screen not compared with its picture, an architecture that ");
         s.push_str(if code { "isn't what the code does or has no place for a feature" } else { "has no place for a feature" });
         if originals {
-            s.push_str(", a page, menu, pop-up, tab, screen or rule that was seen and that no doc has, something nothing shows and nobody asked for that isn't under open points");
+            s.push_str(", a page, menu, pop-up, tab, screen, rule, server operation or stored thing that was seen and that no doc has, something nothing shows and nobody asked for that isn't under open points");
         }
         if !code && !originals {
             s.push_str(", something the person asked for that no spec has");
@@ -268,6 +277,9 @@ impl Source<'_> {
             s.push_str("\n\n# What it takes after\n");
             for (original, dir) in &originals {
                 let _ = write!(s, "\n- {}: what was seen of it is in {}/, README.md first", original.full_name(), study::from_project(ws, dir));
+                for (file, what) in study::also_seen(dir) {
+                    let _ = write!(s, "\n  - {}: {what}", study::from_project(ws, &file));
+                }
             }
             let pages = kinds::website::routes(ws).unwrap_or_default();
             if !pages.is_empty() {
@@ -297,6 +309,9 @@ impl Source<'_> {
                 }
                 for (original, dir) in &originals {
                     let _ = write!(s, "\n\n# What was seen of {}\n\n{}", original.full_name(), inline(&dir.join("README.md")));
+                    for (file, what) in study::also_seen(dir) {
+                        let _ = write!(s, "\n\n## {} ({what})\n\n{}", study::from_project(ws, &file), inline(&file));
+                    }
                 }
                 let docs = docs_inline(&ws.app_dir());
                 if !docs.is_empty() {
@@ -905,19 +920,31 @@ fn cited(ws: &Workspace, file: &str, deep: bool) -> Option<String> {
     read(features::doc_path(&ws.app_dir(), file)).or_else(theirs)
 }
 
-/// The pages of the original that no doc names, by their path or by the folder of their pictures.
+/// The pages of the original that no doc names, by their path or by the folder of their pictures,
+/// and what the originals' servers were seen to be asked that none names.
 fn left_out(ws: &Workspace) -> Vec<String> {
     let app = ws.app_dir();
     let specs = features::list(&app).into_iter().map(|f| f.path);
     let docs: String = specs.chain([rel_path(&app, "docs/overview.md")]).filter_map(|p| std::fs::read_to_string(p).ok()).collect();
     // `/about` isn't named by `/about-us`.
     let named = |what: &str| docs.split(what).skip(1).any(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_'));
-    kinds::website::routes(ws)
+    let mut out: Vec<String> = kinds::website::routes(ws)
         .unwrap_or_default()
         .iter()
         .filter(|r| !named(r.path.trim_end_matches('/')) && !named(&format!("routes/{}", r.slug)))
         .map(|r| format!("no doc names the original's page {} (capture/routes/{}/)", r.path, r.slug))
-        .collect()
+        .collect();
+    for (_, dir) in study::seen_in(ws) {
+        for file in ["api.json", "played/api.json"] {
+            let at = rel_path(&dir, file);
+            let left = site_api::operations(&at).into_iter().filter(|o| !named(o));
+            // Enough for one round; the rest comes in the next.
+            out.extend(left.take(40).map(|o| format!("no doc names {o}, which the original's server has ({})", study::from_project(ws, &at))));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The `path:line` and `path:first-last` citations in `text` (the last line for a range). A path
@@ -1287,7 +1314,7 @@ mod tests {
         let [write, review] = on(&copy, false, Opens::Nothing, false);
         assert!(!write.contains("Recreate this website") && write.contains("(vi)") && write.contains("https://tea.test"), "{write}");
         assert!(write.contains("don't try to open or read any file") && write.contains("It has a green header."), "{write}");
-        assert!(review.contains("a page, menu, pop-up, tab, screen or rule that was seen and that no doc has"));
+        assert!(review.contains("a page, menu, pop-up, tab, screen, rule, server operation or stored thing that was seen and that no doc has"));
         assert!(!on(&copy, false, Opens::Project(&copy), false)[0].contains("It has a green header."), "it reads that itself");
 
         // The person's own project takes over what something else does, and keeps its own screens.
@@ -1337,6 +1364,18 @@ mod tests {
         std::fs::write(&overview, "Pages: /about-us, and capture/routes/tea-green/.").unwrap();
         let left = left_out(&ws);
         assert!(left.len() == 1 && left[0].contains("page /about "), "{left:?}");
+
+        // So is what its server was seen to be asked; the study's own try of it too.
+        std::fs::create_dir_all(ws.capture_dir().join("played")).unwrap();
+        for (file, operations) in [("api.json", json!(["GET /api/cart", "POST /api/cart"])), ("played/api.json", json!(["GET /api/orders/{n}"]))] {
+            std::fs::write(rel_path(&ws.capture_dir(), file), json!({"operations": operations}).to_string()).unwrap();
+        }
+        std::fs::write(&overview, "Pages: /about, /tea/green. Left out: GET /api/cart.").unwrap();
+        let left = left_out(&ws);
+        assert!(left.len() == 2 && left[0].contains("GET /api/orders/{n}") && left[1].contains("POST /api/cart"), "{left:?}");
+        let source = Source { ws: &ws, deep: true, code: None, language: None };
+        let given = source.material(Way { opens: Opens::Nothing, tools: "", sees: false, research: false });
+        assert!(given.contains("capture/played/api.json") && given.contains("/api/orders/{n}"), "an AI that opens no file is given it: {given}");
     }
 
     /// The rest of a long answer is asked for by name, and an empty doc takes back the writer's own

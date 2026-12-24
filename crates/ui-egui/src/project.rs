@@ -1124,6 +1124,28 @@ fn checklist(ui: &mut Ui, steps: &[PlanStep], t: &Tokens, began: Option<std::tim
     folded
 }
 
+/// The pictures specs name in one folder: how many there are, and how many named files aren't there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecPictures {
+    pub folder: String,
+    pub found: usize,
+    pub missing: usize,
+}
+
+/// The pictures of these features, each counted once, by folder.
+fn spec_pictures(features: &[features::Feature]) -> Vec<SpecPictures> {
+    let all: std::collections::BTreeMap<&str, &features::RefImage> = features.iter().flat_map(|f| &f.images).map(|i| (i.path.as_str(), i)).collect();
+    let mut by: std::collections::BTreeMap<&str, (usize, usize)> = Default::default();
+    for (path, image) in all {
+        let last = path.trim_end_matches('/');
+        // A picture's folder; a folder is its own.
+        let folder = if last.rsplit('/').next().is_some_and(|n| n.contains('.')) { last.rsplit_once('/').map_or("", |(d, _)| d) } else { last };
+        let count = by.entry(folder).or_default();
+        if image.exists { count.0 += image.files } else { count.1 += 1 }
+    }
+    by.into_iter().map(|(folder, (found, missing))| SpecPictures { folder: folder.into(), found, missing }).collect()
+}
+
 /// What the Project screen shows from the project's files, read on a worker when the project
 /// opens and as its run reports (at most once a second), never while drawing: a slow or offline
 /// drive must not freeze the window.
@@ -1136,6 +1158,10 @@ pub struct Facts {
     pub program: bool,
     /// Pictures of the original to match.
     pub references: usize,
+    /// What it takes after, each with the notes on it once it was looked at.
+    pub originals: Vec<(TargetRef, Option<PathBuf>)>,
+    /// The pictures its specs name, which the AI chose, by folder.
+    pub spec_pictures: Vec<SpecPictures>,
     /// Generated assets: how many, what they cost.
     pub assets: (usize, f64),
     /// The builder's open questions, most important first.
@@ -1165,11 +1191,14 @@ impl Facts {
         let m = &ws.manifest;
         // The person's own files that nothing was built on yet are studied first too.
         let docs_first = m.docs_first || (m.own_project() && m.agent_session.is_none() && m.checks.is_empty());
+        let features = features::list(&dir);
         Facts {
             root: ws.root.clone(),
             site: rebuild::site_dir(&dir).is_some(),
             program: product_craft_engine::outputs::launch_in(&dir, godot, cargo).is_some(),
             references: ws.references().len(),
+            originals: rebuild::notes_on_originals(ws),
+            spec_pictures: spec_pictures(&features),
             // Summed from +0.0: an empty f64 `sum()` is -0.0, shown as "$-0.00".
             // A failed generation that may have been charged has a cost but no file.
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
@@ -1181,15 +1210,24 @@ impl Facts {
                 }
                 crate::docs_view::rows(&dir)
             },
-            features: features::list(&dir),
             architecture: product_craft_engine::architecture::standing(ws),
             release: crate::release_view::Newest::read(&dir),
             design: design::file(&dir, None).unwrap_or_else(|_| Some(dir.join("docs").join("design"))),
             undrawn: design::undrawn(&dir).len(),
             parts: if ws.manifest.target == TargetRef::None { product_craft_engine::outputs::runnable_parts(&dir) } else { Vec::new() },
-            docs_pending: docs_first && !features::list(&dir).iter().any(|f| f.status.agreed()),
+            docs_pending: docs_first && !features.iter().any(|f| f.status.agreed()),
+            features,
         }
     }
+}
+
+/// An app that several emulators have (`project_original_try` asks which one to use).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TryWhere {
+    pub root: PathBuf,
+    pub original: String,
+    /// Each one's serial and name.
+    pub emulators: Vec<(String, String)>,
 }
 
 /// Reading [`Facts`]: whether it's wanted again, the read under way, and when the last began.
@@ -1210,6 +1248,29 @@ impl CraftApp {
     /// Study the open project with the person's `notes` for the writer. Once at a time per project.
     pub(crate) fn study_with(&mut self, notes: Option<String>, feature: Option<String>) {
         self.study_as(StudyAsked { notes, feature, architecture: false });
+    }
+
+    /// Have an AI use one thing the open project takes after, to learn how it works
+    /// (`project_original_try`). It counts as studying: neither goes on beside the other.
+    pub fn try_original(&mut self, original: String, device: Option<String>) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        self.state.try_where = None;
+        if self.studying.insert(root.clone()) {
+            self.act("project_original_try", serde_json::json!({"project": root, "original": original, "device": device}), tr("Try out the original"));
+        }
+    }
+
+    /// Whether a try stopped because several emulators have the app: then the panel asks which.
+    pub(crate) fn ask_where_to_try(&mut self, params: &serde_json::Value, e: &product_craft_engine::evidence::ToolError) -> bool {
+        let listed = e.details.as_ref().and_then(|d| d["emulators"].as_array());
+        let emulators: Vec<(String, String)> =
+            listed.into_iter().flatten().filter_map(|e| Some((e["serial"].as_str()?.to_string(), e["name"].as_str()?.to_string()))).collect();
+        let (Some(root), Some(original)) = (params["project"].as_str(), params["original"].as_str()) else { return false };
+        if emulators.is_empty() {
+            return false;
+        }
+        self.state.try_where = Some(TryWhere { root: root.into(), original: original.into(), emulators });
+        true
     }
 
     /// Have the open project's architecture alone written again (`project_study` with `architecture`).
@@ -1882,14 +1943,8 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
             widgets::pill(ui, label, fg, bg);
         });
     });
-    if m.has_originals() {
-        ui.add_space(theme::space::MD);
-        widgets::caption(ui, "From");
-        for original in m.originals() {
-            let name = original.label();
-            ui.add(egui::Label::new(RichText::new(&name).color(t.text_dim)).truncate()).on_hover_text(name);
-        }
-    }
+    ui.add_space(theme::space::MD);
+    references(app, ui, ws);
     if !m.stack.is_empty() && !app.beginner() {
         ui.add_space(theme::space::SM);
         widgets::caption(ui, "Built with");
@@ -1999,6 +2054,75 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
         limits_card(app, ui, ws);
     });
     ui.add_space(theme::space::LG);
+}
+
+/// What the project refers to, and who put it there: what the person had it take after, their
+/// pictures, and the pictures the AI named in its specs.
+fn references(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
+    let t = Tokens::get(ui.ctx());
+    let faint = |ui: &mut Ui, text: String| {
+        ui.add(egui::Label::new(RichText::new(text).color(t.text_faint).size(theme::CAPTION)).wrap());
+    };
+    let (mut open, mut try_out) = (None, None);
+    let try_where = app.state.try_where.clone().filter(|w| w.root == ws.root);
+    let idle = !app.running() && !app.studying_open();
+    widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        widgets::caption(ui, "References");
+        // The manifest's, so one just added shows at once; the notes come with the files read.
+        for original in ws.manifest.originals() {
+            let notes = app.facts.originals.iter().find(|(o, _)| o == original).and_then(|(_, n)| n.clone());
+            let seen = notes.is_some();
+            let playable = matches!(original, TargetRef::Website { .. }) || original.local().is_some_and(rebuild::is_android_app);
+            make::original_line(ui, &crate::state::Also { original: original.clone(), game: false }, |ui, name| {
+                if playable
+                    && idle
+                    && app.settings.deep_mode
+                    && icons::button(ui, "play", theme::ControlSize::Small, false, &trf("Have an AI try out {name}", &[("name", name)])).clicked()
+                {
+                    try_out = Some((original.full_name(), None));
+                }
+                if let Some(notes) = notes
+                    && icons::button(ui, "file", theme::ControlSize::Small, false, &trf("What was seen of {name}", &[("name", name)])).clicked()
+                {
+                    open = Some(notes);
+                }
+            });
+            faint(ui, if seen { tr("Looked at.") } else { tr("Not looked at yet: the next study does.") });
+            if let Some(w) = try_where.as_ref().filter(|w| idle && w.original == original.full_name()) {
+                ui.add(egui::Label::new(tr("More than one emulator has it. Where should the AI use it?")).wrap());
+                for (serial, name) in &w.emulators {
+                    if widgets::secondary(ui, Some("smartphone"), name).clicked() {
+                        try_out = Some((original.full_name(), Some(serial.clone())));
+                    }
+                }
+            }
+        }
+        if app.facts.references > 0 {
+            faint(ui, trf("Your pictures: {n}", &[("n", &app.facts.references.to_string())]));
+        }
+        if !ws.manifest.has_originals() {
+            faint(ui, tr("You haven't added a website, app or game."));
+        }
+        if !app.facts.spec_pictures.is_empty() {
+            ui.add_space(theme::space::SM);
+            widgets::caption(ui, "Pictures the AI chose for its specs");
+            for p in &app.facts.spec_pictures {
+                let count = p.found.to_string();
+                let mut line = trf("{folder}: {n} picture(s)", &[("folder", &p.folder), ("n", &count)]);
+                if p.missing > 0 {
+                    line.push_str(&format!(" · {}", trf("{n} missing", &[("n", &p.missing.to_string())])));
+                }
+                faint(ui, line);
+            }
+        }
+    });
+    if let Some(notes) = open {
+        app.open_log(&notes);
+    }
+    if let Some((original, device)) = try_out {
+        app.try_original(original, device);
+    }
 }
 
 /// How to see what was made: open the built site, or start the built program.
@@ -3487,6 +3611,57 @@ mod tests {
         app.settings.build.parallel = 1;
         app.runs = rebuild::RunSet::new(1).with_starter(runs.starter());
         app
+    }
+
+    /// What a project refers to is shown with who chose it: what the person added, looked at or
+    /// not, apart from the pictures the AI named in its specs.
+    #[test]
+    fn the_side_panel_shows_what_is_referred_to_and_who_chose_it() {
+        use egui_kittest::kittest::Queryable;
+        let image = |path: &str, exists: bool| features::RefImage {
+            path: path.into(),
+            kind: features::RefKind::Original,
+            screen: String::new(),
+            exists,
+            files: usize::from(exists),
+        };
+        let d = tempfile::tempdir().unwrap();
+        let mut f = features::add(d.path(), "Login", None).unwrap();
+        f.images = vec![image("ref/original/login.png", true), image("ref/original/gone.png", false), image("ref/original/login.png", true)];
+        let pictures = spec_pictures(&[f]);
+        assert_eq!(pictures, [SpecPictures { folder: "ref/original".into(), found: 1, missing: 1 }], "each picture once");
+
+        let apk = TargetRef::Local { path: d.path().join("game.apk") };
+        let mut ws = Workspace::create(d.path(), "Game", "Like this", TargetRef::None).unwrap();
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
+        app.facts.spec_pictures = pictures;
+        let panel = |app: CraftApp, ws: Workspace| {
+            let mut initialized = false;
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(SIDE_W, 500.0)).build_ui_state(
+                move |ui, app: &mut CraftApp| {
+                    if initialized {
+                        references(app, ui, &ws);
+                    } else {
+                        CraftApp::setup_context(ui.ctx());
+                        ui.ctx().request_repaint();
+                        initialized = true;
+                    }
+                },
+                app,
+            );
+            h.run();
+            h
+        };
+        let h = panel(app, ws.clone());
+        h.get_by_label_contains("You haven't added");
+        h.get_by_label_contains("ref/original: 1 picture(s) · 1 missing");
+        ws.manifest.other_originals = vec![apk.clone()];
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
+        app.facts.originals = vec![(apk, Some(d.path().join("README.md")))];
+        let h = panel(app, ws);
+        h.get_by_label("Looked at.");
+        h.get_by_label_contains("What was seen of game");
+        assert!(h.query_by_label_contains("You haven't added").is_none());
     }
 
     /// The side panel keeps to its width: a command time limit taken from Settings is long, and

@@ -163,7 +163,7 @@ fn standin_words(ws: &Workspace) -> String {
     if !has_recording {
         return String::new();
     }
-    " capture/ also holds a network recording (.har) of the original: web_standin_build reads it and writes a stand-in backend, and web_standin_start serves it on a free port, so your front end gets the recorded answers instead of calling an API that isn't there; web_standin_show lists the ones running and web_standin_stop ends one.".to_string()
+    " capture/ also holds a network recording (.har) of the original: web_standin_build reads it and writes a stand-in backend, and web_standin_start serves it on a free port, so your front end gets the recorded answers instead of calling an API that isn't there; web_standin_show lists the ones running and web_standin_stop ends one. It only repeats what was recorded, so use it to compare, or to go on while the real server isn't there yet: what you deliver has a server of its own, with its database, as the specs' API and Data sections say. capture/api.json, when it is there, has the form of each request and answer.".to_string()
 }
 
 /// Clean room: what the builder has of an app or a game. Nothing inside it was read.

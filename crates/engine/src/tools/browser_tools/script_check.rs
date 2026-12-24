@@ -30,6 +30,9 @@ const STEP_KINDS: &[StepKind] = &[
     StepKind { name: "press", locator: true, required: &["key"], optional: &[] },
     StepKind { name: "select", locator: true, required: &["value"], optional: &[] },
     StepKind { name: "wait", locator: false, required: &["ms"], optional: &[] },
+    StepKind { name: "tap", locator: false, required: &["x", "y"], optional: &["to_x", "to_y", "hold_ms"] },
+    StepKind { name: "key", locator: false, required: &["key"], optional: &["hold_ms"] },
+    StepKind { name: "look_around", locator: false, required: &[], optional: &[] },
 ];
 
 struct StepKind {
@@ -216,7 +219,18 @@ impl WalkthroughAction {
                     Err(StepRefusal::new("bad_url", Some("url"), "goto url must be http(s) or file"))
                 }
             }
-            WalkthroughAction::Wait { .. } => Ok(()),
+            WalkthroughAction::Wait { .. } | WalkthroughAction::LookAround => Ok(()),
+            WalkthroughAction::Tap { x, y, to_x, to_y, .. } => {
+                let inside = [Some(*x), Some(*y), *to_x, *to_y].into_iter().flatten().all(|v| (0.0..=7680.0).contains(&v));
+                if inside { Ok(()) } else { Err(StepRefusal::new("bad_value", Some("x"), "tap places are CSS pixels in the window, 0 to 7680")) }
+            }
+            WalkthroughAction::Key { key, .. } => {
+                if key.is_empty() {
+                    Err(StepRefusal::new("bad_key", Some("key"), "key needs a key, like Enter"))
+                } else {
+                    Ok(())
+                }
+            }
             WalkthroughAction::Click { at } | WalkthroughAction::Fill { at, .. } | WalkthroughAction::Select { at, .. } => at.check(),
             WalkthroughAction::Press { at, key } => {
                 at.check()?;

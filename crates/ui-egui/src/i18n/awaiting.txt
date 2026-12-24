@@ -404,3 +404,24 @@ Looks at what you added, updates the docs and plans what is missing. Nothing is 
 Save and study
 The study stopped part-way
 Product Craft or the computer closed while it was working. The docs written so far are kept; studying again goes on from them.
+References
+What was seen of {name}
+Looked at.
+Not looked at yet: the next study does.
+Your pictures: {n}
+You haven't added a website, app or game.
+Pictures the AI chose for its specs
+{folder}: {n} picture(s)
+{n} missing
+Have an AI try out {name}
+Try out the original
+It was tried out. Study the project to bring its docs up to date with what was learned.
+Data a website saved in the browser
+Data an app saved on the device
+Tap and type in an app
+The game open in an emulator
+Open the game in TapTap, LDPlayer or another emulator first. Its app file is copied into this project.
+Copying it. A big game takes a few minutes…
+No game is open in an emulator. Open it in TapTap, LDPlayer or another emulator, leave it open and try again.
+More than one emulator has it. Where should the AI use it?
+Apps open in emulators

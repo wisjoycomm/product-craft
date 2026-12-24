@@ -743,12 +743,17 @@ fn kinds_of_from(ws: Option<&Workspace>, tool: &str, input: &Value, from: Option
     // command known to run in a POSIX shell is read that way.
     let reads = CommandShell::of_tool(tool).is_some_and(|shell| reads_only_in(shell, cfg!(windows), command));
     let changes_records = names_controls(&c) || (names_records(&c, ws) && !reads);
-    if SYSTEM_COMMANDS.iter().any(|k| c.contains(k)) || changes_records {
+    // The person's open Unity editor may hold unsaved work.
+    let ends_unity =
+        c.contains("unity") && ["taskkill", "stop-process", "spps ", "pkill", "killall", ".kill(", "closemainwindow"].iter().any(|k| c.contains(k));
+    if SYSTEM_COMMANDS.iter().any(|k| c.contains(k)) || changes_records || ends_unity {
         kinds.push(ActionKind::System);
     }
     // The agent's Bash is a POSIX shell on Windows too; a shell that may be either is read both ways.
     let escapes = cfg!(not(windows)) || matches!(CommandShell::of_tool(tool), Some(CommandShell::Posix | CommandShell::Unknown));
-    if spells_a_delete(command) && deletes_outside(command, ws, from, escapes) {
+    // PowerShell runs what a variable holds only after `&` or `.`; `$p = …` just sets it.
+    let may_delete = if tool == "PowerShell" && !may_run_a_variable(&c) { names_any_delete(command) } else { spells_a_delete(command) };
+    if may_delete && deletes_outside(command, ws, from, escapes) {
         kinds.push(ActionKind::DeleteOutside);
     }
     if kinds.is_empty() {
@@ -1238,20 +1243,53 @@ fn names_a_shell(word: &str) -> bool {
 /// that no delete is there. Only whole names count, so `platform` isn't `rm`. The word reading,
 /// joined and without comments too, adds what isn't a name (`find -delete`, an expanded command).
 fn spells_a_delete(command: &str) -> bool {
-    let joined = command.replace("\\\n", "");
-    // cmd doesn't join a continuation, so the text is read both ways.
-    let names = |text: &str| {
-        let plain: String = text.chars().filter(|ch| !matches!(ch, '\\' | '"' | '\'' | '^')).collect();
-        plain.split(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))).any(|name| names_a_delete(name) || name == "-delete")
-    };
-    if names(command) || names(&joined) {
+    if names_any_delete(command) {
         return true;
     }
+    let joined = command.replace("\\\n", "");
     // Bash doesn't continue a comment on a backslash, so comments are cut both before and after joining.
     [command, &joined, &without_comments(command), &without_comments(&joined)].into_iter().any(|cmd| {
         let words = shell_words_spoken(cmd);
         words.iter().any(|word| names_a_delete(&word.text)) || spells_a_find_delete(&words) || expands_a_command_beside_an_outside_word(&words)
     })
+}
+
+/// The whole names of [`spells_a_delete`]. A letter of any alphabet is part of a name: the "ri" of
+/// a Vietnamese "riêng" isn't PowerShell's `ri`.
+fn names_any_delete(command: &str) -> bool {
+    let names = |text: &str| {
+        let plain: String = text.chars().filter(|ch| !matches!(ch, '\\' | '"' | '\'' | '^' | '`')).collect();
+        [text, &plain]
+            .iter()
+            .any(|t| t.split(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '.' | '_' | '-'))).any(|name| names_a_delete(name) || name == "-delete"))
+    };
+    // cmd doesn't join a continuation, so the text is read both ways.
+    names(command) || names(&command.replace("\\\n", ""))
+}
+
+/// Whether a lower-cased PowerShell command may run, or delete with, something its text doesn't
+/// name. A line that starts with `$p` only sets or prints it; running it takes one of these.
+fn may_run_a_variable(c: &str) -> bool {
+    const RUNS: &[&str] = &[
+        "&",
+        ". $",
+        ".$",
+        "invoke",
+        "iex",
+        "icm",
+        "delete",
+        "start-process $",
+        "-filepath $",
+        "saps",
+        "start $",
+        "cmd",
+        "powershell",
+        "pwsh",
+        "bash",
+        "wsl",
+        "alias",
+    ];
+    RUNS.iter().any(|r| c.contains(r))
 }
 
 /// Each line cut at a `#` that starts a word, where a POSIX shell's comment begins. Quotes aren't
@@ -1307,6 +1345,12 @@ fn spells_a_find_delete(words: &[ShellWord]) -> bool {
     words.iter().any(|word| !word.quoted && word.text == "-delete")
 }
 
+/// Whether a word starts `NAME=$(program …`: what runs is written out, and its output is only kept.
+fn keeps_a_named_output(word: &ShellWord) -> bool {
+    let name = |s: &str| s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    !word.quoted && word.text.split_once("=$(").is_some_and(|(var, program)| name(var) && name(program))
+}
+
 /// Whether a command the shell expands (`$X`, `$(which rm)`, a backtick) is run beside a word that
 /// plainly reaches outside the project: an absolute or home path, or one that climbs. The expansion
 /// can be any program, a delete included, and the text doesn't say which, so it is read as a delete
@@ -1319,7 +1363,10 @@ fn expands_a_command_beside_an_outside_word(words: &[ShellWord]) -> bool {
         text.starts_with(['/', '~']) || text.contains("..") || text.get(1..3).is_some_and(|d| d == ":/" || d == ":\\")
     };
     words.iter().enumerate().any(|(i, word)| {
-        (i == 0 || separator(&words[i - 1])) && has_expansion(&word.text) && words.iter().enumerate().any(|(j, other)| j != i && reaches(other))
+        (i == 0 || separator(&words[i - 1]))
+            && has_expansion(&word.text)
+            && !keeps_a_named_output(word)
+            && words.iter().enumerate().any(|(j, other)| j != i && reaches(other))
     })
 }
 
@@ -3180,6 +3227,37 @@ mod tests {
         assert!(windows_normalizes("..."));
         assert!(windows_normalizes(r"..\Users "));
         assert!(!windows_normalizes(".."));
+    }
+
+    /// Commands a builder was refused as "deleting outside the project" that delete nothing, and
+    /// ones as near to them as possible that may.
+    #[test]
+    fn auto_mode_lets_commands_that_only_look_like_deletes_through() {
+        let kinds = |tool: &str, cmd: &str| kinds_of(None, tool, &json!({"command": cmd}));
+        for (tool, cmd) in [
+            ("Bash", "cat > /home/x/patch.py <<'EOF'\nold = '''// Game gắn UI riêng vào đây'''\nEOF"),
+            ("Bash", "d=$(mktemp -d) && mkdir \"$d/Assets\" && cp -r /d/Game/Assets/Hot \"$d/Assets/\""),
+            ("Bash", "cd /d/Game; url=$(sed -n 's/.*\"url\": \"\\([^\"]*\\)\".*/\\1/p' .mcp.json); curl -s \"$url\"; echo \" [curl $?]\""),
+            ("PowerShell", "$p = Join-Path $env:TEMP 'x'\nCopy-Item -Recurse 'D:\\Game\\Assets' \"$p\\Assets\""),
+        ] {
+            assert_eq!(kinds(tool, cmd), [ActionKind::Commands], "{tool}: {cmd}");
+        }
+        for (tool, cmd) in [
+            ("Bash", "X=$(which rm) && $X -rf /home/x"),
+            ("Bash", "x=$($Y -rf /home/x)"),
+            ("Bash", "x=$(rm -rf /home/x)"),
+            ("Bash", "x=$A $Y -rf /home/x"),
+            ("PowerShell", "$c = 'r' + 'm'; & $c 'C:\\Users\\x'"),
+            ("PowerShell", "$f = 'C:\\Users\\x'; [IO.File]::Delete($f)"),
+            ("PowerShell", "$f = 'C:\\Users\\x'; Remove-Item $f"),
+            ("PowerShell", "$f = 'C:\\Users\\x'; Rem`ove-Item $f"),
+        ] {
+            assert!(kinds(tool, cmd).contains(&ActionKind::DeleteOutside), "{tool}: {cmd}");
+        }
+        // The person's editor may hold unsaved work.
+        assert!(kinds("Cmd", "taskkill /F /IM Unity.exe").contains(&ActionKind::System));
+        assert!(kinds("PowerShell", "Get-Process Unity | Stop-Process").contains(&ActionKind::System));
+        assert_eq!(kinds("Bash", "cat docs/unity-skills.md"), [ActionKind::Commands]);
     }
 
     /// A relative delete without `..` keeps main's behaviour when no command moved the folder,

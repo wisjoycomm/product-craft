@@ -425,7 +425,7 @@ fn live_site(ctx: &mut Ctx<'_>, dl: &Deadline) -> Option<Arc<SiteBrowser>> {
 
 /// The site `web_site_open` opened in this session. Each CLI command is a session of its own, and
 /// its browser closes when the command ends, so from the CLI the steps belong in one session (#153).
-fn open_site(ctx: &mut Ctx<'_>, dl: &Deadline) -> Result<Arc<SiteBrowser>, ToolError> {
+pub(crate) fn open_site(ctx: &mut Ctx<'_>, dl: &Deadline) -> Result<Arc<SiteBrowser>, ToolError> {
     live_site(ctx, dl).ok_or_else(|| {
         let fix = match ctx.caller {
             Caller::Cli => {
@@ -437,7 +437,7 @@ fn open_site(ctx: &mut Ctx<'_>, dl: &Deadline) -> Result<Arc<SiteBrowser>, ToolE
     })
 }
 
-fn page_client(site: &SiteBrowser, dl: &Deadline) -> Result<CdpClient, ToolError> {
+pub(crate) fn page_client(site: &SiteBrowser, dl: &Deadline) -> Result<CdpClient, ToolError> {
     let b = site.handle();
     let targets = cdp::json_list(&site.endpoint, dl)?;
     let target = web_common::pick_target(&targets, site.own_tab.as_deref(), Some("page"))?;
@@ -745,6 +745,35 @@ fn state_change(before: &Value, after: &Value, appeared: bool) -> Vec<&'static s
         out.push("something appeared");
     }
     out
+}
+
+/// Scroll the open page to its end and open its menus, tabs and sections one after the other, for
+/// what they load; the page is left where it was. Nothing is recorded here.
+pub(crate) fn look_around(client: &mut CdpClient, dl: &Deadline) -> Result<(), ToolError> {
+    let wait = |client: &mut CdpClient, ms: u64| client.pump_until(&Deadline::new(Duration::from_millis(ms), crate::tool::CancelToken::default()));
+    for part in [0.35, 0.7, 1.0, 0.0] {
+        eval(client, &format!("scrollTo(0, document.documentElement.scrollHeight * {part})"), dl)?;
+        wait(client, 600)?;
+    }
+    let find = FIND_STATES_JS.replace("__MAX__", "8");
+    let start = eval(client, "location.href", dl)?;
+    let found = eval(client, &find, dl)?.as_array().map_or(0, Vec::len);
+    for i in 0..found {
+        if dl.expired() {
+            break;
+        }
+        eval(client, &CLICK_STATE_JS.replace("__I__", &i.to_string()), dl)?;
+        wait(client, 1200)?;
+        // A click that went to another page: back, and its controls marked again.
+        if eval(client, "location.href", dl).is_ok_and(|now| now != start) {
+            client.call("Page.navigate", json!({"url": start}), None, dl)?;
+            wait(client, 2000)?;
+            eval(client, &find, dl)?;
+        } else {
+            press_escape(client, dl);
+        }
+    }
+    Ok(())
 }
 
 fn web_page_states_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {

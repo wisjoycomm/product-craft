@@ -205,6 +205,11 @@ pub fn routes(ws: &Workspace) -> Result<Vec<Route>, ToolError> {
     if inventory_absent(&path)? { Ok(Vec::new()) } else { read_inventory(&path) }
 }
 
+/// The other pages listed in one original's capture folder; none when there's no list to read.
+pub(in crate::rebuild) fn routes_in(capture: &Path) -> Vec<Route> {
+    std::fs::read(capture.join(ROUTES_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
 impl TargetKind for WebsiteKind {
     fn id(&self) -> &'static str {
         Self::ID

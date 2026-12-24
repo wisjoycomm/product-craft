@@ -3,6 +3,7 @@
 //! reads: the original it recreates into capture/, each other one into capture/others/.
 
 use super::*;
+use product_craft_engine::tools::site_api;
 use product_craft_engine::workspace::suggest_name;
 
 /// What was seen of the other originals, in the capture folder: one folder each.
@@ -86,10 +87,23 @@ pub(super) fn something_new(ws: &Workspace) -> bool {
 
 /// How the notes on an original that couldn't be looked at start, before its name.
 const NOT_SEEN: &str = "# Nothing was seen of ";
+/// What the notes on an Android app say when its package couldn't be read: nothing was seen of it either.
+const UNREAD: &str = "Its package couldn't be read: ";
+
+/// Whether `dir` has notes that say so.
+fn unread(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("README.md")).is_ok_and(|notes| notes.contains(UNREAD))
+}
 
 /// Whether `dir` has notes on an original that was looked at.
 fn seen(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join("README.md")).is_ok_and(|notes| !notes.starts_with(NOT_SEEN))
+    std::fs::read_to_string(dir.join("README.md")).is_ok_and(|notes| !notes.starts_with(NOT_SEEN)) && !unread(dir)
+}
+
+/// What the project takes after, each with the notes on what was seen of it; none when it wasn't
+/// looked at yet, or couldn't be.
+pub fn notes_on_originals(ws: &Workspace) -> Vec<(TargetRef, Option<PathBuf>)> {
+    seen_in(ws).into_iter().map(|(original, dir)| (original, seen(&dir).then(|| dir.join("README.md")))).collect()
 }
 
 /// Look at what `ws` takes after and wasn't seen yet in this mode, for a caller that waits for it:
@@ -100,15 +114,25 @@ pub(super) fn look(hub: &AiHub, ws: &mut Workspace, stop: &CancelToken, say: &dy
     if capture_in_mode(ws, deep) && seen_in(ws).iter().all(|(_, dir)| seen(dir)) || !ws.manifest.has_originals() {
         return Ok(());
     }
+    let new: Vec<_> = seen_in(ws).into_iter().filter(|(_, dir)| !capture_in_mode(ws, deep) || !seen(dir)).collect();
     let kind = kind_of(&KindRegistry::built_in(), ws, deep)?;
     let (tx, rx) = std::sync::mpsc::channel();
     let feed = Arc::new(Mutex::new(feed::FeedLog::open(ws)));
     let worker = Worker { stop: stop.clone(), only_looks: true, ..Worker::new(hub, ws, tx, feed.clone()) };
     worker.attach(ws)?;
+    let looked_at = &mut *ws;
     let done = std::thread::scope(|s| {
+        let ws = looked_at;
         let looking = s.spawn(move || {
             let mut worker = worker;
-            if capture_in_mode(ws, deep) { worker.look_at_the_others(ws, kind.as_ref(), deep) } else { worker.study(ws, kind.as_ref(), deep) }
+            if !capture_in_mode(ws, deep) {
+                return worker.study(ws, kind.as_ref(), deep);
+            }
+            let (main, capture) = (ws.manifest.target.clone(), ws.capture_dir());
+            if main != TargetRef::None && unread(&capture) {
+                worker.look_at(ws, kind.as_ref(), &main, &capture, deep)?;
+            }
+            worker.look_at_the_others(ws, kind.as_ref(), deep)
         });
         // It ends with the worker, which holds the other end.
         for e in rx {
@@ -119,7 +143,44 @@ pub(super) fn look(hub: &AiHub, ws: &mut Workspace, stop: &CancelToken, say: &dy
         looking.join().unwrap_or_else(|_| Err(ToolError::internal("Looking at the original hit a bug and stopped.")))
     });
     feed.lock().unwrap_or_else(PoisonError::into_inner).keep();
-    done
+    done?;
+    if deep {
+        try_out(hub, ws, &new, stop, say)?;
+    }
+    Ok(())
+}
+
+/// Have an AI use each of these, where one can: a website, or an Android app an emulator that is on
+/// has. One that can't be tried is said, and the study goes on with what was seen.
+fn try_out(hub: &AiHub, ws: &Workspace, originals: &[(TargetRef, PathBuf)], stop: &CancelToken, say: &dyn Fn(&str)) -> Result<(), ToolError> {
+    let can = |o: &TargetRef| matches!(o, TargetRef::Website { .. }) || o.local().is_some_and(is_android_app);
+    let Some(driver) = tester::Driver::pick(&hub.config(), &hub.keys, ws, None) else { return Ok(()) };
+    let player = play::Player { engine: &hub.engine, ws, stop, say, device: None };
+    for (original, dir) in originals.iter().filter(|(o, dir)| can(o) && seen(dir)) {
+        let told = match player.play(original, dir, play::By::Ai(&driver)) {
+            Ok(p) => format!("Tried out {}: {} screen(s), {} thing(s) asked of its server.", p.original, p.screens, p.operations),
+            Err(e) if e.code == ErrorCode::Cancelled => return Err(e),
+            Err(e) => format!("{} wasn't tried out: {}", original.full_name(), e.message),
+        };
+        say(&told);
+        product_craft_engine::feed::append(ws, product_craft_engine::feed::FeedItem::Step { step: Step::Study, text: told })?;
+    }
+    Ok(())
+}
+
+/// What was learned of an original besides its notes: each file that is there, and what it has.
+pub(super) fn also_seen(dir: &Path) -> Vec<(PathBuf, &'static str)> {
+    [
+        ("played/README.md", "what each screen and flow does, from using it"),
+        ("api.json", "the API its own server was seen to have: the form of each request and answer"),
+        ("played/api.json", "more of that API, from using it"),
+        ("data/README.md", "what it stores: tables, columns, keys and types, with a sample of the values beside it"),
+        ("played/data/README.md", "what it stores in the browser, with a sample of the values beside it"),
+    ]
+    .into_iter()
+    .map(|(file, what)| (file.split('/').fold(dir.to_path_buf(), |p, part| p.join(part)), what))
+    .filter(|(file, _)| file.is_file())
+    .collect()
 }
 
 /// Whether the app is compared with what `capture` holds: only the original it recreates, so only
@@ -392,7 +453,16 @@ impl Worker {
         let words = self.call("android_resources_read", json!({"path": app, "locale": "default", "type_name": "string", "limit": 1}));
         let made = self.call("android_app_graph_build", json!({"path": app}));
         std::fs::create_dir_all(capture).map_err(|e| ToolError::io(capture.display(), e))?;
-        product_craft_engine::project::write_atomic(&capture.join("README.md"), android_notes(path, &package, &words, &made).as_bytes())
+        product_craft_engine::project::write_atomic(&capture.join("README.md"), android_notes(path, &package, &words, &made).as_bytes())?;
+        // What it stored on an emulator it was used on says how its data is made.
+        self.step(ws, Step::Study, Status::Inspecting, "Looking for what it stored on an emulator…")?;
+        let told = match play::read_app_data(&self.engine, ws, path, capture, &self.stop) {
+            Ok(Some(data)) => format!("What it stored on the emulator is in {data}/README.md."),
+            Ok(None) => "No emulator that is on has it installed, so what it stores wasn't read.".to_string(),
+            Err(e) if e.code == ErrorCode::Cancelled => return Err(e),
+            Err(e) => format!("What it stored on the emulator couldn't be read: {}", e.message),
+        };
+        self.step(ws, Step::Study, Status::Inspecting, &told)
     }
 
     /// Deep mode: how the site works, not only how it looks, into how-it-works.md: what its
@@ -417,15 +487,33 @@ impl Worker {
                 Err(e) => format!("{tool} didn't work: {}\n", e.message),
             });
         }
-        // A recording of the start page's traffic, with the answers it gave, so a rebuilt front end
+        // A recording of the site's traffic, page by page (a page's answers are gone once it's left), with the answers it gave, so a rebuilt front end
         // can be given a stand-in backend (#1838). The run already watches it; this keeps the bodies
         // within their own cap, with declared secrets and credential headers redacted as
         // everywhere else. Request bodies are kept too, so two operations sent to one endpoint (a
         // GraphQL POST, say) can be told apart when the stand-in answers them. A failure is said in
         // the notes, not fatal to the study.
-        match self.call("web_walkthrough_record", recording_params(url)) {
+        let recorded = self.call("web_walkthrough_record", recording_params(url));
+        match recorded {
             Ok(ToolOutput::Evidence(evidence)) => {
-                let requests = evidence.result.pointer("/network/requests").and_then(Value::as_array).cloned().unwrap_or_default();
+                let kept = |e: &product_craft_evidence::Evidence| e.result.pointer("/network/requests").and_then(Value::as_array).cloned().unwrap_or_default();
+                let mut requests = kept(&evidence);
+                for page in kinds::website::routes_in(capture) {
+                    self.step(ws, Step::Study, Status::Inspecting, &format!("Recording what {} asks its server…", page.path))?;
+                    match self.call("web_walkthrough_record", recording_params(&page.url)) {
+                        // Its own files are the start page's over again: only what it asked for.
+                        Ok(ToolOutput::Evidence(e)) => requests.extend(kept(&e).into_iter().filter(site_api::is_call)),
+                        Ok(_) => {}
+                        Err(e) if e.code == ErrorCode::Cancelled => return Err(e),
+                        Err(e) => notes.push_str(&format!("\nThe traffic of {} couldn't be recorded: {}\n", page.path, e.message)),
+                    }
+                }
+                match site_api::write_api(&requests, url, &capture.join(API)) {
+                    Ok((calls, different)) => notes.push_str(&format!(
+                        "\n## Its API\n\nOver its pages, and with each menu and tab opened, it asked its own server {calls} time(s) for {different} different thing(s). {shown}/{API} has the form of each request and answer, and names the other hosts it called.\n"
+                    )),
+                    Err(e) => notes.push_str(&format!("\n## Its API\n\nIt couldn't be worked out: {}\n", e.message)),
+                }
                 let file = capture.join(RECORDING);
                 match product_craft_engine::tools::browser_tools::write_recording(&requests, &file) {
                     Ok(()) => notes.push_str(&format!(
@@ -440,6 +528,11 @@ impl Worker {
                 "\n## A recording of its traffic\n\nRecording it didn't work ({}), so there's no recording in {shown}/{RECORDING}.\n",
                 e.message
             )),
+        }
+        let data = capture.join("data");
+        remove_tree(&data)?;
+        if let Err(e) = self.call("web_saved_data_read", json!({"output_directory": data.display().to_string()})) {
+            notes.push_str(&format!("\n## What it stores in the browser\n\nReading it didn't work: {}\n", e.message));
         }
         product_craft_engine::project::write_atomic(&capture.join(HOW_IT_WORKS), notes.as_bytes())
     }
@@ -592,13 +685,17 @@ const GHIDRA: &str = "\n## Ghidra\n\n";
 pub(super) const HOW_IT_WORKS: &str = "how-it-works.md";
 /// The start page's traffic as a HAR recording, so `web_standin_build` can replay its answers.
 pub(super) const RECORDING: &str = "original.har";
+/// The form of what a website asks its own server ([`site_api::write_api`]).
+const API: &str = "api.json";
 
-/// The walkthrough that records a website's start page, exactly as `web_walkthrough_record` takes
-/// it: one `goto` step (the actions are told apart by their `kind`, not by an object around them),
-/// and the bodies a stand-in answers from. Kept here so a test can read it as `WalkthroughParams`.
+/// The walkthrough that records one page of a website, exactly as `web_walkthrough_record` takes
+/// it: open it, then its menus and tabs (the actions are told apart by their `kind`, not by an
+/// object around them), and the bodies a stand-in answers from. Kept here so a test can read it as `WalkthroughParams`.
 pub(super) fn recording_params(url: &str) -> serde_json::Value {
     json!({
-        "actions": [{"kind": "goto", "url": url, "wait_ms": 10_000}],
+        "actions": [{"kind": "goto", "url": url, "wait_ms": 5_000}, {"kind": "look_around"}],
+        "action_timeout_ms": 60_000,
+        "keep_going": true,
         "capture_network": true,
         "keep_bodies": {"response_body": true, "request_body": true},
         "timeout_secs": 120,
@@ -613,7 +710,7 @@ const PAGE_HTML: &str = "page.html";
 /// builder must not find what only Deep mode may see. A missing file is fine; any other failure
 /// stops the study rather than leave it behind.
 fn remove_deep_only(capture: &Path) -> Result<(), ToolError> {
-    for file in [HOW_IT_WORKS, PAGE_HTML] {
+    for file in [HOW_IT_WORKS, PAGE_HTML, RECORDING, API] {
         let path = capture.join(file);
         match std::fs::remove_file(&path) {
             Ok(()) => {}
@@ -621,11 +718,14 @@ fn remove_deep_only(capture: &Path) -> Result<(), ToolError> {
             Err(e) => return Err(ToolError::io(path.display(), e)),
         }
     }
-    remove_tree(&capture.join(kinds::runs::RUNS_DIR))
+    for dir in [kinds::runs::RUNS_DIR, "data", "played"] {
+        remove_tree(&capture.join(dir))?;
+    }
+    Ok(())
 }
 
 /// Remove a folder of an earlier study's; one that isn't there is fine.
-fn remove_tree(dir: &Path) -> Result<(), ToolError> {
+pub(super) fn remove_tree(dir: &Path) -> Result<(), ToolError> {
     match std::fs::remove_dir_all(dir) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(ToolError::io(dir.display(), e)),
         _ => Ok(()),
@@ -682,7 +782,7 @@ fn android_notes(app: &Path, package: &Result<ToolOutput, ToolError>, words: &Re
                 known("min_sdk"),
             ));
         }
-        Err(e) => s.push_str(&format!("Its package couldn't be read: {}\n", e.message)),
+        Err(e) => s.push_str(&format!("{UNREAD}{}\n", e.message)),
     }
     let parts = |kind: &str| -> Vec<String> {
         let all = manifest["components"].as_array().into_iter().flatten().filter(|c| c["kind"].as_str() == Some(kind));
@@ -798,6 +898,12 @@ mod tests {
         assert!(said.contains("Couldn't look at ftp://old.test/") && !said.contains("the app's package"), "{said}");
         ws.set_person(|m| m.other_originals.clear()).unwrap();
         assert!(look_in(&mut ws, true).is_empty());
+
+        // Notes that only say the package couldn't be read don't keep it from being read later.
+        std::fs::write(ws.capture_dir().join("README.md"), format!("# What we found\n\n{UNREAD}too big\n")).unwrap();
+        assert!(notes_on_originals(&ws)[0].1.is_none());
+        look_in(&mut ws, true);
+        assert!(readme(&ws, "").contains("MainActivity"));
 
         // Clean room: looked at again, and nothing the first look read is left.
         assert!(!look_in(&mut ws, false).is_empty());

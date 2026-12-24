@@ -146,6 +146,32 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_feature_test,
         },
         ToolSpec {
+            id: "project_api_call",
+            title: "Ask the project's server",
+            summary: "Send one HTTP request to a server of a project that runs on this computer (project_play with `part` starts it and says its `url`) and return the status, headers and body of its answer: to see that each operation of a spec's API section does what it says, takes what it should and refuses what it shouldn't. Only addresses on this computer; no redirect is followed. It changes whatever the operation changes in that server's data.",
+            beginner: "Checks that your product's server answers as it should.",
+            toolset: Toolset::Projects,
+            effects: Effects::EVIDENCE.union(Effects::ACCESSES_NETWORK).union(Effects::EXECUTES_FOREIGN_CODE),
+            requires: Requires::Nothing,
+            input_schema: schema_of::<ApiCallParams>,
+            run: project_api_call,
+        },
+        ToolSpec {
+            id: "project_original_try",
+            title: "Try out the original",
+            summary: "Deep mode: use what a project takes after, to learn what its files and first page don't show, and keep it in its folder in capture/ for the next project_study: played/README.md (what each screen and flow does, its rules and numbers), played/screens/, for a website played/api.json (the form of what it asked its server), and what it stored, by its form (tables, keys, types): played/data/ for a website, data/ for an app. By default an AI (the tester work, Claude Code) plays it for up to half an hour with only the tools that look and touch: a website in a private browser, with the sign-in the person saved for it, an Android app on an emulator that is on and has it installed, the one it is open in when several have it (a phone only when `device` names it). It's told not to pay, sign up, send or delete, but it does use the app and the account that are there. With `by` person, the person uses it for `minutes` while it's recorded (a website) or before what it stored is read (an app). It replaces what an earlier try kept.",
+            beginner: "Has an AI use the app or site yours takes after, to learn how it really works.",
+            toolset: Toolset::Projects,
+            effects: Effects::LAUNCHES_PROCESS
+                .union(Effects::ACCESSES_NETWORK)
+                .union(Effects::WRITES_FILESYSTEM)
+                .union(Effects::EXECUTES_FOREIGN_CODE)
+                .union(Effects::MUTATES_DEVICE),
+            requires: Requires::Nothing,
+            input_schema: schema_of::<TryParams>,
+            run: project_original_try,
+        },
+        ToolSpec {
             id: "project_release_make",
             title: "Make a release",
             summary: "Make what people are given of a project, from the features that passed their test in development: an AI (the infra work under who does what, else the project's builder) builds it in release configuration into releases/<when>/ in the app's folder, which git leaves out, for each platform the docs name that this computer can build for. It's ready only when the project's own checks pass and the folder holds something to give but no key and no file of the original; docs/releases/<when>.md then lists every file with its SHA-256. Test it next: project_feature_test with `release`. Nothing is uploaded or published. Refused while something built hasn't passed its test. `besides` is anything the builder should know, such as the platforms wanted or where a signing key is. Follow it with rebuild_status.",
@@ -954,6 +980,154 @@ struct FeatureTestParams {
     tried: Option<super::tester::Tried>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ApiCallParams {
+    /// GET, POST, PUT, PATCH or DELETE.
+    method: String,
+    /// The whole address, on this computer: http://127.0.0.1:4310/api/cart
+    url: String,
+    /// Sent as JSON.
+    #[serde(default)]
+    body: Option<Value>,
+    /// Headers to send, such as the sign-in an earlier answer gave.
+    #[serde(default)]
+    headers: std::collections::BTreeMap<String, String>,
+}
+
+/// The most of an answer that is returned.
+const ANSWER_BYTES: u64 = 20_000;
+
+fn project_api_call(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    use product_craft_evidence::{Authority, Environment, EvidenceBuilder, Subject};
+    let p: ApiCallParams = parse_params(params)?;
+    let method = p.method.trim().to_ascii_uppercase();
+    if !["GET", "POST", "PUT", "PATCH", "DELETE"].contains(&method.as_str()) {
+        return Err(ToolError::invalid("method must be GET, POST, PUT, PATCH or DELETE"));
+    }
+    let bad = |e: &dyn std::fmt::Display| ToolError::invalid(format!("this request can't be sent: {e}"));
+    let uri: ureq::http::Uri = p.url.parse().map_err(|e| bad(&e))?;
+    let here = uri.host().is_some_and(|h| ["127.0.0.1", "localhost", "[::1]"].contains(&h)) && uri.authority().is_some_and(|a| !a.as_str().contains('@'));
+    if uri.scheme_str() != Some("http") || !here {
+        return Err(ToolError::invalid("only a server on this computer is asked: http://127.0.0.1:<port>/…")
+            .with_remediation("Start the project's server with project_play and its `part`; the result says its `url`."));
+    }
+    let mut request = ureq::http::Request::builder().method(method.as_str()).uri(uri);
+    for (name, value) in &p.headers {
+        request = request.header(name, value);
+    }
+    let sent = p.body.as_ref().map(Value::to_string).unwrap_or_default();
+    if p.body.is_some() {
+        request = request.header("content-type", "application/json");
+    }
+    let request = request.body(sent).map_err(|e| bad(&e))?;
+    let wait = Duration::from_secs(30);
+    let agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).proxy(None).timeout_global(Some(wait)).build().new_agent();
+    let started = Instant::now();
+    let mut answer = agent.run(request).map_err(|e| {
+        ToolError::new(ErrorCode::ProgramFailed, format!("The server at {} didn't answer: {e}", p.url))
+            .with_remediation("Is it running? project_play starts a part of the project and says where it listens.")
+    })?;
+    let headers: std::collections::BTreeMap<String, String> =
+        answer.headers().iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
+    let mut text = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(answer.body_mut().as_reader(), ANSWER_BYTES), &mut text).map_err(|e| ToolError::io(&p.url, e))?;
+    let text = String::from_utf8_lossy(&text).into_owned();
+    let status = answer.status().as_u16();
+    let body = serde_json::from_str::<Value>(&text).unwrap_or(json!(text));
+    let e = EvidenceBuilder::new("project_api_call", Subject { kind: "server".into(), sha256: None, name: Some(p.url.clone()) }, Environment::builtin(false))
+        .params(product_craft_engine::journal::redacted(&json!({"method": method, "url": p.url, "body": p.body, "headers": p.headers})))
+        .result(
+            json!({"status": status, "headers": headers, "body": body, "cut": text.len() as u64 >= ANSWER_BYTES, "ms": started.elapsed().as_millis() as u64}),
+        )
+        .summary(format!("{method} {} answered {status}.", p.url))
+        .authority(Authority::OurRun)
+        .build()?;
+    Ok(ToolOutput::evidence(e))
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum TriedBy {
+    #[default]
+    Ai,
+    Person,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TryParams {
+    /// The project's folder.
+    project: PathBuf,
+    /// Which of the things it takes after, as project_originals names it; left out: each website and
+    /// Android app among them.
+    #[serde(default)]
+    original: Option<String>,
+    #[serde(default)]
+    by: TriedBy,
+    /// How long the person has, 1 to 9 (default 5).
+    #[serde(default)]
+    minutes: Option<u32>,
+    /// The phone or emulator to use an app on, from adb_devices_find; default: the emulator it is open in, or the only one that has it.
+    #[serde(default)]
+    device: Option<String>,
+}
+
+/// Use what a project takes after, and keep what is learned for its next study.
+fn project_original_try(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    use super::play::{By, PERSON_MINUTES, Player};
+    let p: TryParams = parse_params(params)?;
+    let minutes = p.minutes.unwrap_or(5);
+    if !(1..=PERSON_MINUTES).contains(&minutes) {
+        return Err(ToolError::invalid(format!("minutes must be 1 to {PERSON_MINUTES}")));
+    }
+    let engine = engine(ctx).ok_or_else(|| {
+        ToolError::new(ErrorCode::FeatureMissing, "Trying out an original isn't available in this engine.")
+            .with_remediation("Use the app or `product-craft-cli`.")
+    })?;
+    let ws = open(&p.project)?;
+    not_building(ctx, &ws.root)?;
+    let can = |o: &TargetRef| matches!(o, TargetRef::Website { .. }) || o.local().is_some_and(super::is_android_app);
+    let chosen: Vec<_> = super::study::seen_in(&ws)
+        .into_iter()
+        .filter(|(o, _)| match p.original.as_deref().map(str::trim) {
+            Some(name) => o.full_name() == name || o.label() == name || o.same_as(&TargetRef::parse(name)),
+            None => can(o),
+        })
+        .collect();
+    if chosen.is_empty() {
+        return Err(ToolError::new(ErrorCode::NotFound, "This project takes after no such website or Android app.")
+            .with_remediation("Add one with project_originals (`add`); called with only the project it lists them."));
+    }
+    let cfg = crate::AiConfig::from_settings(&ctx.session.settings);
+    let logs = Some(crate::failure_log::dir_in(&ctx.session.config_dir()));
+    let driver = super::tester::Driver::pick(&cfg, &crate::KeyStore::system(), &ws, logs);
+    let by = match (p.by, &driver) {
+        (TriedBy::Person, _) => By::Person(minutes),
+        (TriedBy::Ai, Some(d)) => By::Ai(d),
+        (TriedBy::Ai, None) => {
+            return Err(ToolError::new(ErrorCode::FeatureMissing, "No AI here can try it out: only Claude Code can be held to looking and touching.")
+                .with_remediation("In Settings → AI, add Claude Code (Detect finds it on this computer), or use it yourself: `by` person."));
+        }
+    };
+    let (own, stop) = (engine.for_a_tool(ctx.session.for_a_run()), ctx.cancel.clone());
+    let say = |s: &str| ctx.report(None, s);
+    let player = Player { engine: &own, ws: &ws, stop: &stop, say: &say, device: p.device.as_deref() };
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
+    for (original, dir) in &chosen {
+        match player.play(original, dir, by) {
+            Ok(played) => done.push(played),
+            Err(e) if e.code == ErrorCode::Cancelled || chosen.len() == 1 => return Err(e),
+            Err(e) => failed.push(format!("{}: {}", original.full_name(), e.for_people())),
+        }
+    }
+    if done.is_empty() {
+        return Err(ToolError::new(ErrorCode::ProgramFailed, format!("None of them could be tried out. {}", failed.join(" "))));
+    }
+    let next = "project_study brings the docs up to date with what was learned.";
+    Ok(ToolOutput::Value(json!({"project": ws.root, "tried": done, "failed": failed, "next": next})))
+}
+
 fn project_feature_test(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     use super::tester::{Driver, Place, test_feature, tried};
     let p: FeatureTestParams = parse_params(params)?;
@@ -1294,6 +1468,34 @@ mod tests {
             cost_is_estimate,
             builder_notice: None,
             builder_replacement: None,
+        }
+    }
+
+    #[test]
+    fn only_a_server_on_this_computer_is_asked_and_its_refusal_is_an_answer() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/cart", server.local_addr().unwrap());
+        let serving = std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let (mut asked, mut some) = (Vec::new(), [0u8; 4096]);
+            while !asked.ends_with(b"{\"count\":0}") {
+                let n = s.read(&mut some).unwrap();
+                asked.extend_from_slice(&some[..n]);
+            }
+            let body = r#"{"error":"count must be 1 or more"}"#;
+            write!(s, "HTTP/1.1 422 Unprocessable\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+                .unwrap();
+            String::from_utf8(asked).unwrap()
+        });
+        let e = Engine::shared(product_craft_engine::testing::session(), specs());
+        let call = |v: Value| e.call("project_api_call", v, CallOptions::new(Caller::Cli).with_consent(Consent::Granted));
+        let out = call(json!({"method": "post", "url": url, "body": {"count": 0}, "headers": {"authorization": "Bearer abc-private"}})).unwrap().to_json();
+        assert_eq!((&out["result"]["status"], &out["result"]["body"]["error"]), (&json!(422), &json!("count must be 1 or more")), "{out}");
+        assert!(!out.to_string().contains("abc-private"), "{out}");
+        assert!(serving.join().unwrap().starts_with("POST /api/cart "));
+        for away in ["https://example.com/", "http://192.168.1.2/", "http://localhost@example.com/", "http://127.0.0.1.example.com/"] {
+            assert_eq!(call(json!({"method": "GET", "url": away})).unwrap_err().code, ErrorCode::BadInput, "{away}");
         }
     }
 

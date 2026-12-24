@@ -974,8 +974,8 @@ pub struct CliSpec {
     /// The backend's stored API key, for an ACP agent that asks the host to authenticate before a
     /// session opens (Devin). None for agents that sign in some other way.
     pub key: Option<String>,
-    /// Where Claude Code's session costs are kept, so a resumed turn's cost is what it added
-    /// ([`claude_cost`]). None: a resumed turn has no cost.
+    /// Where Claude Code's session costs and Codex's thread token counts are kept, so a resumed
+    /// turn's are what it added ([`claude_cost`]). None: a resumed turn has none.
     pub cost_totals: Option<PathBuf>,
     /// A builder's ceiling for one of its own shell commands (`build.command_limit_minutes`);
     /// Claude Code is told it. Unused without `builder`.
@@ -1717,14 +1717,14 @@ fn run_cli(spec: &CliSpec, text: &str, retry: bool, tx: &Sender<AgentEvent>, sto
     } else {
         p.cost_usd
     };
-    AgentEvent::TurnDone {
-        backend: name,
-        input_tokens: p.input_tokens,
-        output_tokens: p.output_tokens,
-        tokens_unknown: false,
-        cost_usd,
-        cost_is_estimate: true,
-    }
+    // Codex's token count is the thread's running total in the same way.
+    let tokens = if adapter.ids().contains(&"codex") && p.usage_reported {
+        claude_cost::codex_turn_tokens(spec.cost_totals.as_deref(), resume.as_deref(), p.session_id.as_deref(), p.input_tokens, p.output_tokens)
+    } else {
+        Some((p.input_tokens, p.output_tokens))
+    };
+    let (input_tokens, output_tokens) = tokens.unwrap_or_default();
+    AgentEvent::TurnDone { backend: name, input_tokens, output_tokens, tokens_unknown: tokens.is_none(), cost_usd, cost_is_estimate: true }
 }
 
 /// What's needed to explain a failed CLI run: the command with the person's message left out, and
@@ -1745,7 +1745,12 @@ impl FailureContext {
         let message = message.trim();
         let args: Vec<String> = args
             .iter()
-            .map(|a| if !message.is_empty() && a.contains(message) { format!("[your message, {} characters]", message.chars().count()) } else { a.clone() })
+            .map(|a| match a {
+                a if !message.is_empty() && a.contains(message) => format!("[your message, {} characters]", message.chars().count()),
+                // The address of a tool server on this computer can hold its key.
+                a if a.contains("http://") && a.to_ascii_lowercase().contains("mcp") => "[a tool server's address]".to_string(),
+                a => a.clone(),
+            })
             .collect();
         let local = printable_command(OsStr::new(program), &args);
         let (command, check) = match host {
@@ -2883,6 +2888,9 @@ mod tests {
                 "{id} must ask for consent itself or stay within the asset budget"
             );
         }
+        for id in adapters::PLAYING_TOOLS {
+            assert!(e.registry().get(id).is_some(), "{id} isn't registered");
+        }
         for id in product_craft_engine::ASSETS_SPENDING_TOOLS {
             assert!(product_craft_engine::AGENT_APP_PREAPPROVED_TOOLS.contains(&id), "#1464: Codex refused {id}");
         }
@@ -2988,6 +2996,11 @@ mod tests {
         for access in [Access::Analyse, Access::Question, Access::Build, Access::CleanRoomBuild] {
             let args = build_args(adapter_for("codex").as_ref(), &BackendOptions::default(), "q", "P:", &mcp(), None, access);
             for tool in ["build_checklist", "build_command_run"] {
+                let approved = args.iter().any(|arg| *arg == format!("mcp_servers.product-craft.tools.{tool}.approval_mode=\"approve\""));
+                assert_eq!(approved, matches!(access, Access::Build | Access::CleanRoomBuild), "{tool} {access:?}");
+            }
+            // Only what looks at a device, or what our server asks the person about.
+            for tool in adapters::PLAYING_TOOLS {
                 let approved = args.iter().any(|arg| *arg == format!("mcp_servers.product-craft.tools.{tool}.approval_mode=\"approve\""));
                 assert_eq!(approved, matches!(access, Access::Build | Access::CleanRoomBuild), "{tool} {access:?}");
             }

@@ -5660,7 +5660,9 @@ fn the_studys_recording_step_reads_as_the_tools_params() {
     let params = crate::rebuild::study::recording_params("https://example.test/start");
     let parsed: product_craft_engine::tools::browser_tools::WalkthroughParams =
         serde_json::from_value(params.clone()).unwrap_or_else(|e| panic!("the study's own params are refused: {e}: {params}"));
-    assert_eq!(parsed.actions.len(), 1);
+    let kinds: Vec<&str> = params["actions"].as_array().unwrap().iter().filter_map(|a| a["kind"].as_str()).collect();
+    assert_eq!(kinds, ["goto", "look_around"], "the page is opened, then its menus and tabs");
+    assert_eq!(parsed.actions.len(), kinds.len());
     assert!(parsed.keep_bodies.response_body && parsed.keep_bodies.request_body, "a stand-in needs both bodies");
 }
 

@@ -30,6 +30,34 @@ pub const MAX_LINES: usize = 200_000;
 /// Longest single line a parser inspects.
 pub const MAX_LINE: usize = 64 * 1024;
 
+/// Where MuMu's emulators wait for adb: a port each, 32 apart. TapTap for Windows runs every Android
+/// game in one of these. adb finds LDPlayer's and Android Studio's by itself, but not these.
+/// ponytail: the first 16, at MuMu 12's own ports; read each `vm_config.json` if one is ever moved.
+const MUMU_PORTS: std::ops::Range<u16> = 0..16;
+/// One of them has this port, instead of its own (TapTap's) or beside it: then it's listed twice.
+const SHARED_MUMU_PORT: u16 = 7555;
+
+fn mumu_port(emulator: u16) -> u16 {
+    16384 + 32 * emulator
+}
+
+/// Which of the emulators that are `listening` adb has to be connected to, given those it `knows`.
+fn to_connect(listening: &[u16], knows: &[Device]) -> Vec<String> {
+    listening.iter().map(|p| format!("127.0.0.1:{p}")).filter(|s| !knows.iter().any(|d| d.serial == *s && d.state != "offline")).collect()
+}
+
+/// An emulator on this computer, not somebody's phone.
+pub fn is_emulator(serial: &str) -> bool {
+    ["emulator-", "127.0.0.1:", "localhost:"].iter().any(|p| serial.starts_with(p))
+}
+
+/// What a person knows the emulator `serial` as.
+pub fn emulator_name(serial: &str) -> String {
+    let port = serial.rsplit_once(':').and_then(|(_, p)| p.parse::<u16>().ok());
+    let mumu = port.is_some_and(|p| p == SHARED_MUMU_PORT || MUMU_PORTS.map(mumu_port).any(|m| m == p));
+    format!("{} ({serial})", if mumu { "TapTap / MuMu" } else { "LDPlayer / Android Studio" })
+}
+
 /// A configured handle to one `adb` executable.
 #[derive(Clone)]
 pub struct Adb {
@@ -124,6 +152,28 @@ impl Adb {
             return Err(adb_failed("adb devices", &out));
         }
         Ok(parse_devices(&out.stdout_text()))
+    }
+
+    /// [`Adb::devices`], after connecting to the emulators on this computer that adb doesn't find by
+    /// itself (MuMu's, and so TapTap's).
+    pub fn devices_and_emulators(&self) -> Result<Vec<Device>, ToolError> {
+        let known = self.devices()?;
+        let listens = |port: u16| std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(200)).is_ok();
+        let listening: Vec<u16> = std::thread::scope(|s| {
+            let asked: Vec<_> = MUMU_PORTS.map(mumu_port).chain([SHARED_MUMU_PORT]).map(|p| s.spawn(move || listens(p).then_some(p))).collect();
+            asked.into_iter().filter_map(|a| a.join().ok().flatten()).collect()
+        });
+        let new = to_connect(&listening, &known);
+        if new.is_empty() {
+            return Ok(known);
+        }
+        for serial in &new {
+            // One that was turned off and on again stays "offline" until it's let go. An emulator
+            // that doesn't answer is missing from the list below, which is what is asked for.
+            let _ = self.run(["disconnect", serial]);
+            let _ = self.run(["connect", serial]);
+        }
+        self.devices()
     }
 
     /// A device-side shell command. `line` must already be safe (fixed verbs plus [`quote_device`]
@@ -616,6 +666,13 @@ mod tests {
         assert_eq!(lines[0].tag.as_deref(), Some("ActivityManager"));
         assert_eq!(lines[0].message, "Start proc");
         assert_eq!(lines[1].message, "malformed");
+    }
+
+    #[test]
+    fn an_emulator_adb_does_not_know_or_lost_is_connected_once() {
+        let knows = parse_devices("127.0.0.1:16384 device\n127.0.0.1:16416 offline\nemulator-5554 device\n");
+        assert_eq!(to_connect(&[16384, 16416, SHARED_MUMU_PORT], &knows), ["127.0.0.1:16416", "127.0.0.1:7555"]);
+        assert!(to_connect(&[], &knows).is_empty());
     }
 
     #[test]

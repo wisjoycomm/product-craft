@@ -694,13 +694,25 @@ pub(crate) fn released(app: &Path, slugs: &[String], name: &str) -> Result<(), T
 
 /// The items under a spec's `Acceptance cases` heading: its bullets and numbered lines.
 pub fn acceptance_cases(feature: &Feature) -> Vec<String> {
+    items_under(feature, |heading| heading.starts_with("acceptance"))
+}
+
+/// The operations under a spec's `API` heading, each with what it says of it: `GET /api/cart: …`.
+pub fn api_operations(feature: &Feature) -> Vec<String> {
+    let mut items = items_under(feature, |heading| heading == "api");
+    items.iter_mut().for_each(|i| *i = i.replace(['`', '*'], ""));
+    items.retain(|i| ["GET ", "POST ", "PUT ", "PATCH ", "DELETE "].iter().any(|m| i.strip_prefix(m).is_some_and(|path| path.trim_start().starts_with('/'))));
+    items
+}
+
+fn items_under(feature: &Feature, wanted: impl Fn(&str) -> bool) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(&feature.path) else { return Vec::new() };
     let mut inside = false;
     let mut out = Vec::new();
     for line in parse(&text).body.lines() {
         let t = line.trim();
         if t.starts_with('#') {
-            inside = t.trim_start_matches('#').trim().to_lowercase().starts_with("acceptance");
+            inside = wanted(&t.trim_start_matches('#').trim().to_lowercase());
             continue;
         }
         if !inside || line.starts_with("  ") || line.starts_with('\t') {
@@ -947,5 +959,14 @@ mod tests {
             "\n## Acceptance cases\n- A1: send a message, it shows\n  - a detail, not a case\n2. A2: empty input is refused\n\n## Open points\n- not a case\n";
         std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
         assert_eq!(acceptance_cases(&f), ["A1: send a message, it shows", "A2: empty input is refused"]);
+    }
+
+    #[test]
+    fn a_specs_api_section_names_its_operations() {
+        let d = tempfile::tempdir().unwrap();
+        let f = add(d.path(), "Cart", None).unwrap();
+        let body = "\n## API\n- `GET /api/cart`: what is in it\n  - 401: not signed in\n- **POST /api/cart**: adds one\n- Errors are JSON.\n\n## Data\n- GET /not/here: x\n";
+        std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
+        assert_eq!(api_operations(&f), ["GET /api/cart: what is in it", "POST /api/cart: adds one"]);
     }
 }

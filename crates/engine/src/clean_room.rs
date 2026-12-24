@@ -86,6 +86,7 @@ pub const TOOLS: &[&str] = &[
     "project_feature_build",
     "project_feature_review",
     "project_feature_test",
+    "project_api_call",
     "project_release_make",
     "project_feature_assign",
     "project_build_finish",
@@ -160,6 +161,7 @@ pub const TOOLS: &[&str] = &[
     "adb_device_show",
     "adb_display_show",
     "adb_screenshot_take",
+    "adb_screen_use",
     "adb_apps_list",
     "adb_apps_find",
     "adb_app_install",
@@ -230,6 +232,7 @@ mod tests {
             "project_features_build_all",
             "project_feature_review",
             "project_feature_test",
+            "project_api_call",
             "project_release_make",
             "project_feature_assign",
         ];

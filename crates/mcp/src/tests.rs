@@ -376,6 +376,22 @@ fn oversize_evidence_collapses_to_a_summary() {
     assert!(serde_json::to_string(&summary).unwrap().len() < serde_json::to_string(&resp).unwrap().len());
 }
 
+/// A model can only look at a picture that is an image block; as base64 text it is noise that also
+/// uses up the budget, and a result too big to send still shows it.
+#[test]
+fn a_picture_is_shown_beside_the_result_and_not_as_text() {
+    use product_craft_engine::evidence::{Environment, EvidenceBuilder, Subject};
+    let data = "iVBORw0KGgo".repeat(20_000);
+    let result = json!({"screen": {"media_type": "image/png", "base64": data}});
+    let ev = EvidenceBuilder::new("adb_screen_use", Subject::default(), Environment::builtin(false)).result(result).summary("A screen.").build().unwrap();
+    let out = ToolOutput::evidence(ev);
+    let server = test_server(Arc::new(Engine::new(product_craft_engine::testing::session())), ServerOptions::default());
+    let body = server.success_body("adb_screen_use", &out);
+    assert!(body.to_string().len() < 10_000, "the picture isn't in the text");
+    assert_eq!(picture_of(&out).unwrap(), json!({"type": "image", "data": data, "mimeType": "image/png"}));
+    assert!(picture_of(&ToolOutput::Value(json!({"screen": 1}))).is_none());
+}
+
 /// Claude Code takes about 25k tokens of a tool's output, so its connections get a smaller budget
 /// (bigger results come back summary-first); other clients and an explicit budget are left alone.
 #[test]

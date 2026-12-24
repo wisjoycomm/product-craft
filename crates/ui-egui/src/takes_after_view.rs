@@ -22,6 +22,8 @@ pub struct TakesAfterDraft {
     /// Art of its own; none: not chosen yet, as for a project that took after nothing
     /// ([`TakesAfterDraft::own_art`]).
     own_art: Option<bool>,
+    /// The apps open in emulators are being copied.
+    copying: bool,
 }
 
 impl TakesAfterDraft {
@@ -66,6 +68,11 @@ impl TakesAfterDraft {
     }
 }
 
+/// Where the apps copied from emulators are kept.
+fn apps_dir(ws: &Workspace) -> std::path::PathBuf {
+    ws.reference_dir().join("apps")
+}
+
 /// "What should it be like?" for the open project.
 pub(crate) fn modal(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
     let Some(ws) = app.workspace.clone() else {
@@ -91,6 +98,25 @@ pub(crate) fn modal(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
             opened = true;
         }
         None => {}
+    }
+    // Deep mode: an app is copied whole, to be read. TapTap for Windows never gives its games' files.
+    if app.settings.deep_mode {
+        ui.add_space(theme::space::SM);
+        ui.horizontal(|ui| {
+            let button = widgets::Button::new(widgets::ButtonKind::Secondary, "The game open in an emulator").icon(Some("smartphone")).enabled(!draft.copying);
+            if ui
+                .add(button)
+                .on_hover_text(tr("Open the game in TapTap, LDPlayer or another emulator first. Its app file is copied into this project."))
+                .clicked()
+            {
+                draft.copying = true;
+                app.find_open_apps(&ws);
+            }
+            if draft.copying {
+                ui.add(widgets::Spinner::new().size(theme::icon::SM));
+                ui.label(RichText::new(tr("Copying it. A big game takes a few minutes…")).size(theme::SMALL).color(t.text_dim));
+            }
+        });
     }
     ui.add_space(theme::space::SM);
     if main != TargetRef::None {
@@ -187,6 +213,33 @@ impl CraftApp {
         }
     }
 
+    /// Copy the app that is open in each emulator into the project (`adb_open_apps_find`).
+    fn find_open_apps(&mut self, ws: &Workspace) {
+        let dir = apps_dir(ws);
+        self.act("adb_open_apps_find", json!({"save_in": dir}), tr("The game open in an emulator"));
+    }
+
+    /// Those apps were copied: each is added to the dialog, where one that isn't wanted is taken out.
+    pub(crate) fn open_apps_found(&mut self, params: &Value, result: Result<Value, ToolError>) {
+        self.state.takes_after.copying = false;
+        let found = match result {
+            Ok(found) => found,
+            Err(e) => return self.toast(e.for_people(), true),
+        };
+        let apks: Vec<&str> = found["emulators"].as_array().into_iter().flatten().filter_map(|e| e["apk"].as_str()).collect();
+        if apks.is_empty() {
+            return self.toast(tr("No game is open in an emulator. Open it in TapTap, LDPlayer or another emulator, leave it open and try again."), true);
+        }
+        let Some(ws) = self.workspace.as_ref().filter(|w| params["save_in"].as_str().is_some_and(|d| apps_dir(w) == std::path::Path::new(d))) else { return };
+        if self.state.modal != Some(Modal::TakesAfter) {
+            self.state.takes_after = TakesAfterDraft::of(ws);
+            self.state.modal = Some(Modal::TakesAfter);
+        }
+        for apk in apks {
+            self.picked_original(TargetRef::Local { path: apk.into() }, Pick::TargetPhone);
+        }
+    }
+
     /// Save the change (`project_originals`), then `study` the project.
     fn change_originals(&mut self, change: Value, study: bool) {
         self.study_after_originals = study;
@@ -270,6 +323,13 @@ mod tests {
         let names = |d: &TakesAfterDraft| d.others.iter().map(|a| a.original.label()).collect::<Vec<_>>();
         assert_eq!(names(&app.state.takes_after), ["https://tea.test", "old.exe"]);
         assert_eq!(make::originals(&app.state.make).len(), 1, "it isn't for the create screen");
+
+        // The game open in an emulator goes there too, also when the dialog was closed meanwhile.
+        app.state.modal = None;
+        app.workspace = Some(ws.clone());
+        let found = json!({"emulators": [{"app": null, "apk": null}, {"app": "a.game", "apk": apps_dir(&ws).join("a.game.apk")}]});
+        app.open_apps_found(&json!({"save_in": apps_dir(&ws)}), Ok(found));
+        assert_eq!((app.state.modal.clone(), names(&app.state.takes_after)), (Some(Modal::TakesAfter), vec!["a.game.apk".to_string()]));
 
         ws.set_person(|m| m.other_originals = vec![site("tea")]).unwrap();
         app.originals_changed(&json!({"project": mine}), Ok(json!({})));

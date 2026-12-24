@@ -510,7 +510,8 @@ mod tests {
 
     #[test]
     fn browsers_have_well_known_locations_off_path() {
-        assert!(well_known("adb").is_empty());
+        assert!(well_known("adb").iter().all(|p| p.components().any(|c| c.as_os_str() == "platform-tools")));
+        assert!(well_known("jadx").is_empty());
         let paths = well_known("chromium");
         if cfg!(any(windows, target_os = "macos")) {
             assert!(paths.iter().any(|p| p.to_string_lossy().contains("Chrome")));
