@@ -842,17 +842,16 @@ fn refuse_deep_session_reuse_in_clean_room(ws: &Workspace, model: &str, args: &[
     if deep || !crate::cli_agents::adapter_for(model).ids().contains(&"claude-code") {
         return Ok(());
     }
-    let Some(saved) = ws.manifest.agent_session_for(model).filter(|_| ws.manifest.agent_session_deep.unwrap_or(true)) else {
-        return Ok(());
-    };
-    if configured_resumes(args).contains(&saved) {
+    let saved = ws.manifest.agent_session_for(model).filter(|_| ws.manifest.agent_session_deep.unwrap_or(true));
+    if let Some(saved) = saved.filter(|s| configured_resumes(args).contains(s)) {
         return Err(ToolError::new(
             ErrorCode::BadSettings,
             format!("The saved Claude Code arguments resume session {saved}, which was saved in Deep mode, so this Clean room run is refused: that session may have read inside the original."),
         )
         .with_remediation(format!("Remove `--resume {saved}` from the Claude Code backend's extra arguments (config.toml), or run this in Deep mode.")));
     }
-    if configured_continues(args) {
+    // The latest may also be the one a study's writer went on in ([`question::Kept`]).
+    if configured_continues(args) && (saved.is_some() || ws.manifest.capture_deep == Some(true)) {
         return Err(ToolError::new(
             ErrorCode::BadSettings,
             "The saved Claude Code arguments continue the most recent conversation, which may be this project's Deep session, so this Clean room run is refused: that session may have read inside the original.",

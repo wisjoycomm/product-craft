@@ -89,7 +89,7 @@ impl Readers {
             dir: ws.app_dir(),
             way: super::question::Way { research: false, ..way },
         };
-        let (text, used) = reader.ask(&format!("{REVIEWER}\n\n{more}\n\n{prompt}"), stop, READING).map_err(|(e, _)| e)?;
+        let (text, used) = reader.ask(&format!("{REVIEWER}\n\n{more}\n\n{prompt}"), None, stop, READING).map_err(|(e, _)| e)?;
         // What an agent on an API key reports is what the key was billed.
         let on_key = sign_in.and_then(|s| s.billing) == Some(Billing::ApiKey);
         let watch = spending::SpendWatch { agent_on_key: on_key, ..Default::default() };

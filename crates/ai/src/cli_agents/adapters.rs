@@ -461,20 +461,27 @@ fn only_here_settings(closed: &[std::path::PathBuf]) -> String {
 }
 
 /// Claude Code answering a question about a build: the builder's session copied
-/// (`--fork-session`) and the copy not kept, no tool server, and only Read, Glob and Grep (none in
-/// Clean room, unless it's [kept to its folder](BackendOptions::only_here)).
+/// (`--fork-session`) and the copy not kept, unless it [goes on in its own](BackendOptions::keep_session);
+/// no tool server, and only Read, Glob and Grep (none in Clean room, unless it's [kept to its
+/// folder](BackendOptions::only_here)).
 fn question_args(mut a: Vec<String>, cx: &ArgsCx) -> Vec<String> {
     a.extend(["-p".into(), "--output-format".into(), "stream-json".into(), "--verbose".into(), "--append-system-prompt".into(), cx.preamble.to_string()]);
     if let Some(model) = cx.options.cli_model.as_deref().filter(|m| !m.trim().is_empty()) {
         a.extend(["--model".into(), model.to_string()]);
     }
     if let Some(r) = cx.resume {
-        a.extend(["--resume".into(), r.to_string(), "--fork-session".into()]);
+        a.extend(["--resume".into(), r.to_string()]);
+        if !cx.options.keep_session {
+            a.push("--fork-session".into());
+        }
     }
     if let Some(closed) = &cx.options.only_here {
         a.extend(["--settings".into(), only_here_settings(closed)]);
     }
-    a.extend(["--no-session-persistence".into(), "--strict-mcp-config".into(), "--disallowedTools".into()]);
+    if !cx.options.keep_session {
+        a.push("--no-session-persistence".into());
+    }
+    a.extend(["--strict-mcp-config".into(), "--disallowedTools".into()]);
     // Research reads the web too; never in Clean room, where every read is checked.
     let research = cx.options.research && !cx.reads_checked;
     a.extend(CHANGING_TOOLS.iter().filter(|t| !(research && WEB_TOOLS.contains(t))).map(|t| t.to_string()));

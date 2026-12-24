@@ -177,6 +177,10 @@ pub struct BackendOptions {
     /// that](crate::cli_agents::AgentAdapter::keeps_to_its_folder). Set per call, never saved.
     #[serde(skip)]
     pub only_here: Option<Vec<PathBuf>>,
+    /// The same, for one that is asked again and again: it goes on in its own session, which is kept,
+    /// not in a copy. Set per call, never saved.
+    #[serde(skip)]
+    pub keep_session: bool,
 }
 
 impl BackendOptions {

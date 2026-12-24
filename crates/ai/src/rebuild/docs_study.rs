@@ -14,7 +14,7 @@
 
 pub mod draw;
 
-use super::question::{Opens, Reader, Way, add_turn, only_reads, way};
+use super::question::{Kept, Opens, Reader, Way, add_turn, only_reads, way};
 use super::*;
 use product_craft_engine::architecture::{self, ArchitectureStatus, DepartureKind};
 use product_craft_engine::features::{self, FeatureStatus, RefKind};
@@ -413,7 +413,7 @@ fn put_architecture_right(
         architecture::HOW_TO_WRITE,
         file = architecture::FILE
     );
-    let (answer, cost) = turn(hub, plan.writer, plan, ws, &|_| prompt.clone(), cancel, report)?;
+    let (answer, cost) = turn(hub, (plan.writer, None), plan, ws, &|_| prompt.clone(), cancel, report)?;
     if let Some((_, new)) = returned_files(&answer).into_iter().find(|(rel, _)| rel == architecture::FILE) {
         product_craft_platform::write_atomic(&rel_path(&ws.app_dir(), architecture::FILE), new.as_bytes())?;
     }
@@ -543,10 +543,11 @@ fn rel_path(app: &Path, rel: &str) -> PathBuf {
 /// One read-only turn by `entry`, or by the first of the plan's standby that can take it: an AI that can't
 /// be held to reading is passed over, and one that can't go on (signed out, out of credit, its
 /// allowance used up) hands the turn to the next, saying so through `report`. `prompt` is written
-/// for how the AI that takes it reads. What the turn used is added to the project's usage.
+/// for how the AI that takes it reads. What the turn used is added to the project's usage. With a
+/// [`Kept`] session beside `entry`, whoever answered last goes on in it.
 fn turn(
     hub: &AiHub,
-    entry: &crate::BackendEntry,
+    (entry, mut kept): (&crate::BackendEntry, Option<&mut Kept>),
     plan: &StudyPlan<'_>,
     ws: &Workspace,
     prompt: &dyn Fn(Way<'_>) -> String,
@@ -571,11 +572,11 @@ fn turn(
         if e.config.name != entry.config.name {
             report(&format!("{} studies instead of {}.", e.config.name, entry.config.name));
         }
-        // Started fresh (no builder session), in the project's folder, where what was seen of the
+        // Never in the builder's session, and in the project's folder, where what was seen of the
         // originals is too. The error says whether another AI may manage what this one couldn't.
         let way = way(ws, e, deep);
         let reader = Reader { ws, entry: e, keys: &hub.keys, settings: &settings, logs: plan.logs.clone(), dir: ws.root.clone(), way };
-        match reader.ask(&prompt(way), cancel, TURN) {
+        match reader.ask(&prompt(way), kept.as_deref_mut(), cancel, TURN) {
             Ok((text, used)) => {
                 add_turn(ws, used.as_ref());
                 return Ok((text, used.and_then(|u| if let AgentEvent::TurnDone { cost_usd, .. } = u { cost_usd } else { None })));
@@ -667,12 +668,19 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
     }
     let code = architecture::as_built(ws);
     let mut out = StudyOutcome::new(ws, None);
-    let mut review = String::new();
+    // The writer goes on where it was: it has read the project. The reviewer reads it afresh each
+    // round, so that it doesn't only look for what it said before.
+    let mut kept: Kept = None;
     let rounds = (*rounds).clamp(1, 5);
     // Reviews are numbered on from an earlier study's, so none is written over.
     let first = std::fs::read_dir(rel_path(&app, REVIEWS_DIR))
         .map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).count() as u32)
         .unwrap_or(0);
+    // What an earlier study's last review found, and nobody put right since, comes first in this one.
+    let mut review = std::fs::read_to_string(rel_path(&app, &format!("{REVIEWS_DIR}/{prefix}{first}.md"))).unwrap_or_default();
+    if blocking(&review) == Some(0) {
+        review.clear();
+    }
     let inbox_notes = super::notes::notes_dir(&ws.inbox_dir());
     let mut asked: Vec<String> = notes.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(String::from).into_iter().collect();
     let mut done = 0;
@@ -692,7 +700,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
         if !review.is_empty() {
             let _ = write!(
                 now,
-                "\n\n# The reviewer's notes on your last draft\n\nFix every blocking point and what you agree should be fixed; list what needs the person under open points:\n\n{review}"
+                "\n\n# The reviewer's notes on your last draft\n\nFix every blocking point that is still there and what you agree should be fixed; list what needs the person under open points:\n\n{review}"
             );
         }
         let mut left = Vec::new();
@@ -710,7 +718,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
             };
             let source = Source { ws, deep, code: code.clone(), language: plan.language.as_deref() };
             let prompt = |way: Way<'_>| format!("{}{scope}\n\n{}\n\n{map}{}{now}{rest}", source.to_write(way), source.architecture(), source.material(way));
-            let (answer, cost) = turn(hub, writer, plan, ws, &prompt, cancel, report)?;
+            let (answer, cost) = turn(hub, (writer, Some(&mut kept)), plan, ws, &prompt, cancel, report)?;
             out.add_cost(cost);
             let before = left;
             let wrote = take_docs(ws, &answer, &approved, only_path.as_deref(), &mut out)?;
@@ -757,7 +765,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
         let map = project_map(&app);
         let source = Source { ws, deep, code: code.clone(), language: None };
         let prompt = |way: Way<'_>| format!("{}{review_scope}\n\n{facts}\n\n{map}{}", source.to_review(way), source.material(way));
-        let (text, cost) = turn(hub, reviewer, plan, ws, &prompt, cancel, report)?;
+        let (text, cost) = turn(hub, (reviewer, None), plan, ws, &prompt, cancel, report)?;
         out.add_cost(cost);
         let text = from_its_title(&text).to_string();
         let rel = format!("{REVIEWS_DIR}/{prefix}{}.md", first + round);
@@ -954,15 +962,16 @@ mod tests {
     /// Where a stand-in agent run as a child of a test keeps its messages and answers.
     const STAND_IN: &str = "PRODUCT_CRAFT_TEST_STUDY_AGENT";
 
-    /// Not a test on its own: the stand-in agent. It keeps the message it was sent and gives the
-    /// next answer it was told to.
+    /// Not a test on its own: the stand-in agent. It keeps the arguments it was started with and the
+    /// message it was sent, and gives the next answer it was told to.
     #[test]
     fn stand_in_agent() {
         let Some(dir) = std::env::var_os(STAND_IN).map(PathBuf::from) else { return };
         let mut asked = String::new();
         std::io::Read::read_to_string(&mut std::io::stdin(), &mut asked).unwrap();
         let n = (0..).find(|n| !dir.join(format!("asked-{n}")).exists()).unwrap();
-        std::fs::write(dir.join(format!("asked-{n}")), asked).unwrap();
+        let args = std::env::var_os(format!("{STAND_IN}_ARGS")).unwrap();
+        std::fs::write(dir.join(format!("asked-{n}")), format!("{}\n{asked}", args.to_string_lossy())).unwrap();
         std::fs::copy(dir.join(format!("answer-{n}")), dir.join("reply")).unwrap();
     }
 
@@ -977,10 +986,13 @@ mod tests {
         let child = "rebuild::docs_study::tests::stand_in_agent";
         let program = home.join(if cfg!(windows) { "claude.cmd" } else { "claude" });
         let script = if cfg!(windows) {
-            format!("@echo off\r\nset \"{STAND_IN}=%~dp0.\"\r\n\"{}\" --exact --test-threads=1 {child} >nul\r\ntype \"%~dp0reply\"\r\n", exe.replace('%', "%%"))
+            format!(
+                "@echo off\r\nset \"{STAND_IN}=%~dp0.\"\r\nset \"{STAND_IN}_ARGS=%*\"\r\n\"{}\" --exact --test-threads=1 {child} >nul\r\ntype \"%~dp0reply\"\r\n",
+                exe.replace('%', "%%")
+            )
         } else {
             format!(
-                "#!/bin/sh\nd=$(cd \"$(dirname \"$0\")\" && pwd)\n{STAND_IN}=\"$d\" \"{exe}\" --exact --test-threads=1 {child} >/dev/null\ncat \"$d/reply\"\n"
+                "#!/bin/sh\nd=$(cd \"$(dirname \"$0\")\" && pwd)\n{STAND_IN}=\"$d\" {STAND_IN}_ARGS=\"$*\" \"{exe}\" --exact --test-threads=1 {child} >/dev/null\ncat \"$d/reply\"\n"
             )
         };
         std::fs::write(&program, script).unwrap();
@@ -1017,9 +1029,15 @@ mod tests {
         all.iter().map(|(path, text)| format!("=== FILE: {path}\n{text}\n=== END\n")).collect()
     }
 
+    /// Each message it was sent, after the arguments it was started with.
     pub(super) fn asked(entry: &crate::BackendEntry) -> Vec<String> {
         let home = Path::new(entry.options.command.as_deref().unwrap()).parent().unwrap().to_path_buf();
         (0..).map_while(|n| std::fs::read_to_string(home.join(format!("asked-{n}"))).ok()).collect()
+    }
+
+    /// Which of its messages went on in the session of an earlier one.
+    fn went_on(entry: &crate::BackendEntry) -> Vec<bool> {
+        asked(entry).iter().map(|a| a.contains("--resume")).collect()
     }
 
     pub(super) fn plan<'a>(writer: &'a crate::BackendEntry, reviewer: &'a crate::BackendEntry) -> StudyPlan<'a> {
@@ -1063,9 +1081,8 @@ mod tests {
             ],
         );
         let reviewer = agent(d.path(), "Reviewer", &[says("## Blocking\n- cart.md says nothing.\n\nBLOCKING: 1", &[]), says("BLOCKING: 0", &[])]);
-        let said = Mutex::new(Vec::new());
-        let out =
-            study(&hub(d.path(), false), &plan(&writer, &reviewer), &mut ws, &CancelToken::default(), &|s| said.lock().unwrap().push(s.to_string())).unwrap();
+        let plan = StudyPlan { logs: Some(d.path().join("logs")), ..plan(&writer, &reviewer) };
+        let out = study(&hub(d.path(), false), &plan, &mut ws, &CancelToken::default(), &|_| ()).unwrap();
 
         assert_eq!((out.blocking_left, out.reviews.len(), out.features.len()), (Some(0), 2, 2), "{out:?}");
         assert!(out.features.iter().all(|f| f.status == FeatureStatus::NeedsApproval));
@@ -1083,12 +1100,18 @@ mod tests {
         }
         assert!(!wrote[0].contains("What is left to write") && wrote[1].contains("change: Orders."), "{}", wrote[1]);
         assert!(wrote[2].contains("cart.md says nothing."), "{}", wrote[2]);
+        // The writer goes on in its own session, which reports what it cost so far; the reviewer reads afresh.
+        assert_eq!((went_on(&writer), went_on(&reviewer)), (vec![false, true, true], vec![false, false]));
+        assert!(!wrote.iter().any(|a| a.contains("--no-session-persistence") || a.contains("--fork-session")), "{}", wrote[1]);
+        assert!(reviewed.iter().all(|a| a.contains("--no-session-persistence")), "{}", reviewed[1]);
+        assert_eq!(out.cost_usd, Some(1.5), "one writer's session and two reviews");
         let looked = |rel: &str| std::fs::read_to_string(ws.capture_dir().join(rel)).unwrap();
         assert!(looked("README.md").contains("Clean room") && looked("README.md").contains("capture/others/1-old-shop"), "{}", looked("README.md"));
         assert!(looked("others/1-old-shop/README.md").contains("Clean room"));
     }
 
-    /// An AI that opened what Clean room keeps closed isn't believed: another one writes instead.
+    /// An AI that opened what Clean room keeps closed isn't believed: another one writes instead, and
+    /// is the one that goes on in its session.
     #[test]
     fn an_answer_from_an_ai_that_opened_the_original_is_not_used() {
         let d = tempfile::tempdir().unwrap();
@@ -1096,16 +1119,58 @@ mod tests {
         std::fs::write(&app, "closed").unwrap();
         let mut ws = Workspace::create(d.path(), "Tea", "A tea shop", TargetRef::Local { path: app.clone() }).unwrap();
         let stolen = says(&files(&[("docs/specs/stolen.md", CART)]), &[&app]);
-        let writer = agent(d.path(), "Writer", &[stolen]);
+        let writer = agent(d.path(), "Writer", &[stolen.clone(), stolen]);
         let own = ws.capture_dir().join("README.md");
-        let standby = agent(d.path(), "Standby", &[says(&files(&[("docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]), &[&own])]);
+        let first = files(&[("docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]);
+        let rest = files(&[("docs/specs/orders.md", ORDERS)]);
+        let standby = agent(d.path(), "Standby", &[says(&format!("{first}LEFT: Orders"), &[&own]), says(&rest, &[])]);
         let reviewer = agent(d.path(), "Reviewer", &[says("BLOCKING: 0", &[])]);
         let said = Mutex::new(Vec::new());
         let plan = StudyPlan { standby: vec![standby], ..plan(&writer, &reviewer) };
         let out = study(&hub(d.path(), false), &plan, &mut ws, &CancelToken::default(), &|s| said.lock().unwrap().push(s.to_string())).unwrap();
-        assert_eq!(out.features.iter().map(|f| f.slug.as_str()).collect::<Vec<_>>(), ["cart"]);
+        assert_eq!(out.features.iter().map(|f| f.slug.as_str()).collect::<Vec<_>>(), ["cart", "orders"]);
         let said = said.lock().unwrap().join("\n");
         assert!(said.contains("Writer couldn't go on: It opened something") && said.contains("Standby studies instead"), "{said}");
+        assert_eq!((went_on(&writer), went_on(&plan.standby[0])), (vec![false, false], vec![false, true]));
+    }
+
+    /// A session that is full, or that read in Deep mode when this is Clean room, isn't gone on with:
+    /// a new one is given the task.
+    #[test]
+    fn a_session_that_cant_be_gone_on_with_is_started_over() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(d.path(), "Tea", "A tea shop", TargetRef::None).unwrap();
+        let first = files(&[("docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]);
+        let full = json!({"type": "result", "subtype": "success", "is_error": true, "num_turns": 1, "session_id": "s", "result": "Prompt is too long"});
+        let rest = says(&files(&[("docs/specs/orders.md", ORDERS)]), &[]);
+        let writer = agent(d.path(), "Writer", &[says(&format!("{first}LEFT: Orders"), &[]), format!("{full}\n"), rest]);
+        let reviewer = agent(d.path(), "Reviewer", &[says("BLOCKING: 0", &[]), says("Fine.", &[])]);
+        let hub = hub(d.path(), false);
+        let out = study(&hub, &plan(&writer, &reviewer), &mut ws, &CancelToken::default(), &|_| ()).unwrap();
+        assert_eq!((out.features.len(), went_on(&writer)), (2, vec![false, true, false]), "{out:?}");
+
+        let settings = hub.engine.session().settings.clone();
+        let reader =
+            Reader { ws: &ws, entry: &reviewer, keys: &hub.keys, settings: &settings, logs: None, dir: ws.root.clone(), way: way(&ws, &reviewer, false) };
+        let mut kept: Kept = Some(("Reviewer".into(), true, "deep".into()));
+        reader.ask("Is it?", Some(&mut kept), &CancelToken::default(), TURN).unwrap();
+        assert_eq!((went_on(&reviewer), kept), (vec![false, false], Some(("Reviewer".into(), false, "s".into()))));
+    }
+
+    /// A study that was cut off, or ran out of rounds, leaves what its last review found to the next.
+    #[test]
+    fn a_study_starts_from_what_the_last_review_left() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(d.path(), "Tea", "A tea shop", TargetRef::None).unwrap();
+        let docs = says(&files(&[("docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]), &[]);
+        let writer = agent(d.path(), "Writer", &[docs.clone(), docs.clone(), docs]);
+        let reviewer = agent(d.path(), "Reviewer", &[says("cart.md says nothing.\n\nBLOCKING: 1", &[]), says("BLOCKING: 0", &[]), says("BLOCKING: 0", &[])]);
+        let (hub, plan) = (hub(d.path(), false), StudyPlan { rounds: 1, ..plan(&writer, &reviewer) });
+        for _ in 0..3 {
+            study(&hub, &plan, &mut ws, &CancelToken::default(), &|_| ()).unwrap();
+        }
+        let told: Vec<bool> = asked(&writer).iter().map(|a| a.contains("cart.md says nothing.")).collect();
+        assert_eq!(told, [false, true, false]);
     }
 
     /// What a call returned may be too long to show: Claude Code puts it in a file of its session

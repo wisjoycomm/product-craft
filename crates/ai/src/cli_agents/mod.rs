@@ -1712,7 +1712,7 @@ fn run_cli(spec: &CliSpec, text: &str, retry: bool, tx: &Sender<AgentEvent>, sto
     }
     // Claude Code's total is the session's running total (#1187); a question's copy is answered by
     // question.rs, which keeps no cost for it.
-    let cost_usd = if adapter.ids().contains(&"claude-code") && !spec.question {
+    let cost_usd = if adapter.ids().contains(&"claude-code") && (!spec.question || spec.options.keep_session) {
         claude_cost::turn_cost(spec.cost_totals.as_deref(), resume.as_deref(), p.session_id.as_deref(), p.cost_usd)
     } else {
         p.cost_usd

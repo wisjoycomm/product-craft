@@ -83,7 +83,7 @@ fn draw_each(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cli: &Path, 
         for _ in 0..2 {
             let again = again(&screens, &wrong);
             let prompt = |way: Way<'_>| format!("{}{again}{}", task(ws, f, plan.notes.as_deref(), way), source(ws, hub, plan).material(way));
-            let (answer, cost) = turn(hub, plan.writer, plan, ws, &prompt, cancel, report)?;
+            let (answer, cost) = turn(hub, (plan.writer, None), plan, ws, &prompt, cancel, report)?;
             out.cost_usd = cost.map_or(out.cost_usd, |c| Some(out.cost_usd.unwrap_or(0.0) + c));
             let drawn = Drawn::read(&answer, &f.title);
             if let Some(look) = drawn.look.filter(|_| !look_file(&app).exists()) {

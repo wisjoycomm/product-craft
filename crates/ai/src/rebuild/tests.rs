@@ -3289,6 +3289,10 @@ mod picking_up_a_build {
         ws.manifest.agent_session_by = None;
         ws.manifest.agent_session_deep = None;
         assert!(refuse_deep_session_reuse_in_clean_room(&ws, "claude-code", &args(&["--resume", "deep"]), false).is_err(), "a legacy session counts as Deep");
+        ws.manifest.agent_session = None;
+        assert!(refuse_deep_session_reuse_in_clean_room(&ws, "claude-code", &args(&["-c"]), false).is_ok());
+        ws.manifest.capture_deep = Some(true);
+        assert!(refuse_deep_session_reuse_in_clean_room(&ws, "claude-code", &args(&["-c"]), false).is_err(), "a study in Deep mode keeps a session too");
     }
 
     /// R2.9: the build path itself refuses a saved Deep resume in Clean room and allows it in

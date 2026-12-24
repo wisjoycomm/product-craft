@@ -14,7 +14,7 @@
 //! "where is…" is answered even without tools.
 //!
 //! A study and a review are asked the same way, of a [`Reader`]: a coding agent held to reading, or
-//! our own loop.
+//! our own loop. One that is asked again and again may go on in a session of its own ([`Kept`]).
 
 use super::*;
 use crate::agent::{ApiConversation, EngineHost, LoopConfig, ReadOnlyHost};
@@ -465,6 +465,16 @@ impl Closed<'_> {
     }
 }
 
+/// The session a reader goes on in when it is asked again, so that it doesn't read the whole project
+/// each time: whose it is, whether it read in Deep mode, and its id. Another AI starts its own, and
+/// so does the same one in the other mode: what was read in Deep mode never reaches Clean room.
+// ponytail: only a coding agent that resumes by itself (Claude Code) keeps one; our own loop would
+// have to hold on to its conversation, worth it once a study on an API key costs too much.
+pub(super) type Kept = Option<(String, bool, String)>;
+
+/// Said before the task in a session that goes on.
+const GO_ON: &str = "You have read this project earlier in this conversation. The task follows once more, as it stands now. Don't read everything again: open only what you need for what is new in it.\n\n";
+
 /// An AI asked to read and answer, in a session of its own, changing nothing. Only one that
 /// [can be held to that](only_reads).
 pub(super) struct Reader<'a> {
@@ -482,10 +492,10 @@ pub(super) struct Reader<'a> {
 impl Reader<'_> {
     /// Its answer to `prompt`, and what the turn says it used, which is the caller's to add to the
     /// project's usage; what a failed turn used is added here. The error says whether another AI may
-    /// manage what this one couldn't.
-    pub fn ask(&self, prompt: &str, cancel: &CancelToken, wait: Duration) -> Result<(String, Option<AgentEvent>), (ToolError, bool)> {
+    /// manage what this one couldn't. With `kept` it goes on in that session, which is then kept there.
+    pub fn ask(&self, prompt: &str, kept: Option<&mut Kept>, cancel: &CancelToken, wait: Duration) -> Result<(String, Option<AgentEvent>), (ToolError, bool)> {
         let (answer, used) = match self.entry.config.kind {
-            BackendKind::AgentCli => self.ask_agent(prompt, cancel, wait),
+            BackendKind::AgentCli => self.ask_agent(prompt, kept, cancel, wait),
             _ => self.ask_our_loop(prompt, cancel, wait).unwrap_or_else(|e| (Err((e, true)), None)),
         };
         match answer {
@@ -531,7 +541,28 @@ impl Reader<'_> {
         Ok((answer, used))
     }
 
-    fn ask_agent(&self, prompt: &str, cancel: &CancelToken, wait: Duration) -> Told {
+    fn ask_agent(&self, prompt: &str, kept: Option<&mut Kept>, cancel: &CancelToken, wait: Duration) -> Told {
+        let (ai, deep) = (&self.entry.config.name, self.settings.deep_mode);
+        let mut kept = kept.filter(|_| crate::cli_agents::adapter_for(&self.entry.config.model).resumes());
+        // Taken out until it has answered: one that failed, or opened what it had to leave closed, isn't gone on with.
+        let session = kept.as_deref_mut().and_then(|k| k.take_if(|(whose, mode, _)| whose == ai && *mode == deep));
+        let keep = kept.is_some();
+        let (mut conv, mut told) = match session {
+            Some((.., id)) => self.ask_once(&format!("{GO_ON}{prompt}"), Some(id), keep, cancel, wait),
+            None => self.ask_once(prompt, None, keep, cancel, wait),
+        };
+        // It isn't on this computer any more, or it is full: a new one reads the project.
+        if told.0.is_err() && conv.session_lost() {
+            (conv, told) = self.ask_once(prompt, None, keep, cancel, wait);
+        }
+        if let (Ok(_), Some(kept)) = (&told.0, kept) {
+            *kept = conv.session_id().map(|id| (ai.clone(), deep, id));
+        }
+        told
+    }
+
+    /// One message to a coding agent, in the session `resume` when there is one.
+    fn ask_once(&self, prompt: &str, resume: Option<String>, keep_session: bool, cancel: &CancelToken, wait: Duration) -> (Box<dyn Conversation>, Told) {
         let config = &self.entry.config;
         let mut closed = match self.way.opens {
             Opens::Project(ws) => Some(Closed { ws, calls: HashMap::new() }),
@@ -544,12 +575,14 @@ impl Reader<'_> {
             question: true,
             deep: !matches!(self.way.opens, Opens::Nothing),
             logs: self.logs.clone(),
+            resume,
+            cost_totals: self.logs.as_deref().and_then(Path::parent).map(crate::cli_agents::claude_cost::path_in),
             key: crate::cli_agents::acp::key_for(self.keys, &config.model, &config.name, config.kind),
             // The prompt says it all: the default one sends it to tools it doesn't have here.
             preamble: Some(String::new()),
             ..CliSpec::new(
                 config.clone(),
-                crate::BackendOptions { research: self.way.research, only_here, ..self.entry.options.clone() },
+                crate::BackendOptions { research: self.way.research, only_here, keep_session, ..self.entry.options.clone() },
                 false,
                 Some(self.dir.clone()),
             )
@@ -562,7 +595,7 @@ impl Reader<'_> {
             let may = e.code == ErrorCode::NoPermission || conv.last_failure().is_some_and(crate::failure::TurnFailure::another_ai_may_work);
             (e, may)
         });
-        (answer, used)
+        (conv, (answer, used))
     }
 }
 
