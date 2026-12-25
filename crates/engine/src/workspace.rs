@@ -276,6 +276,52 @@ impl TargetRef {
             TargetRef::None => String::new(),
         }
     }
+
+    /// Its whole address or path, as a sentence names it.
+    pub fn full_name(&self) -> String {
+        match self {
+            TargetRef::Website { url } => url.clone(),
+            TargetRef::Local { path } => path.display().to_string(),
+            TargetRef::None => String::new(),
+        }
+    }
+
+    /// Whether `other` is the same thing: a site's address is, with or without its last `/`.
+    pub fn same_as(&self, other: &TargetRef) -> bool {
+        match (self, other) {
+            (TargetRef::Website { url: a }, TargetRef::Website { url: b }) => a.trim_end_matches('/') == b.trim_end_matches('/'),
+            _ => self == other,
+        }
+    }
+
+    /// Where it is on this computer.
+    pub fn local(&self) -> Option<&Path> {
+        if let TargetRef::Local { path } = self { Some(path) } else { None }
+    }
+}
+
+/// How near a product is to be to what it takes after, as the person chose when it was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Likeness {
+    /// The same: what it does and how it looks.
+    Same,
+    /// It does the same, laid out the same, with pictures, models and sounds of our own.
+    OwnArt,
+}
+
+/// What a study of a project's docs was asked for (`project_study`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StudyAsked {
+    /// The person's notes on the docs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    /// Only this feature's spec.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<String>,
+    /// Only docs/architecture.md.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub architecture: bool,
 }
 
 /// What a project still has to be told about its build limits before its next build (R5.3).
@@ -579,6 +625,15 @@ pub struct Manifest {
     #[schemars(with = "Option<BuildStage>")]
     pub build_stage: Option<BuildStage>,
     pub target: TargetRef,
+    /// What else it takes after, besides `target`: the study looks at each of them too. The
+    /// person's, like the budget, and so is `likeness`. An older build drops both when it saves:
+    /// a later study then looks at `target` alone, so the format version stays.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_originals: Vec<TargetRef>,
+    /// How near to those it is to be; none: never asked (a project from before that, or one with
+    /// nothing to take after).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub likeness: Option<Likeness>,
     /// The stack chosen for the build ("React + TypeScript (Vite)", "Rust + Bevy"…).
     #[serde(default)]
     pub stack: String,
@@ -674,6 +729,33 @@ pub struct Manifest {
     /// saves, which costs at most one more reminder, so the format version stays.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub decompiled: bool,
+    /// The architecture the person approved (`docs/architecture.md` in the app's folder), which
+    /// every build is held to. The person's, like the budget. An older build drops it when it
+    /// saves; the person is then asked to approve it again before anything more is built, so
+    /// nothing is lost unseen and the format version stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub architecture: Option<ArchitectureApproval>,
+    /// It started with its docs, not with a build: until the person approves a spec, what they
+    /// write is for the docs and nothing is built. An older build drops it when it saves; what
+    /// they write then builds at once, as it did before this, so the format version stays.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub docs_first: bool,
+    /// The study of its docs that is going on. Still here when nothing runs, it was cut off (the
+    /// app or the computer closed), and the same can be asked again. An older build drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub study: Option<StudyAsked>,
+}
+
+/// The person's approval of how a project is put together.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ArchitectureApproval {
+    /// Names the text they approved.
+    pub digest: String,
+    /// The day they approved it (UTC).
+    pub date: String,
+    /// What the code already did outside it then, which they accepted with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known: Vec<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -695,6 +777,21 @@ impl Manifest {
         self.app_in_root && self.target == TargetRef::None
     }
 
+    /// Everything the product takes after: its `target`, then the others.
+    pub fn originals(&self) -> impl Iterator<Item = &TargetRef> {
+        std::iter::once(&self.target).chain(&self.other_originals).filter(|t| **t != TargetRef::None)
+    }
+
+    /// The person wants art of its own: it takes after what its originals do, never how they look.
+    pub fn own_art(&self) -> bool {
+        self.likeness == Some(Likeness::OwnArt) && self.has_originals()
+    }
+
+    /// Whether it takes after something, which Clean room then keeps closed.
+    pub fn has_originals(&self) -> bool {
+        self.originals().next().is_some()
+    }
+
     /// The manifest for a new project, at the current format version.
     fn new(name: &str, request: &str, target: TargetRef) -> Manifest {
         let now = now_ms();
@@ -705,6 +802,8 @@ impl Manifest {
             website_language: None,
             build_stage: None,
             target,
+            other_originals: Vec::new(),
+            likeness: None,
             stack: String::new(),
             status: Status::New,
             note: String::new(),
@@ -731,6 +830,9 @@ impl Manifest {
             awaiting_check: false,
             not_working_checks: 0,
             decompiled: false,
+            architecture: None,
+            docs_first: false,
+            study: None,
         }
     }
 
@@ -767,6 +869,9 @@ impl Manifest {
         self.name.clone_from(&other.name);
         self.website_language.clone_from(&other.website_language);
         self.build_stage = other.build_stage;
+        self.architecture.clone_from(&other.architecture);
+        self.other_originals.clone_from(&other.other_originals);
+        self.likeness = other.likeness;
     }
 }
 
@@ -1474,7 +1579,9 @@ impl Workspace {
         let in_place = m.app_in_root;
         let app = self.app_dir();
         if app.is_dir() {
-            copy_tree(&app, &copy.app_dir(), &|p| rebuilt(p) || (in_place && self.is_own_record(p)), 0)?;
+            // Its releases are the original's: the copy makes its own.
+            let releases = app.join(crate::releases::FILES_DIR);
+            copy_tree(&app, &copy.app_dir(), &|p| rebuilt(p) || p == releases || (in_place && self.is_own_record(p)), 0)?;
         }
         for dir in ["reference", "capture"] {
             let from = self.root.join(dir);
@@ -1485,9 +1592,11 @@ impl Workspace {
         copy.manifest.stack.clone_from(&m.stack);
         copy.manifest.checks.clone_from(&m.checks);
         copy.manifest.last_reply.clone_from(&m.last_reply);
+        copy.manifest.docs_first = m.docs_first;
         // Ready stays ready; anything else can carry on (with a new conversation).
         copy.manifest.status = if m.status == Status::Ready { Status::Ready } else { Status::Stopped };
         copy.save()?;
+        crate::architecture::copy_approved(self, &copy)?;
         let (budget, build_budget, command_limit, generate, builder, allowed, questions, approvals) = (
             m.asset_budget_usd,
             m.build_budget_usd,
@@ -1499,7 +1608,8 @@ impl Workspace {
             m.approvals.clone(),
         );
         let disk = Workspace::open(&self.root)?.manifest;
-        let (language, stage) = (disk.website_language, disk.build_stage);
+        let (language, stage, architecture) = (disk.website_language, disk.build_stage, disk.architecture);
+        let (others, likeness) = (disk.other_originals, disk.likeness);
         copy.set_person(|c| {
             c.asset_budget_usd = budget;
             c.build_budget_usd = build_budget;
@@ -1511,6 +1621,9 @@ impl Workspace {
             c.approvals = approvals;
             c.website_language = language;
             c.build_stage = stage;
+            c.architecture = architecture;
+            c.other_originals = others;
+            c.likeness = likeness;
         })?;
         Ok(copy)
     }

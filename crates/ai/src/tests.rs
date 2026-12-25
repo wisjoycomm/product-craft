@@ -85,7 +85,7 @@ fn opencode_go_lists_models_at_the_documented_url() {
 pub(crate) struct Seen {
     path: String,
     headers: Vec<(String, String)>,
-    body: Value,
+    pub(crate) body: Value,
 }
 
 impl Seen {
@@ -973,10 +973,9 @@ fn an_ais_model_is_changed() {
     let claude =
         BackendConfig { name: "Claude Code".into(), kind: BackendKind::AgentCli, model: "claude-code".into(), base_url: None, ssh_host: None, enabled: true };
     h.add_backend(claude, None).unwrap();
-    assert_eq!(
-        h.model_choices("Claude Code").unwrap(),
-        [crate::anthropic::CLAUDE_CODE_DEFAULT, "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"]
-    );
+    let mut offered = vec![crate::anthropic::CLAUDE_CODE_DEFAULT];
+    offered.extend(crate::anthropic::MODELS);
+    assert_eq!(h.model_choices("Claude Code").unwrap(), offered);
     assert!(h.set_model("Claude Code", "claude-sonnet-5-5").unwrap());
     let claude = h.options().get("Claude Code").and_then(|o| o.cli_model.clone());
     assert_eq!(claude.as_deref(), Some("claude-sonnet-5-5"), "the CLI is asked for it; the agent stays Claude Code");

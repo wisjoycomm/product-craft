@@ -26,6 +26,16 @@ pub struct SetupArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct InitArgs {
+    /// The project folder whose agents get instructions (its AGENTS.md). Default: this folder,
+    /// when it holds a Product Craft project.
+    pub folder: Option<std::path::PathBuf>,
+    /// Apply each step without asking.
+    #[arg(long, short = 'y')]
+    pub yes: bool,
+}
+
+#[derive(Debug, Args)]
 pub struct DoctorArgs {
     /// Only check these clients (repeatable).
     #[arg(long = "client")]
@@ -73,6 +83,113 @@ fn print_plan(io: &mut Io<'_>, plan: &product_craft_setup::Plan) {
     }
 }
 
+fn print_report(io: &mut Io<'_>, report: &product_craft_setup::ApplyReport) {
+    for r in &report.results {
+        let v = serde_json::to_value(r).unwrap_or(Value::Null);
+        io.line(&format!(
+            "[{}] {} {}",
+            v["outcome"].as_str().unwrap_or_default(),
+            v["client"].as_str().unwrap_or_default(),
+            v["error"].as_str().unwrap_or_default()
+        ));
+    }
+    io.line(&format!("status: {}", report.status));
+    if !report.restart.is_empty() {
+        io.line(&format!("Restart {} to load Product Craft.", report.restart.join(", ")));
+    }
+}
+
+/// Where the newest Product Craft is installed from.
+const FROM_GIT: &str = concat!("cargo install --locked --git ", env!("CARGO_PKG_REPOSITORY"), " product-craft-cli product-craft");
+
+/// `init`: the guided setup, one step at a time, each shown before it is asked for. It prints
+/// text whatever the format: it is a conversation with the person at the terminal.
+// ponytail: plain questions on the terminal, no full-screen interface and no download of its own
+// (a running program can't be replaced on Windows): `cargo install --git` gets and updates it.
+pub fn init(io: &mut Io<'_>, context: &crate::Context, a: &InitArgs) -> i32 {
+    let mut failed = false;
+    let ask = |io: &mut Io<'_>, question: &str| {
+        let yes = a.yes || confirm(io, context, question);
+        if !yes {
+            io.line("Skipped. Run it again to be asked again, or with --yes to apply without asking.");
+        }
+        yes
+    };
+    io.line(&format!("Product Craft {}: setup in three steps.", env!("CARGO_PKG_VERSION")));
+
+    io.line("\n1 of 3  This program");
+    match product_craft_platform::which(&product_craft_platform::cli_file_name()) {
+        Some(p) => io.line(&format!("[ok] product-craft-cli is on your PATH: {}", p.display())),
+        None => io.line("[missing] product-craft-cli isn't on your PATH, so an agent in a terminal can't call it by name."),
+    }
+    io.line(&format!("To install it there, and to update it later, from git:\n    {FROM_GIT}"));
+
+    io.line("\n2 of 3  Your coding-agent apps: the tool server and the skill");
+    let plan = context
+        .mcp_command()
+        .and_then(|command| product_craft_setup::plan(&context.host(), &PlanRequest { clients: Vec::new(), all_detected: true, command, include_skill: true }));
+    match plan {
+        Err(e) => {
+            failed = true;
+            io.line(&format!("[FAIL] {}{}", e.message, e.remediation.map(|r| format!("\n       → {r}")).unwrap_or_default()));
+        }
+        Ok(plan) => {
+            print_plan(io, &plan);
+            if plan.blocked {
+                failed = true;
+                io.line("[FAIL] One of these files can't be changed safely, so nothing is written. Put it right as it says above.");
+            } else if plan.actions.is_empty() {
+                io.line("[missing] No coding-agent app was found on this computer. Install one (Claude Code, Codex, …), sign in, and run this again.");
+            } else if plan.change_count() == 0 {
+                io.line("[ok] Nothing to change.");
+            } else if ask(io, &format!("Apply these {} changes?", plan.change_count())) {
+                let report = product_craft_setup::apply(&plan);
+                print_report(io, &report);
+                failed |= !matches!(report.status, "configured" | "unchanged");
+            }
+        }
+    }
+
+    io.line("\n3 of 3  A project's instructions for agents: AGENTS.md");
+    let manifest = product_craft_engine::workspace::MANIFEST;
+    let folder = a.folder.clone().or_else(|| std::env::current_dir().ok().filter(|d| d.join(manifest).is_file()));
+    match folder {
+        None => io.line("No project here. Run `product-craft-cli init <folder>` with a project's folder to write its AGENTS.md."),
+        Some(folder) if !folder.is_dir() => {
+            failed = true;
+            io.line(&format!("[FAIL] {} isn't a folder.", folder.display()));
+        }
+        Some(folder) => {
+            io.line(&format!("Folder: {}", folder.display()));
+            if !folder.join(manifest).is_file() {
+                io.line(&format!(
+                    "note: no Product Craft project here yet (no {manifest}). Make one with `product-craft-cli project-create --project-folder <folder>`."
+                ));
+            }
+            io.line("AGENTS.md gets a marked block that says how to check, build and test with Product Craft, and CLAUDE.md a line that reads it. Your own lines stay.");
+            if ask(io, "Write them?") {
+                match product_craft_setup::skill::write_agents(&folder) {
+                    Ok(written) if written.is_empty() => io.line("[ok] Already current."),
+                    Ok(written) => {
+                        for p in &written {
+                            io.line(&format!("[written] {}", p.display()));
+                        }
+                        io.line("Commit them, so each worktree of this project has them.");
+                    }
+                    Err(e) => {
+                        failed = true;
+                        io.line(&format!("[FAIL] {}{}", e.message, e.remediation.map(|r| format!("\n       → {r}")).unwrap_or_default()));
+                    }
+                }
+            }
+        }
+    }
+
+    io.line("\nNext: `product-craft-cli doctor` checks the install, and in a project's folder:");
+    io.line("    product-craft-cli --format text project-readiness-check --project .");
+    i32::from(failed)
+}
+
 pub fn setup(io: &mut Io<'_>, context: &crate::Context, a: &SetupArgs, f: Format) -> i32 {
     let host = context.host();
     let command = match context.mcp_command() {
@@ -118,19 +235,7 @@ pub fn setup(io: &mut Io<'_>, context: &crate::Context, a: &SetupArgs, f: Format
     }
     let report = product_craft_setup::apply(&plan);
     if human(f) {
-        for r in &report.results {
-            let v = serde_json::to_value(r).unwrap_or(Value::Null);
-            io.line(&format!(
-                "[{}] {} {}",
-                v["outcome"].as_str().unwrap_or_default(),
-                v["client"].as_str().unwrap_or_default(),
-                v["error"].as_str().unwrap_or_default()
-            ));
-        }
-        io.line(&format!("status: {}", report.status));
-        if !report.restart.is_empty() {
-            io.line(&format!("Restart {} to load Product Craft.", report.restart.join(", ")));
-        }
+        print_report(io, &report);
     } else {
         io.emit(&serde_json::to_value(&report).unwrap_or(Value::Null), f);
     }

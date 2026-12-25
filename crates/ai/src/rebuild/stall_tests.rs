@@ -101,6 +101,91 @@ fn an_empty_app_is_said_to_have_no_project() {
     assert!(!second.contains("Fix this in app/"), "not a fix for a build that doesn't exist: {second}");
 }
 
+/// A check that finds the build running with one thing in it wrong, until `fixed.txt` is there.
+struct HalfDone;
+
+impl Check for HalfDone {
+    fn id(&self) -> &'static str {
+        "half-done"
+    }
+    fn run(&self, cx: &mut CheckCx) -> Result<CheckResult, ToolError> {
+        let fixed = cx.ws.app_dir().join("fixed.txt").is_file();
+        let claim = product_craft_engine::workspace::Claim::new("Every link leads somewhere", fixed, "\"About\" goes nowhere");
+        Ok(CheckResult { claims: vec![claim], ..CheckResult::new(Check::id(self), cx.round, true, "It runs.") })
+    }
+}
+
+impl TargetKind for HalfDone {
+    fn id(&self) -> &'static str {
+        "half-done"
+    }
+    fn words(&self) -> KindWords {
+        KindWords { button: "Build it", icon: "code", ready: "It's ready", change_hint: "Ask for a change" }
+    }
+    fn detect(&self, _cx: &DetectCx) -> Option<u32> {
+        Some(1000)
+    }
+    fn default_stack(&self, _cx: &DetectCx) -> &'static str {
+        "Scripted stack"
+    }
+    fn goal(&self) -> &'static str {
+        "a scripted app"
+    }
+    fn checks(&self, _ws: &Workspace) -> Vec<Box<dyn Check>> {
+        vec![Box::new(HalfDone)]
+    }
+}
+
+/// Fixes the link only when told which one goes nowhere.
+struct FixesWhatItsTold(PathBuf);
+
+impl ChatModel for FixesWhatItsTold {
+    fn turn(&mut self, request: &TurnRequest<'_>, _delta: &mut dyn FnMut(Delta), _stop: &Stop) -> Result<TurnResult, ToolError> {
+        let told = request.messages.last().is_some_and(|m| m.text().contains("\"About\" goes nowhere"));
+        std::fs::create_dir_all(&self.0).unwrap();
+        std::fs::write(self.0.join(if told { "fixed.txt" } else { "page.txt" }), "page").unwrap();
+        turn(vec![Block::Text { text: "Done.".into() }], StopReason::EndTurn)
+    }
+    fn model(&self) -> String {
+        "fixer".into()
+    }
+}
+
+/// A build that runs with something in it broken was called ready once its rounds ran out, and
+/// "Try again" didn't say what was broken.
+#[test]
+fn a_build_with_something_broken_is_not_ready_and_try_again_says_what() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::create(dir.path(), "Half done", "Build an app", TargetRef::None).unwrap();
+    ws.manifest.stack = "Scripted stack".into();
+    ws.save().unwrap();
+    let mut run = |message: Option<&str>, in_mode: bool| {
+        let mut worker = check_worker(&ws, false);
+        let model = Box::new(FixesWhatItsTold(ws.app_dir()));
+        let slot = ModelSlot { name: "Fixer".into(), model, local: true, effort: None, max_turns: 10, context_tokens: 0, tools: Default::default() };
+        let api = ApiConversation::start(Arc::new(EngineHost(worker.engine.clone())), vec![slot], LoopConfig::default()).unwrap();
+        let entry = crate::BackendEntry {
+            config: crate::BackendConfig {
+                name: "Fixer".into(),
+                kind: BackendKind::OpenaiCompatible,
+                model: "fixer".into(),
+                base_url: None,
+                ssh_host: None,
+                enabled: true,
+            },
+            options: Default::default(),
+        };
+        let mut kinds = KindRegistry::built_in();
+        kinds.register(Arc::new(HalfDone));
+        let opts = RunOptions { message: message.map(str::to_string), continuing: message.is_none(), kinds, max_rounds: 0, ..RunOptions::default() };
+        worker.run(&mut ws, entry, Some(api), None, super::super::KeptHistory { in_mode, elsewhere: false }, &opts)
+    };
+    let broken = run(Some("Build the app"), false).unwrap_err();
+    assert!(broken.message.contains("isn't ready") && broken.message.contains("Every link leads somewhere"), "{broken:?}");
+    let fixed = run(None, true).unwrap();
+    assert!(fixed.starts_with("Ready"), "{fixed}");
+}
+
 /// A builder that changes one file in app/ every turn, so the unchanged-turn limit never fires.
 struct Busy {
     app: PathBuf,

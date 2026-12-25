@@ -245,6 +245,13 @@ const fn linux_home(rel: &'static str) -> KnownPath {
 
 const NO_PATHS: &[KnownPath] = &[];
 
+/// Where Android Studio puts its SDK, which holds adb.
+const ADB_PATHS: &[KnownPath] = &[
+    win("LOCALAPPDATA", "Android/Sdk/platform-tools/adb.exe"),
+    mac(Base::Env("HOME"), "Library/Android/sdk/platform-tools/adb"),
+    linux_home("Android/Sdk/platform-tools/adb"),
+];
+
 const NO_VERSIONED_PATHS: &[VersionedPath] = &[];
 
 const NO_PKG_PATHS: &[PackagePath] = &[];
@@ -516,7 +523,7 @@ pub const ENGINES: &[ExternalEngine] = &[
         needed_for: "Android devices: apps, logs, screenshots",
         exes: &["adb"],
         exes_windows: &["adb.exe"],
-        known_paths: NO_PATHS,
+        known_paths: ADB_PATHS,
         versioned_paths: NO_VERSIONED_PATHS,
         package_paths: NO_PKG_PATHS,
         known_roots: NO_ROOTS,

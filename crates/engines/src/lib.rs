@@ -437,6 +437,8 @@ mod tests {
             .env("PATH", &path_empty)
             .env("USERPROFILE", &home)
             .env("ProgramFiles", &pf)
+            // Windows sets ProgramFiles from this one when a program starts.
+            .env("ProgramW6432", &pf)
             .env("ProgramFiles(x86)", &pf86)
             .env("LOCALAPPDATA", &local)
             .env(INNER_STORE, &store)
@@ -508,7 +510,8 @@ mod tests {
 
     #[test]
     fn browsers_have_well_known_locations_off_path() {
-        assert!(well_known("adb").is_empty());
+        assert!(well_known("adb").iter().all(|p| p.components().any(|c| c.as_os_str() == "platform-tools")));
+        assert!(well_known("jadx").is_empty());
         let paths = well_known("chromium");
         if cfg!(any(windows, target_os = "macos")) {
             assert!(paths.iter().any(|p| p.to_string_lossy().contains("Chrome")));

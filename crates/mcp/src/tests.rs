@@ -77,13 +77,29 @@ fn a_large_approval_keeps_its_decision() {
     assert_eq!(decision, json!({"behavior": "allow", "updatedInput": input}));
 }
 
-/// #263: in Clean room, enabling a toolset counted the tools Clean room hides from the list.
+/// A connecting AI in Clean room was sent to `core_target_open` first, which Clean room refuses.
+#[test]
+fn an_ai_is_only_told_of_tools_its_mode_runs() {
+    let named = |clean| -> Vec<String> {
+        let text = instructions(clean);
+        text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .filter(|w| w.contains('_') && !w.ends_with("_toolset") && *w != "list_toolsets")
+            .map(str::to_string)
+            .collect()
+    };
+    let refused: Vec<String> = named(true).into_iter().filter(|id| !product_craft_engine::clean_room::allows(id)).collect();
+    assert!(refused.is_empty(), "Clean room refuses {refused:?}");
+    assert!(named(false).iter().any(|id| id == "core_target_open"), "Deep mode opens a target");
+}
+
+/// #263: in Clean room, the tools it hides from the list were counted, by `enable_toolset` and in
+/// `list_toolsets`.
 #[test]
 fn enabling_a_toolset_counts_the_tools_listed() {
     let input = format!(
-        "{}
-",
-        req(1, "tools/call", json!({"name": "enable_toolset", "arguments": {"toolset": "all"}}))
+        "{}\n{}\n",
+        req(1, "tools/call", json!({"name": "enable_toolset", "arguments": {"toolset": "all"}})),
+        req(2, "tools/call", json!({"name": "list_toolsets", "arguments": {}}))
     );
     let mut session = product_craft_engine::testing::session();
     session.settings.deep_mode = false;
@@ -94,6 +110,10 @@ fn enabling_a_toolset_counts_the_tools_listed() {
     let out: Vec<Value> = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     let enabled: Value = serde_json::from_str(response(&out, 1)["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(enabled["result"]["visible_tools"], json!(runs), "{enabled}");
+    let sets: Value = serde_json::from_str(response(&out, 2)["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let count = |key: &str| sets["result"]["toolsets"].as_array().unwrap().iter().filter_map(|s| s[key].as_u64()).sum::<u64>();
+    assert_eq!(count("tools"), runs as u64, "{sets}");
+    assert!(count("needs_deep_mode") > 0, "what only Deep mode runs is said");
 }
 
 /// #1825 through the MCP path: a client may send a number as text too, and `tools/call` goes
@@ -356,6 +376,22 @@ fn oversize_evidence_collapses_to_a_summary() {
     assert!(serde_json::to_string(&summary).unwrap().len() < serde_json::to_string(&resp).unwrap().len());
 }
 
+/// A model can only look at a picture that is an image block; as base64 text it is noise that also
+/// uses up the budget, and a result too big to send still shows it.
+#[test]
+fn a_picture_is_shown_beside_the_result_and_not_as_text() {
+    use product_craft_engine::evidence::{Environment, EvidenceBuilder, Subject};
+    let data = "iVBORw0KGgo".repeat(20_000);
+    let result = json!({"screen": {"media_type": "image/png", "base64": data}});
+    let ev = EvidenceBuilder::new("adb_screen_use", Subject::default(), Environment::builtin(false)).result(result).summary("A screen.").build().unwrap();
+    let out = ToolOutput::evidence(ev);
+    let server = test_server(Arc::new(Engine::new(product_craft_engine::testing::session())), ServerOptions::default());
+    let body = server.success_body("adb_screen_use", &out);
+    assert!(body.to_string().len() < 10_000, "the picture isn't in the text");
+    assert_eq!(picture_of(&out).unwrap(), json!({"type": "image", "data": data, "mimeType": "image/png"}));
+    assert!(picture_of(&ToolOutput::Value(json!({"screen": 1}))).is_none());
+}
+
 /// Claude Code takes about 25k tokens of a tool's output, so its connections get a smaller budget
 /// (bigger results come back summary-first); other clients and an explicit budget are left alone.
 #[test]
@@ -371,6 +407,36 @@ fn claude_code_connections_get_a_budget_that_fits_its_limit() {
     let set = server(ServerOptions { max_response_bytes: 500_000, budget_for_client: false, ..Default::default() });
     set.handle_request("initialize", &hello("claude-code")).unwrap();
     assert_eq!(set.budget(), 500_000, "an explicit budget wins");
+}
+
+/// The person is shown what a call would do (here: which page), with the keys in it hidden, so they
+/// don't say yes to a tool's name alone.
+#[test]
+fn a_consent_card_says_what_is_asked_and_hides_its_keys() {
+    use product_craft_engine::inbox::{Answer, Inbox, InboxDir};
+    use product_craft_engine::workspace::{TargetRef, Workspace};
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Workspace::create(dir.path(), "t", "r", TargetRef::None).unwrap();
+    let engine = Arc::new(Engine::new(product_craft_engine::testing::session()));
+    engine.session().ext.insert(Arc::new(InboxDir(ws.inbox_dir())));
+    let server = Server::new(engine, ServerOptions::default(), Box::new(Buf::default()));
+    let inbox = Inbox::new(ws.inbox_dir());
+    let person = std::thread::spawn(move || {
+        for _ in 0..400 {
+            if let Some(r) = inbox.pending().first() {
+                inbox.answer(&r.id, &Answer { allow: Some(false), ..Default::default() }).unwrap();
+                return r.detail.clone();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        String::new()
+    });
+    let asked = json!({"id": "docs", "command": "docs-server", "env": {"DOCS_API_KEY": "abc-123"}});
+    let refused = server.call_engine("plugins_test", asked, &CancelToken::default(), None, Arc::default()).unwrap_err();
+    assert_eq!(refused.code, product_craft_evidence::ErrorCode::ConsentRequired, "{refused:?}");
+    let detail = person.join().unwrap();
+    assert!(detail.contains("docs-server") && detail.contains("DOCS_API_KEY"), "{detail}");
+    assert!(!detail.contains("abc-123"), "{detail}");
 }
 
 /// #563: "Always for this project" on a consent card was dropped, so the same tool was asked about

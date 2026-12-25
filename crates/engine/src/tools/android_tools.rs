@@ -258,8 +258,9 @@ pub struct ComponentsParams {
 // ---------------------------------------------------------------------------------------------
 // Loading
 
-/// Biggest APK read.
-const MAX_APK: u64 = 1 << 30;
+/// Biggest APK read: a TapTap game of 2 GiB is a usual one, and without ZIP64 none is over 4.
+/// ponytail: held in memory whole (twice while it is loaded); read its members from the file if that gets too much.
+const MAX_APK: u64 = 4 << 30;
 /// Most strings listed per locale (the rest stay in the entries).
 const MAX_LOCALE_STRINGS: usize = 5000;
 /// Biggest single member decompressed.

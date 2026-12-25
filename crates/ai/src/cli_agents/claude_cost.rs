@@ -81,6 +81,13 @@ pub fn turn_cost(path: Option<&Path>, resumed: Option<&str>, session: Option<&st
     let Some(path) = path else {
         return resumed.is_none().then_some(total);
     };
+    // Builds and questions end turns at once, some in other processes: each reads, adds its own and
+    // writes, so without this one would put back another's older total and its next turn would count
+    // twice. Held until this returns; a lock that can't be had only loses that.
+    let lock = product_craft_platform::fs::open_lock_file(&path.with_extension("lock"), true).ok();
+    if let Some(Err(e)) = lock.as_ref().map(std::fs::File::lock) {
+        log::warn!("couldn't lock the kept session totals: {e}");
+    }
     let (mut kept, writable) = match load(path) {
         Stored::Kept(kept) => (kept, true),
         Stored::Empty => (Kept { version: VERSION, totals: BTreeMap::new() }, true),
@@ -104,6 +111,21 @@ pub fn turn_cost(path: Option<&Path>, resumed: Option<&str>, session: Option<&st
         Err(e) => log::warn!("couldn't encode Claude Code's session cost: {e}"),
     }
     cost
+}
+
+/// The input and output tokens of a Codex turn, whose `turn.completed` counts the whole thread, so
+/// a turn that resumed one reports every turn before it too (0.179.0, 2026-12-24: 25 requests
+/// reported as 34.5M tokens where they read 6.5M). None: a resumed thread with no kept count.
+// ponytail: kept beside Claude Code's totals, as numbers under prefixed ids (exact to 2^53); give
+// them a file of their own if either format changes.
+pub fn codex_turn_tokens(path: Option<&Path>, resumed: Option<&str>, thread: Option<&str>, input: u64, output: u64) -> Option<(u64, u64)> {
+    let added = |what: &str, total: u64| {
+        let key = |id: &str| format!("codex-{what}:{id}");
+        turn_cost(path, resumed.map(key).as_deref(), thread.map(key).as_deref(), Some(total as f64)).map(|n| n as u64)
+    };
+    // Both are kept, even when the first isn't known.
+    let (input, output) = (added("in", input), added("out", output));
+    Some((input?, output?))
 }
 
 #[cfg(test)]
@@ -130,6 +152,39 @@ mod tests {
         assert_eq!(kept_total(&path, "s1"), Some(0.00350053), "kept for the next turn");
         let third = turn_cost(Some(&path), Some("s1"), Some("s1"), Some(0.00500000)).unwrap();
         assert!((third - 0.00149947).abs() < 1e-9, "{third}");
+    }
+
+    /// The counts Codex reported for one thread's first turns (2026-12-24): each is the thread's.
+    #[test]
+    fn a_resumed_codex_turn_counts_only_the_tokens_it_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = path_in(dir.path());
+        let turn = |resumed, input, output| codex_turn_tokens(Some(&path), resumed, Some("t"), input, output);
+        assert_eq!(turn(None, 8_175_352, 6_633), Some((8_175_352, 6_633)));
+        assert_eq!(turn(Some("t"), 14_800_240, 13_927), Some((6_624_888, 7_294)));
+        assert_eq!(turn(Some("t"), 18_119_554, 16_138), Some((3_319_314, 2_211)));
+        let old = |input, output| codex_turn_tokens(Some(&path), Some("old"), Some("old"), input, output);
+        assert_eq!(old(500, 50), None, "an older version's thread: its whole count is never one turn's");
+        assert_eq!(old(700, 60), Some((200, 10)), "known again from the next turn");
+    }
+
+    /// Turns that end at the same moment each keep their own total.
+    #[test]
+    fn turns_that_end_together_keep_every_total() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = path_in(dir.path());
+        std::thread::scope(|s| {
+            for id in 0..8 {
+                let path = &path;
+                s.spawn(move || {
+                    let id = format!("s{id}");
+                    turn_cost(Some(path), None, Some(&id), Some(1.0));
+                    for total in 2..10 {
+                        assert_eq!(turn_cost(Some(path), Some(&id), Some(&id), Some(f64::from(total))), Some(1.0), "{id}");
+                    }
+                });
+            }
+        });
     }
 
     /// Sessions are summed to the same total whatever the number of turns.

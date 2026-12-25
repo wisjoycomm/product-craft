@@ -46,7 +46,7 @@ pub fn specs() -> Vec<ToolSpec> {
         spec(
             "web_site_capture",
             "Capture a website for rebuilding",
-            "Record the open website into a new folder: full-page PNG screenshots at each requested width, the rendered HTML, design tokens (fonts, sizes, weights, text and background colours as hex, radii, shadows, spacing, content widths, CSS custom properties), the widths its CSS switches layout at, the layout at each width (page width, heading and text sizes, each section's padding, gap, content column and items per row), a layout outline of visible landmarks, headings, controls and images with positions, asset lists (images, stylesheets, scripts, font files, the requests it made), links and form outlines (never values). Writes capture.json and a README.md summary.",
+            "Record the open website into a new folder: full-page PNG screenshots at each requested width, the rendered HTML, design tokens (fonts, sizes, weights, text and background colours as hex, radii, shadows, spacing, content widths, CSS custom properties), the widths its CSS switches layout at, the layout at each width (page width, heading and text sizes, each section's padding, gap, content column and items per row), a layout outline of visible landmarks, headings, controls and images with positions, asset lists (images, stylesheets, scripts, font files, the requests it made), links and form outlines (never values). Writes capture.json, text.txt (all the words a visitor reads, line by line) and a README.md summary.",
             "Save pictures and a blueprint of a web page so it can be rebuilt.",
             Toolset::Browser,
             Effects::EVIDENCE.union(Effects::WRITES_FILESYSTEM).union(Effects::ACCESSES_NETWORK),
@@ -57,7 +57,7 @@ pub fn specs() -> Vec<ToolSpec> {
         spec(
             "web_page_states_capture",
             "Capture menus, dialogs and tabs",
-            "On the open website, open up to max_states of its visible menus, pop-ups, tabs and collapsed sections (aria-expanded, aria-haspopup, unselected tabs, <summary>; never form controls or submit buttons) one at a time: click it, take a screenshot, record what changed (expanded, a dialog appeared, the tab or the address changed), then put the page back. Writes state-<n>.png and states.json into a new folder. Clicking runs the site's own code, so it needs your approval.",
+            "On the open website, open up to max_states of its visible menus, pop-ups, tabs and collapsed sections (aria-expanded, aria-haspopup, unselected tabs, <summary>, and buttons whose label ends in an arrow down; never form controls or submit buttons) one at a time: click it (or hold the mouse over it, when that alone opens it), take a screenshot, record what changed (expanded, a dialog appeared, the tab or the address changed) and the text that appeared (`shows`), then put the page back. Writes state-<n>.png and states.json into a new folder. Clicking runs the site's own code, so it needs your approval.",
             "Open the site's menus, pop-ups and tabs and photograph each, so a rebuild can match them too.",
             Toolset::Browser,
             Effects::EVIDENCE.union(Effects::WRITES_FILESYSTEM).union(Effects::EXECUTES_FOREIGN_CODE).union(Effects::ACCESSES_NETWORK),
@@ -425,7 +425,7 @@ fn live_site(ctx: &mut Ctx<'_>, dl: &Deadline) -> Option<Arc<SiteBrowser>> {
 
 /// The site `web_site_open` opened in this session. Each CLI command is a session of its own, and
 /// its browser closes when the command ends, so from the CLI the steps belong in one session (#153).
-fn open_site(ctx: &mut Ctx<'_>, dl: &Deadline) -> Result<Arc<SiteBrowser>, ToolError> {
+pub(crate) fn open_site(ctx: &mut Ctx<'_>, dl: &Deadline) -> Result<Arc<SiteBrowser>, ToolError> {
     live_site(ctx, dl).ok_or_else(|| {
         let fix = match ctx.caller {
             Caller::Cli => {
@@ -437,7 +437,7 @@ fn open_site(ctx: &mut Ctx<'_>, dl: &Deadline) -> Result<Arc<SiteBrowser>, ToolE
     })
 }
 
-fn page_client(site: &SiteBrowser, dl: &Deadline) -> Result<CdpClient, ToolError> {
+pub(crate) fn page_client(site: &SiteBrowser, dl: &Deadline) -> Result<CdpClient, ToolError> {
     let b = site.handle();
     let targets = cdp::json_list(&site.endpoint, dl)?;
     let target = web_common::pick_target(&targets, site.own_tab.as_deref(), Some("page"))?;
@@ -619,31 +619,64 @@ fn d_state_width() -> u32 {
 }
 
 /// Marks the visible toggles (`data-craft-state="<n>"`) and lists them, after dropping the marks
-/// an earlier call left (they'd name a control hidden at this width, #339). `__MAX__` is replaced.
-const FIND_STATES_JS: &str = r#"(() => {
+/// an earlier call left (they'd name a control hidden at this width, #339). A page may not say what
+/// a button does: one whose label ends in an arrow down is taken for a menu too, after those that
+/// do, and is `unsure` until something opens. `__MAX__` is replaced.
+const FIND_STATES_JS: &str = r##"(() => {
   for (const old of document.querySelectorAll('[data-craft-state]')) old.removeAttribute('data-craft-state');
   const cap = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
   const shown = el => { const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none'; };
   const sel = '[aria-expanded="false"], [aria-haspopup]:not([aria-haspopup="false"]), [role="tab"][aria-selected="false"], details:not([open]) > summary';
   const out = [];
+  const add = (el, kind, unsure) => {
+    el.setAttribute('data-craft-state', String(out.length));
+    out.push({index: out.length, kind, unsure, label: cap(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title'), 80)});
+  };
   for (const el of document.querySelectorAll(sel)) {
     if (out.length >= __MAX__) break;
     if (!shown(el) || el.closest('form') || el.matches('[type="submit"]')) continue;
     const pop = el.getAttribute('aria-haspopup');
-    const kind = el.matches('summary') ? 'section' : el.getAttribute('role') === 'tab' ? 'tab' : pop === 'dialog' ? 'dialog' : 'menu';
-    el.setAttribute('data-craft-state', String(out.length));
-    out.push({index: out.length, kind, label: cap(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title'), 80)});
+    add(el, el.matches('summary') ? 'section' : el.getAttribute('role') === 'tab' ? 'tab' : pop === 'dialog' ? 'dialog' : 'menu', false);
+  }
+  const plain = 'button, [role="button"], a:not([href]), a[href="#"], a[href^="javascript:"]';
+  const arrow = el => { const t = cap(el.innerText, 61); return t.length < 61 && /[\u25BC\u25BE\u25BD\u25BF\u23F7\u2304\u02C5\u{1F53D}][\uFE0E\uFE0F]?$/u.test(t); };
+  for (const el of document.querySelectorAll(plain)) {
+    if (out.length >= __MAX__) break;
+    if (!shown(el) || !arrow(el) || el.closest('form, [data-craft-state]') || el.matches('[type="submit"]') || el.querySelector('[data-craft-state]')) continue;
+    add(el, 'menu', true);
   }
   return out;
+})()"##;
+
+/// What shows on the page, remembered as it is (`__AFTER__` false), or what didn't show then and
+/// does now: its lines of text, and how many elements. `null` when there is nothing to compare with.
+const APPEARED_JS: &str = r#"(() => {
+  const now = new Set(); let left = 20000;
+  const walk = el => {
+    if (left-- < 1) return;
+    const s = getComputedStyle(el), r = el.getBoundingClientRect(), flat = r.width < 1 || r.height < 1;
+    if (s.display === 'none' || s.opacity === '0' || (flat && s.overflow !== 'visible')) return;
+    if (!flat && s.visibility === 'visible' && r.right > 0 && r.left < innerWidth) now.add(el);
+    for (const c of el.children) walk(c);
+  };
+  if (document.body) walk(document.body);
+  if (!__AFTER__) { window.__craftShown = now; return null; }
+  const before = window.__craftShown;
+  if (!before) return null;
+  const fresh = new Set(Array.from(now).filter(el => !before.has(el)));
+  const tops = Array.from(fresh).filter(el => !fresh.has(el.parentElement));
+  const lines = tops.flatMap(el => String(el.innerText || '').split('\n')).map(l => l.replace(/\s+/g, ' ').trim().slice(0, 120)).filter(Boolean);
+  return {count: fresh.size, lines: lines.slice(0, 60)};
 })()"#;
 
-/// What the page looks like around control `__I__` now.
+/// What the page looks like around control `__I__` now. A link to `#` goes nowhere: that isn't
+/// another address.
 const STATE_JS: &str = r#"(() => {
   const el = document.querySelector('[data-craft-state="__I__"]');
   const seen = d => { const r = d.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const dialogs = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open], [aria-modal="true"]')).filter(seen).length;
   const details = el && el.parentElement && el.parentElement.tagName === 'DETAILS' ? el.parentElement.open : null;
-  return {present: !!el, expanded: el ? el.getAttribute('aria-expanded') : null, selected: el ? el.getAttribute('aria-selected') : null, open: details, dialogs, url: location.href};
+  return {present: !!el, expanded: el ? el.getAttribute('aria-expanded') : null, selected: el ? el.getAttribute('aria-selected') : null, open: details, dialogs, url: location.href.replace(/#$/, '')};
 })()"#;
 
 const CLICK_STATE_JS: &str = r#"(() => { const el = document.querySelector('[data-craft-state="__I__"]'); if (!el) return false; el.scrollIntoView({block: 'center'}); el.click(); return true; })()"#;
@@ -661,6 +694,21 @@ const REMEMBER_TAB_JS: &str = r#"(() => {
 
 const RESELECT_TAB_JS: &str = r#"(() => { const el = document.querySelector('[data-craft-tab-was="__I__"]'); if (!el) return false; el.removeAttribute('data-craft-tab-was'); el.click(); return true; })()"#;
 
+/// Where the middle of control `__I__` is in the window.
+const MIDDLE_JS: &str = r#"(() => { const el = document.querySelector('[data-craft-state="__I__"]'); if (!el) return null; const r = el.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()"#;
+
+fn move_mouse(client: &mut CdpClient, to: (f64, f64), dl: &Deadline) {
+    let at = json!({"type": "mouseMoved", "x": to.0, "y": to.1});
+    note_failure("move the mouse", client.call("Input.dispatchMouseEvent", at, None, dl));
+}
+
+/// What shows now and didn't when it was last remembered: its lines, `None` when nothing does.
+fn appeared(client: &mut CdpClient, dl: &Deadline) -> Option<Vec<String>> {
+    let new = or_logged("read what appeared", eval(client, &APPEARED_JS.replace("__AFTER__", "true"), dl))?;
+    let lines = new["lines"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from);
+    (new["count"].as_u64().unwrap_or(0) > 0).then(|| lines.collect())
+}
+
 fn press_escape(client: &mut CdpClient, dl: &Deadline) {
     for kind in ["keyDown", "keyUp"] {
         let _ = client.call("Input.dispatchKeyEvent", json!({"type": kind, "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27}), None, dl);
@@ -674,8 +722,9 @@ fn settle(client: &mut CdpClient, ms: u64) -> Result<(), ToolError> {
     Ok(())
 }
 
-/// What a click changed, in plain words, from the state before and after.
-fn state_change(before: &Value, after: &Value) -> Vec<&'static str> {
+/// What a click changed, in plain words, from the state before and after. `appeared`: something
+/// shows that didn't, which is said when nothing better is known.
+fn state_change(before: &Value, after: &Value, appeared: bool) -> Vec<&'static str> {
     let mut out = Vec::new();
     if after["expanded"] == "true" && before["expanded"] != "true" {
         out.push("expanded");
@@ -692,7 +741,39 @@ fn state_change(before: &Value, after: &Value) -> Vec<&'static str> {
     if after["url"] != before["url"] {
         out.push("address changed");
     }
+    if out.is_empty() && appeared {
+        out.push("something appeared");
+    }
     out
+}
+
+/// Scroll the open page to its end and open its menus, tabs and sections one after the other, for
+/// what they load; the page is left where it was. Nothing is recorded here.
+pub(crate) fn look_around(client: &mut CdpClient, dl: &Deadline) -> Result<(), ToolError> {
+    let wait = |client: &mut CdpClient, ms: u64| client.pump_until(&Deadline::new(Duration::from_millis(ms), crate::tool::CancelToken::default()));
+    for part in [0.35, 0.7, 1.0, 0.0] {
+        eval(client, &format!("scrollTo(0, document.documentElement.scrollHeight * {part})"), dl)?;
+        wait(client, 600)?;
+    }
+    let find = FIND_STATES_JS.replace("__MAX__", "8");
+    let start = eval(client, "location.href", dl)?;
+    let found = eval(client, &find, dl)?.as_array().map_or(0, Vec::len);
+    for i in 0..found {
+        if dl.expired() {
+            break;
+        }
+        eval(client, &CLICK_STATE_JS.replace("__I__", &i.to_string()), dl)?;
+        wait(client, 1200)?;
+        // A click that went to another page: back, and its controls marked again.
+        if eval(client, "location.href", dl).is_ok_and(|now| now != start) {
+            client.call("Page.navigate", json!({"url": start}), None, dl)?;
+            wait(client, 2000)?;
+            eval(client, &find, dl)?;
+        } else {
+            press_escape(client, dl);
+        }
+    }
+    Ok(())
 }
 
 fn web_page_states_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
@@ -711,7 +792,7 @@ fn web_page_states_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutpu
         client.call("Page.enable", json!({}), None, &dl)?;
         set_viewport(&mut client, p.width, 900, &dl)?;
         settle(&mut client, 500)?;
-        let start = eval(&mut client, "location.href", &dl)?.as_str().unwrap_or_default().to_string();
+        let start = eval(&mut client, "location.href.replace(/#$/, '')", &dl)?.as_str().unwrap_or_default().to_string();
         let found = eval(&mut client, &FIND_STATES_JS.replace("__MAX__", &p.max_states.to_string()), &dl)?;
         let found = found.as_array().cloned().unwrap_or_default();
         let mut states = Vec::new();
@@ -723,13 +804,33 @@ fn web_page_states_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutpu
             ctx.report(Some(n as f32 / found.len().max(1) as f32), format!("Opening {}…", c.get("label").and_then(Value::as_str).unwrap_or("a control")));
             let before = eval(&mut client, &STATE_JS.replace("__I__", &i), &dl)?;
             note_failure("remember the selected tab", eval(&mut client, &REMEMBER_TAB_JS.replace("__I__", &i), &dl));
+            note_failure("remember what shows", eval(&mut client, &APPEARED_JS.replace("__AFTER__", "false"), &dl));
             if eval(&mut client, &CLICK_STATE_JS.replace("__I__", &i), &dl)? != true {
                 continue;
             }
             settle(&mut client, 700)?;
             let after = or_logged("read the state after the click", eval(&mut client, &STATE_JS.replace("__I__", &i), &dl)).unwrap_or(Value::Null);
-            let changed = state_change(&before, &after);
+            let mut shows = appeared(&mut client, &dl);
+            let mut changed = state_change(&before, &after, shows.is_some());
+            let hovered = changed.is_empty();
+            if hovered {
+                // It may open under the mouse alone.
+                let at = or_logged("find the control", eval(&mut client, &MIDDLE_JS.replace("__I__", &i), &dl)).unwrap_or(Value::Null);
+                if let (Some(x), Some(y)) = (at["x"].as_f64(), at["y"].as_f64()) {
+                    move_mouse(&mut client, (x, y), &dl);
+                    settle(&mut client, 500)?;
+                    shows = appeared(&mut client, &dl);
+                    changed = state_change(&before, &after, shows.is_some());
+                }
+            }
+            if changed.is_empty() && c["unsure"] == true {
+                move_mouse(&mut client, (0.0, 0.0), &dl);
+                continue;
+            }
             let mut row = json!({"index": n, "kind": c.get("kind"), "label": c.get("label"), "changed": changed});
+            if let Some(lines) = shows.as_ref().filter(|l| !l.is_empty()) {
+                row["shows"] = json!(lines);
+            }
             if !changed.contains(&"address changed") {
                 let shot = client.call("Page.captureScreenshot", json!({"format": "png"}), None, &dl)?;
                 if let Some(data) = shot.get("data").and_then(Value::as_str) {
@@ -742,6 +843,9 @@ fn web_page_states_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutpu
             }
             // Put the page back for the next one: close what opened, or go back to where it was.
             press_escape(&mut client, &dl);
+            if hovered {
+                move_mouse(&mut client, (0.0, 0.0), &dl);
+            }
             if after["url"].as_str().is_some_and(|u| u != start) {
                 let _ = navigate(&mut client, &start, p.width, 900, 800, &dl)?;
                 // The page reloaded: its marks are gone, so mark the toggles again.
@@ -750,6 +854,8 @@ fn web_page_states_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutpu
                 note_failure("close the toggle", eval(&mut client, &CLICK_STATE_JS.replace("__I__", &i), &dl));
             } else if changed.contains(&"tab selected") {
                 note_failure("reselect the tab", eval(&mut client, &RESELECT_TAB_JS.replace("__I__", &i), &dl));
+            } else if shows.is_some() && !hovered && appeared(&mut client, &dl).is_some() {
+                note_failure("close what opened", eval(&mut client, &CLICK_STATE_JS.replace("__I__", &i), &dl));
             }
             settle(&mut client, 300)?;
             states.push(row);
@@ -778,7 +884,7 @@ fn web_page_states_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutpu
     .summary(summary)
     .confidence(Confidence::Observed)
     .authority(Authority::OurRun)
-    .limitation(Limitation::new("first_controls", "Only the first controls found are opened, one at a time; menus inside menus and hover-only menus are not."))
+    .limitation(Limitation::new("first_controls", "Only the first controls found are opened, one at a time; menus inside menus are not, nor one the page doesn't mark and whose label doesn't end in an arrow down."))
     .coverage(Coverage::complete(states.len() as u64))
     .location(Location::new("url", start))
     .build()?;
@@ -819,6 +925,8 @@ fn d_max_height() -> u32 {
 }
 
 const MAX_HTML_BYTES: usize = 4 << 20;
+/// Most of a page's words kept in text.txt.
+const MAX_TEXT_BYTES: usize = 1 << 20;
 
 /// Our read-only blueprint script. Counts styles, outlines visible structure and lists assets;
 /// form fields contribute only their type, name, label and placeholder.
@@ -886,7 +994,15 @@ const BLUEPRINT_JS: &str = r#"(() => {
   const labelFor = el => { if (el.labels && el.labels[0]) return cap(el.labels[0].innerText, 80); return cap(el.getAttribute('aria-label'), 80); };
   const forms = Array.from(document.forms).slice(0, 30).map(f => ({action: f.getAttribute('action') || '', method: (f.method || 'get').toLowerCase(),
     fields: Array.from(f.elements).slice(0, 60).map(e => ({tag: e.tagName.toLowerCase(), type: e.type || '', name: cap(e.name, 60), label: labelFor(e), placeholder: cap(e.placeholder, 80), required: !!e.required}))}));
-  const links = Array.from(document.links).slice(0, 400).map(a => ({text: cap(a.innerText || a.getAttribute('aria-label'), 100), href: a.href}));
+  const linkText = a => cap(a.innerText || a.getAttribute('aria-label') || (a.querySelector('img[alt]') || {}).alt, 100);
+  // Links to a place on this page, and whether it's there. `#/…` and `#!…` are a script's own routes, `#top` is the browser's.
+  const plain = h => { try { return decodeURIComponent(h); } catch (e) { return h; } };
+  const toPlace = a => a.hash.length > 1 && !/^#([/!]|top$)/i.test(a.hash) && a.href.split('#')[0] === location.href.split('#')[0];
+  const there = a => { const id = plain(a.hash.slice(1)); return !!document.getElementById(id) || document.getElementsByName(id).length > 0; };
+  const links = Array.from(document.links).slice(0, 400).map(a => ({text: linkText(a), href: a.href, ...(toPlace(a) && there(a) ? {in_page: true} : {})}));
+  const lostAnchors = Array.from(document.links).filter(a => toPlace(a) && !there(a)).slice(0, 40).map(a => ({text: linkText(a), to: cap(a.hash, 80)}));
+  // Short lines with a number in them (a price, opening hours), as they show.
+  const figures = [...new Set((document.body ? document.body.innerText : '').split(/[\n\t]+/).map(s => cap(s, 200)).filter(s => s.length <= 60 && /\d/.test(s)))].slice(0, 300);
   const meta = n => { const m = document.querySelector(`meta[name="${n}"],meta[property="${n}"]`); return m ? cap(m.content, 300) : ''; };
   const icons = Array.from(document.querySelectorAll('link[rel~="icon"],link[rel="apple-touch-icon"]')).map(l => l.href).slice(0, 10);
   // What the page loaded, without query strings (they can carry ids).
@@ -914,7 +1030,8 @@ const BLUEPRINT_JS: &str = r#"(() => {
     meta: {description: meta('description'), theme_color: meta('theme-color'), og_title: meta('og:title'), og_image: meta('og:image'), icons},
     design: {fonts: top(fonts, 12), font_sizes: top(sizes, 16), font_weights: top(weights, 8), text_colors: top(colors, 16), backgrounds: top(backgrounds, 16), radii: top(radii, 10), shadows: top(shadows, 8), spacing: top(spacing, 24), max_widths: top(maxWidths, 8), css_variables: vars, font_faces: fontFaces},
     breakpoints, unreadable_stylesheets: unreadable, a11y,
-    outline, forms, links,
+    outline, forms, links, lost_anchors: lostAnchors, figures,
+    drawn: Array.from(document.querySelectorAll('canvas,iframe,embed,object')).filter(shown).length,
     assets: {
       images: Array.from(document.images).slice(0, 300).map(i => ({src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight, alt: cap(i.alt, 120)})),
       background_images: top(bgImages, 60).map(x => x.value),
@@ -928,6 +1045,17 @@ const BLUEPRINT_JS: &str = r#"(() => {
     text: cap(document.body ? document.body.innerText : '', 30000)
   };
 })()"#;
+
+/// Where the build being checked is served (`http://127.0.0.1:<port>/`). It's the person's own work,
+/// not the original, so Clean room hides nothing in it: a script that fails, a file that's missing
+/// or a link to nowhere is said. Set by the checks ([`crate::Session::ext`]) and by no tool, so an
+/// agent can't name the original here.
+pub struct OwnSite(pub String);
+
+/// Whether `url` is a page of the build being checked ([`OwnSite`]): same scheme, host and port.
+fn own_page(session: &crate::session::Session, url: &str) -> bool {
+    session.ext.get::<OwnSite>().and_then(|own| web_common::origin_of(&own.0)).is_some_and(|own| web_common::origin_of(url) == Some(own))
+}
 
 /// Scroll through the page as a visitor would, so sections that appear as they come into view and
 /// lazy images are there for the full-page picture (#160), then back to the top. At most a few
@@ -1013,9 +1141,6 @@ fn web_site_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Tool
         return Err(ToolError::invalid("max_height must be 600..=20000"));
     }
     let mut p = p;
-    // Clean room keeps what a visitor sees: never the page's own code.
-    let visitor = ctx.session.clean_room();
-    p.include_html &= !visitor;
     let dl = deadline(ctx, p.timeout_secs.max(30))?;
     let site = open_site(ctx, &dl)?;
     let mut client = page_client(&site, &dl)?;
@@ -1027,6 +1152,9 @@ fn web_site_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Tool
         return Err(ToolError::new(ErrorCode::NotFound, "The website didn't open, so there's nothing to capture: the browser is showing its own error page.")
             .with_remediation("Open the site again with web_site_open and make sure it loads."));
     }
+    // Clean room keeps what a visitor sees: never the page's own code (the build's own page is ours).
+    let visitor = ctx.session.clean_room() && !own_page(ctx.session, &here);
+    p.include_html &= !visitor;
     let out = match create_absent_dir(&p.output_directory) {
         Ok(out) => out,
         Err(e) => {
@@ -1091,7 +1219,7 @@ fn web_site_capture(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Tool
             "html_bytes": html_bytes,
             "counts": {"outline": n("outline"), "headings": n("headings"), "links": n("links"), "forms": n("forms"), "images": images},
             "design": blueprint.get("design"),
-            "files": ["README.md", "capture.json"],
+            "files": if has_words(&blueprint) { vec!["README.md", "capture.json", "text.txt"] } else { vec!["README.md", "capture.json"] },
             "signed_in": signed_in,
             "signed_in_site": site.signed_in,
             "own_browser": own_browser,
@@ -1140,6 +1268,11 @@ fn has_password_field(blueprint: &Value) -> bool {
     in_forms || blueprint.get("outline").and_then(Value::as_array).is_some_and(|items| items.iter().any(password))
 }
 
+/// Whether the page showed any words, which text.txt then holds.
+fn has_words(blueprint: &Value) -> bool {
+    blueprint.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty())
+}
+
 /// The blueprint, the screenshots, and the HTML's bytes as (saved, the page's).
 type Captured = (Value, Vec<Value>, (usize, usize));
 
@@ -1167,6 +1300,12 @@ fn capture_into(ctx: &Ctx<'_>, client: &mut CdpClient, out: &Path, p: &CapturePa
         if i == 0 {
             // The blueprint is read at the first width, where the layout is the reference one.
             blueprint = eval(client, BLUEPRINT_JS, dl)?;
+            // The blueprint's `text` is cut, and one line: a long page (a manual) is read from here.
+            let words = eval(client, "document.body ? document.body.innerText : ''", dl)?;
+            let words = truncate_utf8(words.as_str().unwrap_or_default().trim(), MAX_TEXT_BYTES);
+            if !words.is_empty() {
+                write_new_file(out, &["text.txt".into()], format!("{words}\n").as_bytes()).map_err(ToolError::invalid)?;
+            }
         }
         // A page whose layout can't be read is still photographed.
         if let Ok(Value::Object(mut layout)) = eval(client, LAYOUT_JS, dl) {
@@ -1240,7 +1379,8 @@ fn truncate_utf8(s: &str, max: usize) -> &str {
 /// forms are kept.
 fn visitor_view(blueprint: &mut Value) {
     let Value::Object(b) = blueprint else { return };
-    for k in ["meta", "breakpoints", "unreadable_stylesheets", "health"] {
+    // `lost_anchors` comes from the page's element ids, which are its markup.
+    for k in ["meta", "breakpoints", "unreadable_stylesheets", "health", "lost_anchors"] {
         b.remove(k);
     }
     let bare = |v: &mut Value| {
@@ -1337,6 +1477,9 @@ fn readme(b: &Value, shots: &[Value], (html_bytes, html_total): (usize, usize), 
     if html_bytes > 0 {
         let cut = if html_bytes < html_total { format!(": the first part of {html_total}, cut at the size limit") } else { String::new() };
         md.push_str(&format!("- `page.html` — rendered HTML ({html_bytes} bytes{cut})\n"));
+    }
+    if has_words(b) {
+        md.push_str("- `text.txt` — all the words a visitor reads, line by line\n");
     }
     if visitor {
         md.push_str("- `capture.json` — design tokens, the layout at each width (`layouts`), layout outline (positions in CSS px), headings, links, forms, picture sizes and visible text\n\n");
@@ -1517,14 +1660,15 @@ mod tests {
     fn a_click_is_described_by_what_changed() {
         let before = json!({"expanded": "false", "selected": null, "open": null, "dialogs": 0, "url": "https://a.test/"});
         let menu = json!({"expanded": "true", "selected": null, "open": null, "dialogs": 0, "url": "https://a.test/"});
-        assert_eq!(state_change(&before, &menu), vec!["expanded"]);
+        assert_eq!(state_change(&before, &menu, true), vec!["expanded"]);
         let dialog = json!({"expanded": "false", "selected": null, "open": null, "dialogs": 1, "url": "https://a.test/"});
-        assert_eq!(state_change(&before, &dialog), vec!["dialog appeared"]);
+        assert_eq!(state_change(&before, &dialog, true), vec!["dialog appeared"]);
         let away = json!({"expanded": "false", "selected": null, "open": null, "dialogs": 0, "url": "https://a.test/other"});
-        assert_eq!(state_change(&before, &away), vec!["address changed"]);
+        assert_eq!(state_change(&before, &away, false), vec!["address changed"]);
         let tab = json!({"selected": "true", "url": "https://a.test/"});
-        assert_eq!(state_change(&json!({"selected": "false", "url": "https://a.test/"}), &tab), vec!["tab selected"]);
-        assert!(state_change(&before, &before).is_empty());
+        assert_eq!(state_change(&json!({"selected": "false", "url": "https://a.test/"}), &tab, false), vec!["tab selected"]);
+        assert!(state_change(&before, &before, false).is_empty());
+        assert_eq!(state_change(&before, &before, true), vec!["something appeared"]);
         // The page scripts carry their placeholders.
         assert!(FIND_STATES_JS.contains("__MAX__") && STATE_JS.contains("__I__") && CLICK_STATE_JS.contains("__I__"));
         assert!(REMEMBER_TAB_JS.contains("__I__") && RESELECT_TAB_JS.contains("__I__"));
@@ -1678,11 +1822,24 @@ mod tests {
         assert!(cross.contains("2 stylesheet(s) from other sites"), "{cross}");
     }
 
+    /// Clean room hides what's inside the original, not inside the build being checked: only the
+    /// address the checks serve it at counts as the build's.
+    #[test]
+    fn only_the_builds_own_address_is_seen_inside() {
+        let mut session = crate::testing::session();
+        assert!(!own_page(&session, "http://127.0.0.1:4100/"), "nothing is being checked");
+        session.ext.insert(Arc::new(OwnSite("http://127.0.0.1:4100/".into())));
+        assert!(own_page(&session, "http://127.0.0.1:4100/about?x=1#top"));
+        for other in ["http://127.0.0.1:4200/", "https://127.0.0.1:4100/", "https://shop.test/", "http://127.0.0.1:4100.shop.test/", "about:blank", ""] {
+            assert!(!own_page(&session, other), "{other}");
+        }
+    }
+
     #[test]
     fn a_visitors_view_keeps_what_shows_and_drops_the_pages_code() {
         let mut b = json!({
             "title": "Plans", "meta": {"description": "hidden"}, "breakpoints": [{"query": "min-width 768px"}], "unreadable_stylesheets": 1,
-            "health": {"errors": [{"text": "boom"}]}, "design": {"fonts": [{"value": "Inter", "count": 9}], "css_variables": {"--brand": "#123"}, "font_faces": [{"family": "Inter"}]},
+            "health": {"errors": [{"text": "boom"}]}, "lost_anchors": [{"text": "Visit", "to": "#visit"}], "design": {"fonts": [{"value": "Inter", "count": 9}], "css_variables": {"--brand": "#123"}, "font_faces": [{"family": "Inter"}]},
             "assets": {"images": [{"src": "https://cdn.test/a.png", "w": 40, "h": 30, "alt": "logo"}], "scripts": ["https://cdn.test/app.js"], "requests": [{"url": "https://api.test/x"}]},
             "headings": [{"level": 1, "text": "Plans"}], "text": "Plans Pricing", "layouts": [{"width": 1440, "page_w": 1440}],
             "outline": [{"tag": "img", "class": "w-full rounded-xl", "id": "hero-9f3a", "src": "https://cdn.test/hero.webp?dpl=dpl_abc123#x"}, {"tag": "a", "class": "btn", "href": "https://shop.test/plans?ref=sk-test-123"}],
@@ -1710,6 +1867,7 @@ mod tests {
             "/breakpoints",
             "/unreadable_stylesheets",
             "/health",
+            "/lost_anchors",
             "/design/css_variables",
             "/design/font_faces",
             "/assets/scripts",
@@ -1914,6 +2072,32 @@ for (const t of tabs) t.onclick = () => tabs.forEach(o => o.setAttribute('aria-s
         let _ = e.call("web_site_close", json!({}), cli());
     }
 
+    /// Menus a page doesn't mark as such: buttons whose label ends in an arrow down. One opens with a
+    /// click and one under the mouse; one that opens nothing isn't kept. What each shows is written
+    /// down, and it's closed again for the next. Live (`--ignored`).
+    #[test]
+    #[ignore]
+    fn menus_the_page_does_not_mark_are_opened_too() {
+        let e = serve_and_open(
+            r##"<!doctype html><html><body><style>
+.list{display:none;position:absolute} .under:hover .list{display:block} .on{display:block}
+</style>
+<button id="sort">Name &#9660;</button>
+<span><button id="file">File &#9660;</button><ul class="list" id="files"><li>Save</li><li>Save <b>as</b> PDF</li></ul></span>
+<span class="under"><a href="#">View &#9662;</a><ul class="list"><li>Zoom in</li></ul></span>
+<button>Next</button>
+<script>document.getElementById('file').onclick = () => document.getElementById('files').classList.toggle('on');</script></body></html>"##,
+        );
+        let cli = || crate::CallOptions::new(crate::Caller::Cli).with_consent(crate::Consent::Granted);
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("states");
+        e.call("web_page_states_capture", json!({"output_directory": out.display().to_string()}), cli()).unwrap();
+        let rows: Value = serde_json::from_str(&std::fs::read_to_string(out.join("states.json")).unwrap()).unwrap();
+        let shown: Vec<(&str, &Value)> = rows["states"].as_array().unwrap().iter().map(|s| (s["label"].as_str().unwrap(), &s["shows"])).collect();
+        assert_eq!(shown, [("File \u{25bc}", &json!(["Save", "Save as PDF"])), ("View \u{25be}", &json!(["Zoom in"]))]);
+        let _ = e.call("web_site_close", json!({}), cli());
+    }
+
     /// `capture.json` of `page`, served from a local port and captured at 1440 px. Live: it needs a
     /// Chromium-based browser.
     fn capture_of(page: &'static str) -> Value {
@@ -1923,6 +2107,24 @@ for (const t of tabs) t.onclick = () => tabs.forEach(o => o.setAttribute('aria-s
         let out = dir.path().join("capture");
         e.call("web_site_capture", json!({"output_directory": out.display().to_string(), "widths": [1440]}), cli()).unwrap();
         serde_json::from_str(&std::fs::read_to_string(out.join("capture.json")).unwrap()).unwrap()
+    }
+
+    /// All of a long page's words are kept, a line each, where `capture.json` cuts them. Live
+    /// (`--ignored`).
+    #[test]
+    #[ignore]
+    fn a_long_pages_words_are_kept_whole() {
+        let e = serve_and_open(
+            "<!doctype html><html><body><script>for (let i = 1; i <= 4000; i++) { const p = document.createElement('p'); p.textContent = 'Stitch number ' + i; document.body.append(p); }</script></body></html>",
+        );
+        let cli = || crate::CallOptions::new(crate::Caller::Cli).with_consent(crate::Consent::Granted);
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("capture");
+        e.call("web_site_capture", json!({"output_directory": out.display().to_string(), "widths": [1440]}), cli()).unwrap();
+        let read = |name: &str| std::fs::read_to_string(out.join(name)).unwrap();
+        assert!(read("text.txt").lines().any(|l| l == "Stitch number 4000") && !read("capture.json").contains("Stitch number 4000"));
+        assert!(read("README.md").contains("text.txt"));
+        let _ = e.call("web_site_close", json!({}), cli());
     }
 
     /// #155: a pill made with `calc(infinity * 1px)` (Tailwind's `rounded-full`) is recorded as

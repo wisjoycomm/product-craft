@@ -2,7 +2,7 @@
 name: product-craft
 description: Make your own product with Product Craft. Study shipped software as a reference (programs, apps, games, packages, firmware, web bundles) with evidence-backed answers, then write specs, design in FigCraft, build and test. Keeps a durable brief, plan, findings and handoff in the project.
 metadata:
-  version: "5"
+  version: "6"
 ---
 
 # Product Craft: evidence-first investigation
@@ -38,8 +38,9 @@ source. That is faster and more direct than investigating the built program.
   `enable_toolset` to switch one on (native code, Android, Apple, web, runtime…).
 - In Clean room (Deep mode off, the default) nothing inside a target is read: only the tools that
   work from outside are listed, and others are refused with `details.reason` `clean_room`. Tell the
-  user the question needs Deep mode (the switch in the app, `settings_set deep_mode true`, or the
-  server started with `--deep`) instead of working around it.
+  user the question needs Deep mode (the switch in the app, or the server started with `--deep`)
+  instead of working around it. Only the user turns it on: `settings_set` refuses an agent that asks
+  for more than the user allowed.
 
 ## Working memory: keep it current
 

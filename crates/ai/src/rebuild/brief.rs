@@ -121,18 +121,36 @@ const SHOTS_BLIND: &str = "you can't open pictures, but capture.json's `layouts`
 const NOISE_SIGHTED: &str = "they aren't compared, so match how they look, not the exact frame";
 const NOISE_BLIND: &str = "they aren't compared";
 
+/// How a website's build is held to what was measured of the original. `switch` says where its
+/// layout changes; with art of its own only the layout is the original's.
+fn match_website(own_art: bool, fonts: &str, switch: &str) -> String {
+    let take = if own_art {
+        format!(
+            "Lay it out like the original: take text sizes, padding, gaps, corner radii and content widths from capture.json (make them the project's theme tokens rather than a library's defaults), {switch}, and never let the page scroll sideways on a phone. Its colours, fonts and pictures are its own, never the original's."
+        )
+    } else {
+        format!(
+            "Match it exactly, not roughly: take colours, fonts, text sizes, padding, gaps, corner radii and content widths from capture.json as exact values (make them the project's theme tokens rather than a library's defaults), {fonts}, {switch}, and never let the page scroll sideways on a phone."
+        )
+    };
+    format!("{take} Product Craft measures your build the same way at every width and tells you each difference.")
+}
+
 /// Clean room: what the builder has of a website, all of it what a visitor sees.
-fn website_from_outside(sees: bool) -> String {
+fn website_from_outside(sees: bool, own_art: bool) -> String {
     format!(
-        "capture/ holds what a visitor of the live site sees, recorded in Clean room: README.md (start here: its colours, fonts, spacing and the layout at each width), capture.json (design tokens with colours in hex, spacing and content widths, the layout measured at each width (`layouts`: page width, heading and text sizes, each section's padding, gap, content column and items per row), a layout outline with positions in CSS pixels, headings, links, form outlines, picture sizes and the visible text), screenshot-<width>.png for each width (desktop, tablet and phone; {shots}), and noise-<width>.png where parts of the page change by themselves (white squares: carousels, videos, animations; {noise}). Clean room: the page's HTML, CSS and scripts weren't read and must not be: don't open or fetch the original site or its files, and don't look at its code (the tools that would are off, and fetching it is refused). {work}\n\n\
-     Match it exactly, not roughly: take colours, fonts, text sizes, padding, gaps, corner radii and content widths from capture.json as exact values (make them the project's theme tokens rather than a library's defaults), use the same font families (or the closest free ones), {switch} (sections stack, columns per row and the navigation switch), and never let the page scroll sideways on a phone. Product Craft measures your build the same way at every width and tells you each difference.",
+        "capture/ holds what a visitor of the live site sees, recorded in Clean room: README.md (start here: its colours, fonts, spacing and the layout at each width), capture.json (design tokens with colours in hex, spacing and content widths, the layout measured at each width (`layouts`: page width, heading and text sizes, each section's padding, gap, content column and items per row), a layout outline with positions in CSS pixels, headings, links, form outlines, picture sizes and the visible text), screenshot-<width>.png for each width (desktop, tablet and phone; {shots}), and noise-<width>.png where parts of the page change by themselves (white squares: carousels, videos, animations; {noise}). Clean room: the page's HTML, CSS and scripts weren't read and must not be: don't open or fetch the original site or its files, and don't look at its code (the tools that would are off, and fetching it is refused). {work}\n\n{matching}",
         shots = sight(sees, SHOTS_SIGHTED, SHOTS_BLIND),
         noise = sight(sees, NOISE_SIGHTED, NOISE_BLIND),
         work = sight(sees, "Work from these pictures and measurements.", "Work from these measurements."),
-        switch = sight(
-            sees,
-            "change the layout where the screenshots at each width show it changing",
-            "change the layout where `layouts` shows it changing from one width to the next"
+        matching = match_website(
+            own_art,
+            "use the same font families (or the closest free ones)",
+            sight(
+                sees,
+                "change the layout where the screenshots at each width show it changing (sections stack, columns per row and the navigation switch)",
+                "change the layout where `layouts` shows it changing from one width to the next (sections stack, columns per row and the navigation switch)"
+            )
         ),
     )
 }
@@ -145,7 +163,7 @@ fn standin_words(ws: &Workspace) -> String {
     if !has_recording {
         return String::new();
     }
-    " capture/ also holds a network recording (.har) of the original: web_standin_build reads it and writes a stand-in backend, and web_standin_start serves it on a free port, so your front end gets the recorded answers instead of calling an API that isn't there; web_standin_show lists the ones running and web_standin_stop ends one.".to_string()
+    " capture/ also holds a network recording (.har) of the original: web_standin_build reads it and writes a stand-in backend, and web_standin_start serves it on a free port, so your front end gets the recorded answers instead of calling an API that isn't there; web_standin_show lists the ones running and web_standin_stop ends one. It only repeats what was recorded, so use it to compare, or to go on while the real server isn't there yet: what you deliver has a server of its own, with its database, as the specs' API and Data sections say. capture/api.json, when it is there, has the form of each request and answer.".to_string()
 }
 
 /// Clean room: what the builder has of an app or a game. Nothing inside it was read.
@@ -200,17 +218,25 @@ fn assemble(kind: &dyn TargetKind, cx: &BriefCx, stage: Option<BuildStage>, extr
         TargetRef::None => "nothing specific (build from the request)".into(),
     };
     let sees = cx.sees_pictures;
+    let own_art = m.own_art();
     let capture = match &m.target {
-        TargetRef::Website { .. } if !cx.deep => website_from_outside(sees),
+        TargetRef::Website { .. } if !cx.deep => website_from_outside(sees, own_art),
         TargetRef::Local { .. } if !cx.deep => program_from_outside(sees),
         TargetRef::Website { .. } => format!(
-            "capture/ holds what we recorded from the live site: README.md (start here: its colours, fonts, spacing, breakpoints and the layout at each width), capture.json (design tokens with colours in hex, spacing and content widths, the widths its CSS switches layout at (`breakpoints`), the layout measured at each width (`layouts`: page width, heading and text sizes, each section's padding, gap, content column and items per row), a layout outline with positions in CSS pixels, headings, links, form shapes, asset lists with its font files, and the visible text), screenshot-<width>.png for each width (desktop, tablet and phone; {shots}), noise-<width>.png where parts of the page change by themselves (white squares: carousels, videos, animations; {noise}), and page.html (the rendered HTML).\n\n\
-             Match it exactly, not roughly: take colours, fonts, text sizes, padding, gaps, corner radii and content widths from capture.json as exact values (make them the project's theme tokens rather than a library's defaults), load the same font families, change the layout at the same breakpoints {matches} (sections stack, columns per row and the navigation switch where the original's do), and never let the page scroll sideways on a phone. Product Craft measures your build the same way at every width and tells you each difference.
+            "capture/ holds what we recorded from the live site: README.md (start here: its colours, fonts, spacing, breakpoints and the layout at each width), capture.json (design tokens with colours in hex, spacing and content widths, the widths its CSS switches layout at (`breakpoints`), the layout measured at each width (`layouts`: page width, heading and text sizes, each section's padding, gap, content column and items per row), a layout outline with positions in CSS pixels, headings, links, form shapes, asset lists with its font files, and the visible text), screenshot-<width>.png for each width (desktop, tablet and phone; {shots}), noise-<width>.png where parts of the page change by themselves (white squares: carousels, videos, animations; {noise}), and page.html (the rendered HTML).\n\n{matching}
 
              Deep mode: every product-craft tool is yours, so learn how it works, not only how it looks, before you build. capture/how-it-works.md already has what its JavaScript is made of (modules, routes, the requests it makes, the libraries it uses) and ten seconds of what the start page did (requests, console, WebSocket messages). The original is open in Product Craft's private browser (web_site_open opens another page of it); ask web_page_show (its structure, scripts, network requests and console), web_listeners_list on a control (what clicking it runs, and where that code is), web_coverage_measure while you use it (which code runs and which requests it makes) and web_walkthrough_record to click or type through a flow and record every step; web_scripts_save, js_app_map and js_sources_restore read its code as an app. Rebuild the behaviour you learn in your own code; never paste the original's code into app/.{standin}",
             shots = sight(sees, SHOTS_SIGHTED, SHOTS_BLIND),
             noise = sight(sees, NOISE_SIGHTED, NOISE_BLIND),
-            matches = sight(sees, "so each width matches its screenshot and `layouts` entry", "so each width matches its `layouts` entry"),
+            matching = match_website(
+                own_art,
+                "load the same font families",
+                sight(
+                    sees,
+                    "change the layout at the same breakpoints so each width matches its screenshot and `layouts` entry (sections stack, columns per row and the navigation switch where the original's do)",
+                    "change the layout at the same breakpoints so each width matches its `layouts` entry (sections stack, columns per row and the navigation switch where the original's do)"
+                )
+            ),
             standin = standin_words(ws),
         ),
         TargetRef::Local { .. } => format!(
@@ -229,7 +255,13 @@ fn assemble(kind: &dyn TargetKind, cx: &BriefCx, stage: Option<BuildStage>, extr
         Some(stage) => stage_steps(stage, cx.deep),
         None => steps(cx.deep),
     };
-    let goal = if m.own_project() { "what their request asks of the project in this folder" } else { kind.goal() };
+    let goal = if m.own_project() {
+        "what their request asks of the project in this folder"
+    } else if own_art {
+        "a product that does what the original does, with a look and sound of its own"
+    } else {
+        kind.goal()
+    };
     let mut s = format!(
         "You are the builder inside Product Craft, rebuilding software for a person who doesn't code.\n\n\
          Their request: \"{}\"\nTarget: {target}\nYour working folder is the project workspace ({}).\n\n{capture}\
@@ -255,7 +287,7 @@ fn assemble(kind: &dyn TargetKind, cx: &BriefCx, stage: Option<BuildStage>, extr
     if let Some(note) = start_files_note(m) {
         s.push_str(&format!("\n\n{note}"));
     }
-    if let Some(note) = specs_note(ws) {
+    for note in [likeness_note(ws, cx.deep), architecture_note(ws), specs_note(ws)].into_iter().flatten() {
         s.push_str(&format!("\n\n{note}"));
     }
     if cx.sandboxed {
@@ -267,10 +299,83 @@ fn assemble(kind: &dyn TargetKind, cx: &BriefCx, stage: Option<BuildStage>, extr
     s
 }
 
+/// What it takes after besides its target, and how near to all of it the person wants it. Nothing
+/// for a project with one original that was made before they were asked, or with none.
+pub(super) fn likeness_note(ws: &Workspace, deep: bool) -> Option<String> {
+    let m = &ws.manifest;
+    let mut notes = Vec::new();
+    let others = study::others_in(ws);
+    if !others.is_empty() {
+        let list: Vec<String> = others.iter().map(|(o, dir)| format!("{} ({}/)", o.full_name(), study::from_project(ws, dir))).collect();
+        let list = list.join(", ");
+        let alone = m.target == TargetRef::None;
+        let closed = if deep { "" } else { " Clean room holds for this too: what's inside stays closed." };
+        notes.push(if alone && others.len() == 1 {
+            format!("It takes after {list}: what was seen of it is in that folder, README.md first.{closed}")
+        } else {
+            let first = if alone { "the first of them" } else { "the target" };
+            format!("It takes after more than one thing. What was seen of the others is in a folder each, README.md first: {list}. Where two do the same thing differently, follow {first}, unless a spec or the person says otherwise.{closed}")
+        });
+        if m.own_project() {
+            notes.push("What the project already does stays as it is, unless a spec or the person says otherwise.".to_string());
+        }
+    }
+    let files = m.originals().any(|o| o.local().is_some());
+    match m.likeness.filter(|_| m.has_originals()) {
+        None => {}
+        Some(Likeness::OwnArt) if m.own_project() => notes.push(
+            "The person chose art of its own: what it takes over is what the original does, by the same rules, numbers and timings, in this project's own layout and look. Take nothing out of the original for it, whatever the mode: no text, picture, model, animation, sound, music, font, logo, character or brand name, and don't trace or redraw them. Use first what is in docs/design, then what the project has, then what you make yourself or free art whose licence allows it (list each in CREDITS.md beside its README, with its author, licence and address)."
+                .to_string(),
+        ),
+        Some(Likeness::OwnArt) => notes.push(
+            "The person chose art of its own, and that comes before anything here about matching the original's look or using its files: it does what the original does, by the same rules, numbers and timings, with everything in the same place and size, but all that is seen and heard is this product's own. Take nothing out of the original for it, whatever the mode: no picture, model, animation, sound, music, font, logo, character or brand name, and don't trace or redraw them. Use first what is in docs/design, then what you make yourself or free art whose licence allows it (list each in app/CREDITS.md with its author, licence and address), then simple shapes; keep one consistent style throughout."
+                .to_string(),
+        ),
+        Some(Likeness::Same) if files && deep => notes.push(format!(
+            "The person wants it the same as the original, in what it does and in how it looks and sounds. The original's own pictures, models, sounds, music and fonts come only from their own copy, and only while it runs: what it needs of them is in app/{ORIGINALS_DIR}/, taken out of that copy, and it loads them from there. Put none of them anywhere else in app/, in the code or in what a release packs: app/{ORIGINALS_DIR}/ stays out of git and out of every release. Where one isn't there, it shows a simple shape or stays silent and says once, in plain words, what is missing and where to put it, and everything else goes on working."
+        )),
+        Some(Likeness::Same) if files => notes.push(
+            "The person wants it the same as the original, in what it does and in how it looks and sounds. Clean room is on, so its own pictures, models, sounds and fonts can't be used: make yours as near to them as what was seen and described allows, without reproducing logos or trademarks, and say in your reply that using the original's own needs Deep mode."
+                .to_string(),
+        ),
+        Some(Likeness::Same) => {
+            notes.push("The person wants it the same as the original, in what it does and in how it looks.".to_string());
+        }
+    }
+    (!notes.is_empty()).then(|| notes.join("\n\n"))
+}
+
+/// The architecture the person approved, which every build keeps to, and how to ask for another;
+/// with the changes they refused and the ones still waiting. Nothing while none was approved.
+pub(super) fn architecture_note(ws: &Workspace) -> Option<String> {
+    use product_craft_engine::architecture::{self, ArchitectureStatus};
+    let approved = architecture::approved_text(ws)?;
+    let app = ws.app_dir();
+    let building: Vec<String> = features::list(&app).into_iter().filter(|f| f.status == FeatureStatus::Building).map(|f| f.slug).collect();
+    let feature = if let [one] = building.as_slice() { Some(one.as_str()) } else { None };
+    let mut s = format!(
+        "The person approved how this project is put together, in {}: its parts, which part may use which, and its libraries. It holds for whoever builds here. Read it before you write code, look in the parts for what is there already before you write something new, and put each thing in the part it belongs to. Add no part, no library and no use between parts that it doesn't list: a program checks that after your turn. {}",
+        architecture::FILE,
+        architecture::how_to_ask(feature)
+    );
+    let changes = architecture::proposals(&app);
+    let (waiting, refused): (Vec<_>, Vec<_>) = changes.iter().partition(|p| p.refused.is_none());
+    for p in &refused {
+        s.push_str(&format!(" The person refused \"{}\" ({}): find another way inside it.", p.title, p.refused.as_deref().unwrap_or_default()));
+    }
+    if !waiting.is_empty() {
+        let titles: Vec<String> = waiting.iter().map(|p| format!("\"{}\"", p.title)).collect();
+        s.push_str(&format!(" These changes still wait for the person's answer, so don't build on them: {}.", titles.join(", ")));
+    }
+    if architecture::status(ws) == ArchitectureStatus::Changed {
+        s.push_str(&format!(" That file was changed since. Until the person approves it again, this is what holds:\n\n{}", approved.trim()));
+    }
+    Some(s)
+}
+
 /// The project's feature specs (`docs/specs`): the approved ones are what to build, each checked by
 /// its acceptance cases; the others aren't agreed yet. Nothing when it has none.
 pub(super) fn specs_note(ws: &Workspace) -> Option<String> {
-    use product_craft_engine::features;
     let all = features::list(&ws.app_dir());
     if all.is_empty() {
         return None;
@@ -293,6 +398,9 @@ pub(super) fn specs_note(ws: &Workspace) -> Option<String> {
     }
     if all.iter().any(|f| !f.images.is_empty()) {
         s.push_str(" A spec's Reference images are what its screens must match: an original's screen exactly, a layout in places and sizes, final art in its look (art replaces the layout of the same screen). Compare your screens with them before you say a feature is done, and save your picture of each screen to docs/tests/shots/<the feature's slug>/<the reference picture's name> (a folder's pictures by their path inside it): the tester compares those.");
+    }
+    if ws.app_dir().join("docs").join("design").join("flow.md").is_file() {
+        s.push_str(" The screens are drawn: the folder of a feature's pictures in docs/design has a layout.md with the place, size, colour and words of everything on them, docs/design/style.md says the look all screens share, and docs/design/flow.md where each thing that is pressed leads.");
     }
     Some(s)
 }
@@ -374,28 +482,40 @@ pub(super) fn decompile_note(game: bool, ghidra: bool) -> String {
     s
 }
 
+/// Where the original's own files are, under app/, once they were taken out of the person's copy.
+pub(super) const ORIGINALS_DIR: &str = "Original";
 /// Where the extractor lists what it took out (under app/).
 pub(super) const ORIGINALS_MANIFEST: &str = "Original/MANIFEST.md";
 /// The extractor's own conversation, kept in the project.
 pub(super) const EXTRACT_TRANSCRIPT: &str = "extract-transcript.json";
 
 /// What the extractor is asked: take the game's own files out of `folder` into app/Original/.
-pub(super) fn extract_brief(folder: &Path) -> String {
+/// `game`: its folder, or the Android package it was given out as.
+pub(super) fn extract_brief(game: &Path) -> String {
+    let from = if locate::is_android_app(game) {
+        format!("Android package ({}; core_archive_extract unpacks it, and any package in it, into a folder of its own)", game.display())
+    } else {
+        format!("folder ({})", game.display())
+    };
     format!(
-        "You are the asset extractor inside Product Craft. The person owns this game and has its developer's permission to use its files in a private rebuild on this computer. Take the game's own files out of its folder ({}) into app/Original/ so the builder can use them. You don't build the game.\n\
+        "You are the asset extractor inside Product Craft. The person owns this game and has its developer's permission to use its files in a private rebuild on this computer. Take the game's own files out of its {from} into app/Original/ so the builder can use them. You don't build the game.\n\
          - Call enable_toolset with \"formats\". game_archives_list finds the game's archives; game_pak_list, game_iostore_list, game_unity_list and game_unity_bundle_list show what's inside.\n\
          - game_pak_extract takes files out of an Unreal .pak and makes their folders: a `file` ending in `/` (for example Game/Content/UI/) takes that whole folder in one call into the folder `output`, keeping its layout; when it says files are left, call it again the same way to carry on.\n\
          - Pictures: game_unreal_texture_export (with permission: true) or game_unity_asset_export, saved as PNG. Unity sounds: game_unity_asset_export too, as a WAV or as the FMOD bank (.fsb) they're stored in. Unreal sounds: game_unreal_sound_export (with permission: true), as the WAV or Ogg file they're stored in. Other sounds and models: take them out with game_pak_extract as they are; convert them only with a converter you set up inside app/Original/tools/.\n\
          - Read the archives only with these tools; never write your own archive reader or parser. When a tool fails, read its error, fix the call and try again; if a tool can't do something, say so in your summary.\n\
          - Keep the game's folder layout under app/Original/ (for example app/Original/Content/UI/Logo.png). Take what a rebuild needs first: the player's view (arms and weapons), the main enemies, the level's materials and props, the interface and its fonts, and the sounds and music.\n\
          - Never decrypt, crack or bypass protection: an encrypted archive stays closed; say so and move on.\n\
-         - When you're done, write app/{ORIGINALS_MANIFEST}: one line per file with its path under app/Original/, its source path in the game and what it is. Then say in 2-3 plain sentences what you took out and what you couldn't.",
-        folder.display()
+         - When you're done, write app/{ORIGINALS_MANIFEST}: one line per file with its path under app/Original/, its source path in the game and what it is. Then say in 2-3 plain sentences what you took out and what you couldn't."
     )
 }
 
 /// Told to the builder when the extractor left the original's files in app/Original/.
-pub(super) const ORIGINALS_READY: &str = "\n\nThe original game's own files are already taken out for you in app/Original/ (app/Original/MANIFEST.md lists each one with its source in the game), by the extraction step the person set up, under their permission. Import them into the project and use them, and list the ones you use in app/CREDITS.md. Take nothing more out of the game folder unless something you need is missing.";
+pub(super) fn originals_ready(likeness: Option<Likeness>) -> String {
+    let how = if likeness == Some(Likeness::Same) { "Load them from there while it runs" } else { "Import them into the project and use them" };
+    format!(
+        "\n\nThe original game's own files are already taken out for you in app/Original/ (app/Original/MANIFEST.md lists each one with its source in the game), by the extraction step the person set up, under their permission. {how}, and list the ones you use in app/CREDITS.md. Take nothing more out of the game folder unless something you need is missing."
+    )
+}
 
 /// The line a Deep-mode game that uses the original's files starts app/README.md with
 /// (`CreditsCheck` looks for it as written).
@@ -409,8 +529,9 @@ pub(super) const NO_ORIGINALS_NOTE: &str = "This build uses none of the original
 /// the original's own readable files used 1:1 for the person's private copy (never decrypted);
 /// Clean room copies none of its files. `generated`: the person chose generated assets, so new
 /// models and pictures replace the original's art (in Deep mode its sounds, music, fonts,
-/// animations and maps are still used).
-pub(super) fn game_steps(deep: bool, ghidra: bool, has_target: bool, generated: bool, sees: bool) -> String {
+/// animations and maps are still used). `likeness`: with art of its own nothing is taken from the
+/// original's files in either mode; one that is to be the same loads them from app/Original/.
+pub(super) fn game_steps(deep: bool, ghidra: bool, has_target: bool, generated: bool, likeness: Option<Likeness>, sees: bool) -> String {
     let mut s = String::from(
         "Making it play like the original:\n\
          - Start app/MECHANICS.md: every number that shapes how it plays. Movement (walk and run speed, acceleration, friction, air control, jump height, gravity, crouch), camera (field of view, mouse sensitivity), each weapon (damage, fire rate, magazine, reload time, spread, recoil, range), health and armour, respawn, scoring, modes, timers, and how computer players behave. Next to each value say where it came from (a file in the game's folder, a function address or evidence id) or mark it \"estimated\". Build from that sheet and keep it up to date.\n\
@@ -432,6 +553,17 @@ pub(super) fn game_steps(deep: bool, ghidra: bool, has_target: bool, generated: 
             "\n- We can't watch the original running on this computer yet. For how it looks in play, use the pictures in reference/; when something about how it behaves isn't in the evidence, ask the person with core_person_ask.",
             "\n- We can't watch the original running on this computer yet, and you can't look at the pictures in reference/: when how it looks in play or how it behaves isn't in the evidence or the person's description, ask the person with core_person_ask.",
         ));
+        if likeness == Some(Likeness::OwnArt) {
+            let make = if generated {
+                "Make the models, textures and UI pictures with assets_model_generate and assets_image_generate, and your own sounds, music, fonts and maps"
+            } else {
+                "Make your own, or use free ones"
+            };
+            s.push_str(&format!(
+                "\n- Art, sounds, models, animations, maps and UI: the person wants the game's own, so take nothing from the original game's files. {make}: each with the same role, size and place in play as the original's, in a look and sound of its own, never one of its characters, logos or trademarks. Write this line in app/CREDITS.md, as written: \"{NO_ORIGINALS_NOTE}\""
+            ));
+            return s;
+        }
         if !deep {
             let make = if generated {
                 "Make the models, textures and UI pictures with assets_model_generate and assets_image_generate, and your own sounds, music, fonts and maps"
@@ -455,8 +587,12 @@ pub(super) fn game_steps(deep: bool, ghidra: bool, has_target: bool, generated: 
                 "the models, animations, textures, sounds, music, fonts, UI images and maps",
             )
         };
+        let same = likeness == Some(Likeness::Same);
+        let into = if same { "app/Original/, the only place they go," } else { "the project" };
+        let private = if same { String::new() } else { format!(", and start app/README.md with this line, as written: \"{PRIVATE_USE_NOTE}\"") };
+        let none = if same { "" } else { "leave that line out and " };
         s.push_str(&format!(
-            "\n{lead}, from their own installed copy. Use the originals wherever they can be read: bring {bring} from the game folder into the project (converting formats as the engine needs), for the person's own use on this computer. Product Craft's own tools read game archives, so use them first: call enable_toolset with \"formats\", then game_archives_list finds the game's archives, game_pak_list, game_iostore_list, game_unity_list and game_unity_bundle_list show what's inside, game_pak_extract takes files out of an Unreal .pak, and game_unreal_texture_export (with permission: true, since the person asked for the originals) and game_unity_asset_export save pictures as PNG (and Unity sounds, as a WAV or the FMOD bank they're stored in); game_unreal_sound_export (with permission: true) saves Unreal sounds as the WAV or Ogg file they're stored in. Set up another converter only for what these can't convert yet (such as models and sounds), and keep it inside the project folder. Never decrypt, crack or bypass encryption or copy protection: files inside encrypted archives (for example encrypted .pak, .utoc or .ucas files) stay closed. Recreate those as closely as you can from the pictures, the game's readable data and how it plays, in the same role, size, palette and feel, without reproducing logos or trademarks. List every original file you used in app/CREDITS.md with its source path, and start app/README.md with this line, as written: \"{PRIVATE_USE_NOTE}\" If the build uses none of the original's files in the end, leave that line out and write this one in app/CREDITS.md instead, as written: \"{NO_ORIGINALS_NOTE}\" Product Craft checks both after each build.",
+            "\n{lead}, from their own installed copy. Use the originals wherever they can be read: bring {bring} from the game folder into {into} (converting formats as the engine needs), for the person's own use on this computer. Product Craft's own tools read game archives, so use them first: call enable_toolset with \"formats\", then game_archives_list finds the game's archives, game_pak_list, game_iostore_list, game_unity_list and game_unity_bundle_list show what's inside, game_pak_extract takes files out of an Unreal .pak, and game_unreal_texture_export (with permission: true, since the person asked for the originals) and game_unity_asset_export save pictures as PNG (and Unity sounds, as a WAV or the FMOD bank they're stored in); game_unreal_sound_export (with permission: true) saves Unreal sounds as the WAV or Ogg file they're stored in. Set up another converter only for what these can't convert yet (such as models and sounds), and keep it inside the project folder. Never decrypt, crack or bypass encryption or copy protection: files inside encrypted archives (for example encrypted .pak, .utoc or .ucas files) stay closed. Recreate those as closely as you can from the pictures, the game's readable data and how it plays, in the same role, size, palette and feel, without reproducing logos or trademarks. List every original file you used in app/CREDITS.md with its source path{private}. If the build uses none of the original's files in the end, {none}write this one in app/CREDITS.md instead, as written: \"{NO_ORIGINALS_NOTE}\" Product Craft checks this after each build.",
         ));
     }
     s
@@ -481,8 +617,13 @@ pub(super) fn pictures_note(ws: &Workspace, kind: &dyn TargetKind, sees: bool) -
         }
         return Some(s);
     }
+    let look = if ws.manifest.own_art() {
+        "and the proportions and scale. The colours, surfaces, characters and artwork are this product's own"
+    } else {
+        "the colours and lighting, the look of surfaces and characters, and the proportions and scale. Make your own artwork in that style"
+    };
     let mut s = format!(
-        "The person added {} picture(s) of the original: {names}. They show the result they expect. Open every one with the Read tool before you plan, and match what they show: the camera or view, the on-screen layout (menus, HUD, panels) and where each part sits, the colours and lighting, the look of surfaces and characters, and the proportions and scale. Make your own artwork in that style; don't trace or copy logos, characters or other artwork from them.",
+        "The person added {} picture(s) of the original: {names}. They show the result they expect. Open every one with the Read tool before you plan, and match what they show: the camera or view, the on-screen layout (menus, HUD, panels) and where each part sits, {look}; don't trace or copy logos, characters or other artwork from them.",
         pics.len()
     );
     if checked {

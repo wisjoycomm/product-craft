@@ -273,6 +273,11 @@ fn workspace(slug: &str, name: &str, request: &str, target: TargetRef, status: S
             decompiled: false,
             website_language: None,
             build_stage: None,
+            architecture: None,
+            other_originals: Vec::new(),
+            likeness: None,
+            docs_first: false,
+            study: None,
         },
     }
 }

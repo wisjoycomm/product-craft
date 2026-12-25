@@ -1,5 +1,5 @@
-//! Simple-mode Home: "What do you want to make?" and your projects, with one quiet link to look
-//! inside something instead. Plus the friendly modals.
+//! Simple-mode Home: the create screen ([`crate::make`]) and "Just look inside" beside it, your
+//! projects, and the friendly modals.
 
 use crate::i18n::tr;
 use crate::state::{Modal, Screen};
@@ -228,6 +228,7 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                                 });
                             }
                         }
+                        Modal::Guide(page) => crate::guide::modal(app, ui, *page, &mut close),
                         Modal::Engine(b) => crate::engine_ui::modal(app, ui, *b, &mut close),
                         Modal::Assets => crate::engine_ui::assets_modal(app, ui, &mut close),
                         Modal::Ghidra => {
@@ -248,6 +249,8 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                         Modal::Pin => crate::pins::pin_modal(app, ui, &mut close),
                         Modal::PinRename(root, id) => crate::pins::rename_modal(app, ui, root, *id, &mut close),
                         Modal::PinDelete(root, id) => crate::pins::delete_modal(app, ui, root, *id, &mut close),
+                        Modal::Tried => crate::release_view::tried_modal(app, ui, &mut close),
+                        Modal::TakesAfter => crate::takes_after_view::modal(app, ui, &mut close),
                         Modal::Requests => crate::requests_ui::list(app, ui, &mut close),
                         Modal::About => {
                             ui.label(theme::heading("Product Craft", theme::SECTION));
@@ -272,7 +275,7 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
 /// The width a modal body asks for; the scroll area around it must reserve the same width.
 fn modal_width(modal: &Modal) -> f32 {
     match modal {
-        Modal::ExistingFiles | Modal::Pin | Modal::Requests => 560.0,
+        Modal::ExistingFiles | Modal::Pin | Modal::Requests | Modal::Guide(_) | Modal::TakesAfter => 560.0,
         Modal::Engine(_) | Modal::Assets | Modal::Ghidra | Modal::NeedBuilder { .. } => 520.0,
         _ => 440.0,
     }
@@ -287,7 +290,7 @@ pub fn dismiss(app: &mut CraftApp) {
         app.ghidra.upgrade = false;
     }
     if app.engine_flow.job.is_none() {
-        app.engine_flow.start_after = false;
+        app.engine_flow.build_after = None;
     }
     app.state.modal = None;
 }

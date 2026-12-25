@@ -234,3 +234,220 @@ When the app opens, check quietly for a newer Product Craft and say so on Home. 
 Product Craft doesn't set the time limit of {builder}'s own commands, so this limit reaches only the ones it runs through Product Craft. A command that runs long is named in the build's feed.
 LM Studio is installed, but its local server isn't running. Start the server in LM Studio, load a model, then press Detect.
 Model servers on this computer, such as llama.cpp, LM Studio or Ollama, are found only while they run. One on another port or computer can be added on the Custom endpoint tab.
+A phone app
+Accept
+Add a feature
+Add as many as you like, or nothing: then it's all your own idea.
+Add your own words or pictures (optional)
+Already have a project? Choose its folder, and its docs are written from its files.
+An AI opens it as people get it and goes through each feature's acceptance cases.
+An AI other than its builder reads what the build changed, looking for mistakes.
+An AI writes it again from the specs and the code, another one checks it, and then it waits for you.
+Answer a change to the architecture
+Approve
+Approve a feature's spec
+Approve a project's architecture
+Approve every spec
+Approve the architecture
+Approve the spec
+Approved
+Approved. Every build is held to it from now on.
+Build all is finished. Done: {done}. Built, still to test: {built}. Failing: {failing}.
+Builds only what this spec says, by the AI shown here.
+Builds what people get from the features that passed their test: a program, a phone app or a website's pages.
+Built, to test
+Change it: its spec is studied again, then waits for you.
+Check the code against the architecture
+Checking the code against it…
+Checks it against its spec: the project's tests, its pictures and its acceptance cases, with a report and evidence.
+Choose who builds the feature
+Choose who does a kind of work
+Conversation
+Copy
+Core
+Create docs and features
+Docs
+Draft
+Every build is held to it. One that needs something else stops and asks you.
+Export a feature's design
+Export design
+Export the design
+Exports each screen of its page in the design, layout and assets together, as the pictures its build is compared with.
+Failing
+Features
+For example: a game where you dig for gems, dodge monsters and buy better tools
+For example: a notes app with folders, tags and search
+For example: only its start page, in darker colours
+Go on without it
+Guide
+How did it go?
+How near should it be?
+I tried it
+Important
+It can't be accepted as it's written: {why}.
+It can't be approved yet: a program has to be able to read its two lists. Have it written again, or put these lines right.
+It changed after you approved it.
+It works
+It works like it and looks like it, as near as can be seen. Using its own art from your copy needs Deep.
+It works like it and looks like it.
+It works like it and looks like it. Its own art stays in your copy: loaded from there when yours runs, never saved with your project.
+It works like it, with pictures, models and sounds made for it or free to use.
+It's fine
+Its build waits for you. The others go on.
+Its docs come first: the features, how it's put together and how it's tested. You approve them, then it's built.
+Its folder
+List a project's features
+Make it the main one
+Make something
+My own art
+New feature, e.g. "Export to PDF"
+No docs yet. Study the project to write them.
+No feature is built until you approve it as it is now, or put the approved one back. Until then the approved one is what counts.
+No features yet. Study the project, or add one above.
+No program can check this here, so the AI that reviews each build reads it: {list}.
+Nothing inside it is read: say below what it does, or add pictures.
+Nothing inside it is read; Product Craft works from what a visitor sees.
+Nothing is built until you approve the architecture.
+Open in its app
+Open the doc
+Open the release
+Opens it in the app your computer uses for Markdown.
+Pick a doc on the left to read it.
+Pick the phone app's file
+Priority
+Put the approved architecture back
+Put the approved one back
+Read its report
+Read its spec
+Read the architecture and approve it
+Read the architecture and approve it first: every build is held to it.
+Release {name}
+Review
+Review the feature
+Run {part}
+Saved as a note for the docs. No spec is approved yet, so nothing can be built: approve one, or all of them.
+Saved as a note for the docs. Nothing is built yet: press Study the project, then approve the specs.
+Saved as a note. The writer reads it at its next round.
+Say how it went when you tried it yourself, on a phone for example.
+Say how to use the files in that folder first.
+Say what it does, add pictures of it, or choose Deep: in Clean room nothing inside it is read.
+Set a feature's priority
+Show a project's architecture
+Something is wrong
+Started: opening it in your browser.
+Stop the queue
+Studies it and writes its docs. Nothing is built until you approve them.
+Study a feature again
+Study again
+Study the feature
+Study the project
+Study this feature
+Suggested by its strengths
+Test the feature
+Test the release
+Tested in development
+Tested on a real device
+Tested: {passed} passed, {failed} failed.
+Testing it, as a person would…
+The architecture changed after you approved it. Approve it as it is now, or put the approved one back.
+The architecture is written. Read it, then approve it.
+The architecture you approved is back.
+The code goes against it in {n} place(s). Approving accepts these as they are; no build may add to them.
+The code keeps to it.
+The docs are written and reviewed. Read them in the project's docs folder and approve each feature.
+The same
+This is how the project is put together. No feature is built until you approve it. Every build is then held to it, whichever AI does the work.
+This project has no architecture yet. Have it written and approve it first: every build is held to it.
+This spec is right: its feature can be built from it.
+Two builds in a row failed, so the queue stopped. The rest are still waiting.
+Waiting for you
+Waiting for your answer
+Waiting to build
+What changed since you approved it
+What should it be like?
+What to give people, or to copy to a phone.
+What went wrong
+What you did, what you expected and what happened. Whoever builds it again is told.
+What you tried it on
+Where does it go?
+Which feature?
+Who does what
+Who suits its area
+Write it again
+Write the architecture
+Writes its docs and a spec per feature from its files, your notes and what it takes after; a second AI checks them. Nothing in the code changes.
+Writes its spec from the code and your notes, and has it reviewed.
+Writes this spec again from the code and your notes, and has it reviewed. An approved spec then waits for you again.
+Writing the docs and features…
+You approved it on {date}.
+You read the change yourself, or don't agree with the review: it counts as passed.
+Your version is compared with the main one. The others are looked at too.
+optional
+the main one
+the project's builder
+{feature} is built once the build at work ends.
+{feature} needs a change to the architecture
+{feature}'s spec isn't approved yet.
+{feature}: the review found nothing to fix.
+{feature}: the review found {n} thing(s) to fix. They are in {report}; Build again has them fixed.
+{n} couldn't be checked in full: the report says why. You can try it yourself and say how it went.
+An AI draws the screens of the features that have no pictures yet, as a design you can look at and change in FigCraft. Each build is then compared with it.
+An AI draws the screens this spec names, in the project's design. An earlier drawing is kept beside the new one.
+Draw its screens
+Draw the screens
+Open the design
+Opens it in FigCraft. After you change and save it, press Export design on the feature.
+Add a website, an app or a game for your project to take after, or take one out.
+Clean room is on: nothing inside them is read.
+The next study looks at these and plans what they do and your project doesn't. What it does already stays as it is.
+Looks at what you added, updates the docs and plans what is missing. Nothing is built until you approve it.
+Save and study
+The study stopped part-way
+Product Craft or the computer closed while it was working. The docs written so far are kept; studying again goes on from them.
+References
+What was seen of {name}
+Looked at.
+Not looked at yet: the next study does.
+Your pictures: {n}
+You haven't added a website, app or game.
+Pictures the AI chose for its specs
+{folder}: {n} picture(s)
+Have an AI try out {name}
+Try out the original
+It was tried out. Study the project to bring its docs up to date with what was learned.
+Data a website saved in the browser
+Data an app saved on the device
+Tap and type in an app
+The game open in an emulator
+Open the game in TapTap, LDPlayer or another emulator first. Its app file is copied into this project.
+Copying it. A big game takes a few minutes…
+No game is open in an emulator. Open it in TapTap, LDPlayer or another emulator, leave it open and try again.
+More than one emulator has it. Where should the AI use it?
+Apps open in emulators
+MCP server
+↑↓ to choose · Enter or Tab to use it · Esc to close
+MCP servers
+Running.
+Not running.
+On another computer.
+Started when an AI needs it.
+Builders here don't get it.
+Builders get it in Deep mode only.
+For {names}.
+Skills
+Click to use it in your next message. {about}
+{n} of your own. Type / in the prompt box to see them.
+New for the AI here: {names}
+Before it's built
+Look again at what this project has now.
+Nothing is missing.
+{n} missing: a feature can't pass its test until they're put right, in this order.
+Missing
+To know
+Its code compiles
+An AI that can test
+A way to open what was built
+Acceptance cases
+Approved specs
+Its own tests
+Another Product Craft window or command is working on this project. What it does shows here; stop it where it was started.

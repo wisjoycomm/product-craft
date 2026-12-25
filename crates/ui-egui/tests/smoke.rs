@@ -291,12 +291,12 @@ fn simple_title_bar_keeps_only_the_essentials() {
     let mut h = harness(|| demo::app(demo::engine(Mode::Beginner, true)));
     h.run_steps(3);
     // The title bar has no mode switch in Simple mode: the only one is on Make, beside the ways in.
-    let door = h.get_by_label("Make my own version").rect().center().y;
+    let door = h.get_by_label("Make something").rect().center().y;
     for n in h.query_all_by_label("Advanced") {
         assert!((n.rect().center().y - door).abs() < 4.0, "the mode switch lives in Settings and on Make in Simple mode");
     }
     h.get_by_label("Settings");
-    // The title bar's Clean room switch stays (Make's tiles have one too, further down).
+    // The title bar's Clean room switch stays (the create screen has one too, further down).
     assert!(h.query_all_by_label("Clean room").any(|n| n.rect().bottom() < door), "the Clean room switch is in the title bar");
 }
 
@@ -378,40 +378,82 @@ fn make_offers_the_ai_that_takes_a_games_files_out_in_deep_mode() {
     assert_eq!(h.state().hub.chosen(Role::Extractor), None, "the role is cleared too");
 }
 
+/// The create screen says which engine a game gets and offers to get it, and waits for none: the
+/// docs come first. The first build does: the steps to get the engine open, and it's built once the
+/// engine is here.
 #[test]
 fn a_game_is_built_with_its_engine_and_a_missing_engine_is_got_first() {
+    use product_craft_ai::rebuild::StandIns;
+    use product_craft_engine::features::FeatureStatus;
     use product_craft_engine::workspace::TargetRef;
     use product_craft_engines::game::{Builder, Found, Installed, Inventory, Made};
     use product_craft_ui_egui::state::Modal;
     let d = tempfile::tempdir().unwrap();
     let game = d.path().join("game");
     std::fs::create_dir_all(&game).unwrap();
+    let engine = |builder, version: &str| Installed { builder, version: version.into(), program: "engine.exe".into() };
     // Tall enough to show Start below the Clean room / Deep, engine and asset choices.
-    let mut h = harness_sized(egui::vec2(1280.0, 1120.0), move || {
+    let mut h = harness_sized(egui::vec2(1280.0, 1300.0), move || {
         let mut a = demo::app(demo::engine(Mode::Beginner, true));
         demo::fill_projects(&mut a);
         a.state.make.target = TargetRef::Local { path: game };
         a.state.make.game = true;
         a.state.make.request = "Recreate this game".into();
         a.state.make.found = Some(Found { engine: Made::Unity, version: Some("2021.3.16f1".into()), clue: "unityplayer.dll".into(), note: None });
-        a.game_engines = Some(Inventory {
-            engines: vec![Installed { builder: Builder::Godot, version: "4.4.1".into(), program: "godot.exe".into() }],
-            ..Default::default()
-        });
+        a.game_engines = Some(Inventory { engines: vec![engine(Builder::Godot, "4.4.1")], ..Default::default() });
         a
     });
     h.run_steps(3);
     h.get_by_label("Made with Unity 2021.3.16f1");
-    h.get_by_label("Get Unity");
-    // Unity isn't here, so Start opens the steps to get it (and starts once it's ready).
-    h.get_by_label("Start").click();
+    h.get_by_label("Get Unity").click();
     h.run_steps(4);
     assert_eq!(h.state().state.modal, Some(Modal::Engine(Builder::Unity)));
-    assert!(h.state().engine_flow.start_after);
     // The first step: Unity's own installer where we can check its signature, else its website.
     h.get_by_label(if cfg!(windows) { "Download Unity Hub" } else { "Get Unity Hub" });
     h.get_by_label("Build with Godot instead");
-    assert!(h.state().projects.iter().all(|p| p.manifest.request != "Recreate this game"), "nothing started yet");
+    h.state_mut().state.modal = None;
+    h.run_steps(2);
+    h.get_by_label("Start").click();
+    h.run_steps(1);
+    assert!(h.state().creating.is_some() && h.state().state.modal.is_none(), "its docs don't need the engine");
+
+    let (runs, projects) = (StandIns::new(), d.path().join("projects"));
+    let mut ws = project_with_features(&projects, &["Jump"]);
+    product_craft_engine::architecture::approve(&mut ws, None).unwrap();
+    ws.manifest.stack = Builder::Unity.stack().into();
+    ws.save().unwrap();
+    let r = runs.clone();
+    let mut h = harness(move || {
+        let mut a = stand_in_app(projects, &r);
+        a.game_engines = Some(Inventory { engines: vec![engine(Builder::Godot, "4.4.1")], ..Default::default() });
+        a
+    });
+    h.state_mut().open_workspace(ws.clone());
+    settle(&mut h);
+    h.state_mut().build_feature("jump".into());
+    h.run_steps(4);
+    assert_eq!(h.state().state.modal, Some(Modal::Engine(Builder::Unity)));
+    assert!(h.query_by_label("Build with Godot instead").is_none(), "the approved architecture says Unity");
+    assert!(runs.started().is_empty() && status_of(&ws, "jump") == FeatureStatus::Approved, "nothing started yet");
+    h.state_mut().engines_found(Inventory { engines: vec![engine(Builder::Unity, "6000.0.23f1")], ..Default::default() });
+    h.run_steps(3);
+    h.get_by_label("Start building").click();
+    h.run_steps(3);
+    assert_eq!(runs.started(), [ws.root.clone()]);
+    assert!(h.state().state.modal.is_none() && status_of(&ws, "jump") == FeatureStatus::Building);
+    assert!(runs.finish(&ws.root));
+    h.run_steps(2);
+
+    // Not looked for yet: the build waits only to know, and goes on by itself when it's here.
+    h.state_mut().game_engines = None;
+    h.state_mut().build_feature("jump".into());
+    h.run_steps(2);
+    assert_eq!(runs.started().len(), 1);
+    h.state_mut().engines_found(Inventory { engines: vec![engine(Builder::Unity, "6000.0.23f1")], ..Default::default() });
+    h.run_steps(2);
+    assert!(runs.started().len() == 2 && h.state().state.modal.is_none());
+    assert!(runs.finish(&ws.root));
+    h.run_steps(2);
 }
 
 /// Whether the fal.ai key is set up, as the app keeps it.
@@ -427,7 +469,7 @@ fn turning_on_generated_assets_without_a_fal_key_asks_for_one() {
     let d = tempfile::tempdir().unwrap();
     let game = d.path().join("game");
     std::fs::create_dir_all(&game).unwrap();
-    let mut h = harness_sized(egui::vec2(1280.0, 1000.0), move || {
+    let mut h = harness_sized(egui::vec2(1280.0, 1200.0), move || {
         let mut a = demo::app(demo::engine(Mode::Beginner, true));
         demo::fill_projects(&mut a);
         a.state.make.target = TargetRef::Local { path: game };
@@ -745,7 +787,7 @@ fn deep_mode_without_ghidra_asks_to_get_it_before_using_it() {
     let (store, game) = (d.path().join("engines"), d.path().join("game"));
     std::fs::create_dir_all(&game).unwrap();
     // Tall enough to show Start below the Clean room / Deep, engine and asset choices.
-    let mut h = harness_sized(egui::vec2(1280.0, 1120.0), move || {
+    let mut h = harness_sized(egui::vec2(1280.0, 1300.0), move || {
         let mut a = demo::app(demo::engine(Mode::Beginner, true));
         demo::fill_projects(&mut a);
         // An empty engine store, and nowhere else looked in: no Ghidra here, whatever this
@@ -779,12 +821,12 @@ fn deep_mode_without_ghidra_asks_to_get_it_before_using_it() {
     h.run_steps(3);
     assert_eq!(h.state().state.modal, None);
     assert!(h.state().settings.deep_mode && h.state_mut().ghidra_missing(), "Deep stays on, without Ghidra");
-    // Starting a build of a program asks again, and the project waits for the answer.
+    // Starting a project from a program asks again, and the project waits for the answer.
     h.get_by_label("Start").click();
     h.run_steps(4);
     assert_eq!(h.state().state.modal, Some(Modal::Ghidra));
-    assert!(h.state().ghidra.start_after.is_some(), "the build starts once Ghidra is ready");
-    h.get_by_label("Build without it");
+    assert!(h.state().ghidra.start_after.is_some(), "it starts once Ghidra is ready");
+    h.get_by_label("Go on without it");
 }
 
 /// A game's chosen folder is shown like every chosen folder: cut to fit its row, never widening the
@@ -1152,6 +1194,81 @@ fn tab_completes_a_slash_command_and_keeps_focus() {
     assert!(h.get_by_label("Ask for a change").is_focused(), "the box keeps focus");
 }
 
+/// The project page says what is missing before a build, in words and not by colour alone, and
+/// reads it again when asked.
+#[test]
+fn the_project_page_lists_what_it_needs_before_a_build() {
+    use product_craft_ai::rebuild::readiness::{Item, State};
+    use product_craft_engine::workspace::{TargetRef, Workspace};
+    let d = tempfile::tempdir().unwrap();
+    let ws = Workspace::create(d.path(), "Game", "A game", TargetRef::None).unwrap();
+    let item = |id, state, found: &str, fix: &str| Item { id, state, found: found.into(), fix: fix.into() };
+    let ready = vec![
+        item("tester", State::Ready, "An AI tester runs the cases.", ""),
+        item("plays", State::Missing, "Nothing a tester can open.", "Open it in Unity."),
+    ];
+    let mut h = harness(move || {
+        let mut a = demo::app(demo::engine(Mode::Beginner, true));
+        a.facts = product_craft_ui_egui::project::Facts { root: ws.root.clone(), ready: Some(ready), ..Default::default() };
+        a.workspace = Some(ws);
+        a.state.screen = Screen::Project;
+        a
+    });
+    h.run_steps(3);
+    h.get_by_label_contains("1 missing");
+    h.get_by_label("✗ A way to open what was built: Missing");
+    h.get_by_label("Nothing a tester can open. Open it in Unity.");
+    h.get_by_label("✓ An AI that can test: Ready");
+    h.get_by_label("Check again").click();
+    h.run_steps(2);
+}
+
+/// A slash lists what can be used, the project's skills too; the arrows choose and Enter takes it
+/// without sending. The side panel names them as well, and who gets a server.
+#[test]
+fn a_slash_lists_the_projects_skills_and_enter_takes_one() {
+    use product_craft_ai::rebuild::extras::{Extras, Server, Skill};
+    use product_craft_engine::workspace::{TargetRef, Workspace};
+    let d = tempfile::tempdir().unwrap();
+    let ws = Workspace::create(d.path(), "Game", "A game", TargetRef::None).unwrap();
+    let skill = |name: &str, in_project| Skill { name: name.into(), description: "Works in the editor".into(), path: name.into(), in_project };
+    let server = Server { name: "kitwright".into(), from: ".mcp.json", address: None, running: Some(false), given_to: vec!["codex"] };
+    let extras = Extras { skills: vec![skill("unity-work", true), skill("mine", false)], servers: vec![server] };
+    let mut h = harness(move || {
+        let mut a = demo::app(demo::engine(Mode::Beginner, true));
+        a.facts = product_craft_ui_egui::project::Facts { root: ws.root.clone(), extras: Some(extras), ..Default::default() };
+        a.workspace = Some(ws);
+        a.state.screen = Screen::Project;
+        a
+    });
+    h.run_steps(3);
+    h.get_by_label("Not running. Builders get it in Deep mode only.");
+    h.get_by_label("/unity-work").click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.project_input, "/unity-work ");
+    h.state_mut().state.project_input.clear();
+    h.get_by_label("Ask for a change").focus();
+    h.run_steps(2);
+    h.get_by_label("Ask for a change").type_text("/");
+    h.run_steps(3);
+    for name in ["/btw", "/approvals", "/unity-work Works", "/mine", "/kitwright"] {
+        assert!(h.query_all_by_label_contains(name).next().is_some(), "{name} is offered");
+    }
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(h.state().state.project_input, "/approvals ", "chosen, not sent");
+    assert!(h.get_by_label("Ask for a change").is_focused());
+    // With the pointer: the press takes the focus from the box before the click arrives.
+    h.state_mut().state.project_input.clear();
+    h.get_by_label("Ask for a change").type_text("/mi");
+    h.run_steps(3);
+    h.get_by_label_contains("/mine Works").click();
+    h.run_steps(3);
+    assert_eq!(h.state().state.project_input, "/mine ");
+}
+
 /// #2434: Esc while typing in a project's prompt box went to the new-project screen, because egui
 /// lets go of a field's focus on Esc before the app asks whether one is focused.
 #[test]
@@ -1217,7 +1334,10 @@ fn pictures_of_the_original_go_with_the_draft_then_into_the_project() {
 
     let mut h = harness(|| demo::app(demo::engine(Mode::Beginner, true)));
     h.run_steps(3);
-    // "Start fresh" is picked: the request box offers pictures (not for websites).
+    // The request box offers pictures: to go by, or of the original once there is one.
+    h.get_by_label("Attach pictures (or drop or paste them here)");
+    h.state_mut().state.make.target = TargetRef::Local { path: d.path().join("game.exe") };
+    h.run_steps(2);
     h.get_by_label("Add pictures of the original (optional: screenshots help it look right)");
     h.state_mut().add_pictures(vec![pic.clone(), notes, pic.clone()]);
     // Their sizes are checked on a worker first (#720).
@@ -1643,17 +1763,19 @@ fn website_choice_stays_picked_while_the_address_is_empty() {
         // A website is looked at as a visitor sees it, or read in Deep mode: asked.
         h.get_by_label("How closely may Product Craft look at it?");
     }
-    h.get_by_label("Start fresh").click();
+    // Pressed again with nothing typed, it goes away, and so do the choices about an original.
+    h.get_by_label("A website").click();
     h.run_steps(3);
     assert!(!h.state().state.make.editing_url);
-    // Nothing to look at: the choice stays in view, dimmed, and says when it applies.
-    h.get_by_label("How closely may Product Craft look at it?");
-    h.get_by_label("This applies once you choose something to recreate above.");
-    let deep = h.state().settings.deep_mode;
-    h.get_by_label("Deep").click();
-    h.run_steps(2);
-    assert_eq!(h.state().settings.deep_mode, deep, "a dimmed tile changes nothing");
     assert!(h.query_by_label("Type the website's address:").is_none());
+    assert!(h.query_by_label("How closely may Product Craft look at it?").is_none(), "there is nothing to look at");
+    // An address that was typed isn't lost to a second press.
+    h.state_mut().state.make.url = "example.com".into();
+    h.run_steps(2);
+    h.get_by_label("A website").click();
+    h.run_steps(3);
+    assert_eq!(h.state().state.make.url, "example.com");
+    h.get_by_label("Type the website's address:");
 }
 
 /// A website typed on Make can be signed in to from there (`web_site_sign_in`), one sign-in at a
@@ -1720,12 +1842,13 @@ fn a_website_is_signed_in_to_from_make() {
     h.run_steps(1);
     assert!(h.state().creating.is_none());
     assert!(h.state().state.toasts.iter().any(|(t, _)| t == "Finish signing in to the site first."), "{:?}", h.state().state.toasts);
-    // The way out stays while the address changes or another kind of original is picked.
+    // The way out stays while the address changes or its field goes away.
     h.state_mut().state.make.url.clear();
     h.run_steps(2);
     h.get_by_label("Stop waiting");
-    h.get_by_label("Start fresh").click();
+    h.get_by_label("A website").click();
     h.run_steps(2);
+    assert!(!h.state().state.make.editing_url);
     h.get_by_label("Stop waiting");
     assert!(h.query_by_label("Sign in to this site").is_none());
 }
@@ -1800,7 +1923,7 @@ fn the_make_card_switches_simple_and_advanced_and_keeps_the_draft() {
     assert_eq!(h.state().settings.mode, Mode::Experienced);
     assert_eq!(h.state().state.make.request, "a calculator", "the draft stays");
     assert_eq!(h.state().state.screen, Screen::Home, "Make stays in view instead of the workbench");
-    h.get_by_label("What do you want to recreate?");
+    h.get_by_label("What should it be like?");
     // Back from the card's own switch: the title bar now has one too, higher up.
     h.query_all_by_label("Simple").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
     h.run_steps(3);
@@ -1808,22 +1931,23 @@ fn the_make_card_switches_simple_and_advanced_and_keeps_the_draft() {
     assert_eq!(h.state().state.make.request, "a calculator");
 }
 
-/// At the app's smallest window the Simple / Advanced switch moves under the ways in, inside the
+/// Where the ways in leave no room, the Simple / Advanced switch moves under them, inside the
 /// window (#1286).
 #[test]
 fn the_make_mode_switch_stays_inside_the_narrowest_window() {
-    // The app's smallest window (main.rs): the switch moves under the ways in instead of off the edge.
-    let mut h = harness_sized(egui::vec2(760.0, 520.0), || demo::app(demo::engine(Mode::Beginner, true)));
+    // Narrower than the app's smallest window, as a long translation is there: the switch moves
+    // under the ways in instead of off the edge.
+    let mut h = harness_sized(egui::vec2(600.0, 520.0), || demo::app(demo::engine(Mode::Beginner, true)));
     h.run_steps(3);
     let door = h.get_by_label("Just look inside").rect();
     let advanced = h.get_by_label("Advanced").rect();
-    assert!(advanced.right() <= 760.0, "the switch ends at {} in a 760-point window", advanced.right());
+    assert!(advanced.right() <= 600.0, "the switch ends at {} in a 600-point window", advanced.right());
     assert!(advanced.top() >= door.bottom(), "on its own line below the ways in");
 
     // Review of #1286: the room the switch needs is measured (so a longer translation moves it
     // down sooner), not a fixed width. At every width it's beside the ways in or below them,
-    // never over them, and inside the window.
-    for width in [1600.0, 1280.0, 1100.0, 1000.0, 900.0] {
+    // never over them, and inside the window. The last is the app's smallest (main.rs).
+    for width in [1600.0, 1280.0, 1100.0, 1000.0, 900.0, 760.0] {
         let mut h = harness_sized(egui::vec2(width, 820.0), || demo::app(demo::engine(Mode::Beginner, true)));
         h.run_steps(3);
         let door = h.get_by_label("Just look inside").rect();
@@ -3383,14 +3507,15 @@ fn a_check_shows_the_claims_that_dont_hold_and_the_rest_on_request() {
 }
 
 /// An app whose builds are stand-ins (one at a time), with an agent app as its Builder, the one
-/// the queue checks for up front.
+/// the queue checks for up front. Its program isn't there, so nothing a test starts can use this
+/// computer's own.
 fn stand_in_app(projects: std::path::PathBuf, runs: &product_craft_ai::rebuild::StandIns) -> CraftApp {
     use product_craft_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind, BackendOptions};
     let engine = demo::engine(Mode::Beginner, true);
     let mut cfg = AiConfig::default();
     let agent =
         BackendConfig { name: "Claude Code".into(), kind: BackendKind::AgentCli, model: "claude-code".into(), base_url: None, ssh_host: None, enabled: true };
-    cfg.upsert(BackendEntry { config: agent, options: BackendOptions::default() });
+    cfg.upsert(BackendEntry { config: agent, options: BackendOptions { command: Some("product-craft-no-such-test-agent".into()), ..Default::default() } });
     engine.session().settings.ai = cfg.to_table().unwrap();
     let mut app = demo::app(engine);
     // The hub keeps its own settings file: a role save that runs while the session is busy reads
@@ -3401,6 +3526,21 @@ fn stand_in_app(projects: std::path::PathBuf, runs: &product_craft_ai::rebuild::
     app.settings.build.parallel = 1;
     app.runs = product_craft_ai::rebuild::RunSet::new(1).with_starter(runs.starter());
     app
+}
+
+/// The project the create screen made, once it's open and its first study was asked for (the demo
+/// engine has no `project_study`, which the app says). Nothing of it is built.
+fn made(h: &mut Harness<'static, CraftApp>, runs: &product_craft_ai::rebuild::StandIns) -> product_craft_engine::workspace::Workspace {
+    use product_craft_ui_egui::state::FeedItem;
+    assert!(wait(h, |a| a.creating.is_none() && a.workspace.is_some() && a.studying.is_empty()), "made on a worker, then studied");
+    let toasts = &h.state().state.toasts;
+    assert!(toasts.iter().any(|(t, error)| *error && t.starts_with("Couldn't study the project.")), "{toasts:?}");
+    let root = h.state().workspace.as_ref().unwrap().root.clone();
+    let ws = product_craft_engine::workspace::Workspace::open(&root).expect("the project is on disk");
+    let feed = product_craft_ai::rebuild::feed::load(&ws);
+    assert!(matches!(feed.as_slice(), [FeedItem::User(u)] if u.text() == ws.manifest.request), "the conversation opens with the request, once: {feed:?}");
+    assert!(ws.manifest.docs_first && runs.started().is_empty(), "nothing is built before its docs are approved");
+    ws
 }
 
 #[test]
@@ -4030,9 +4170,9 @@ fn the_front_door_makes_something_or_just_looks_inside() {
     // Back on New project, it's still on "Just look inside"; switching back shows the Make steps.
     h.get_by_label("New project").click();
     h.run_steps(3);
-    h.get_by_label("Make my own version").click();
+    h.get_by_label("Make something").click();
     h.run_steps(3);
-    h.get_by_label("What do you want to recreate?");
+    h.get_by_label("What should it be like?");
 }
 
 #[test]
@@ -4391,7 +4531,7 @@ fn a_new_project_can_start_in_a_folder_that_already_has_the_persons_files() {
     use product_craft_engine::workspace::{ExistingFiles, Workspace};
     use product_craft_ui_egui::state::Modal;
     let (d, mine) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    std::fs::write(mine.path().join("index.html"), "<p>hi</p>").unwrap();
+    std::fs::write(mine.path().join("notes.md"), "ideas").unwrap();
     let runs = StandIns::new();
     let (dir, r) = (d.path().to_path_buf(), runs.clone());
     let mut h = harness(move || stand_in_app(dir, &r));
@@ -4399,7 +4539,7 @@ fn a_new_project_can_start_in_a_folder_that_already_has_the_persons_files() {
     h.state_mut().state.make.request = "Add a contact form".into();
     product_craft_ui_egui::folders::picked(h.state_mut(), mine.path().to_path_buf());
     h.run_steps(3);
-    assert!(matches!(h.state().state.modal, Some(Modal::ExistingFiles)), "it asks what the files are");
+    assert!(matches!(h.state().state.modal, Some(Modal::ExistingFiles)), "nothing says they're a project: it asks what the files are");
     h.get_by_label("Don't ask again (you can change this in Settings)").click();
     h.run_steps(2);
     h.get_by_label("They're my app: edit them in place").click();
@@ -4410,11 +4550,10 @@ fn a_new_project_can_start_in_a_folder_that_already_has_the_persons_files() {
     h.get_by_label("Pick another folder…");
 
     h.state_mut().start_make();
-    assert!(wait(&mut h, |a| a.creating.is_none() && a.workspace.is_some()), "made on a worker");
-    let ws = Workspace::open(mine.path()).expect("the project is in the picked folder");
+    let ws = made(&mut h, &runs);
+    assert_eq!(ws.root, Workspace::open(mine.path()).expect("the project is in the picked folder").root);
     assert!(ws.manifest.app_in_root && ws.app_dir() == mine.path());
-    assert_eq!(std::fs::read_to_string(mine.path().join("index.html")).unwrap(), "<p>hi</p>");
-    assert_eq!(runs.started(), [mine.path().to_path_buf()]);
+    assert_eq!(std::fs::read_to_string(mine.path().join("notes.md")).unwrap(), "ideas");
     assert!(h.state().settings.project_folders.contains(&mine.path().to_path_buf()), "it stays in the list");
     assert!(wait(&mut h, |app| app.projects.iter().any(|w| w.root == mine.path())), "and is listed");
     assert_eq!(std::fs::read_dir(d.path()).map(|r| r.count()).unwrap_or(0), 0, "nothing in the projects folder");
@@ -4425,102 +4564,83 @@ fn a_new_project_can_start_in_a_folder_that_already_has_the_persons_files() {
     product_craft_ui_egui::folders::picked(h.state_mut(), other.path().to_path_buf());
     h.run_steps(2);
     assert!(h.state().state.modal.is_none() && h.state().state.make.existing == Some(ExistingFiles::Edit));
-    h.state_mut().pause();
-    assert!(runs.finish(mine.path()));
-    h.run_steps(2);
 }
 
-/// "Work on my project": the person's own folder, its files edited in place without a question,
-/// and the project named after it. An empty folder isn't taken; a folder that's a project opens.
+/// A project the person already has: its files are recognised and edited in place without a
+/// question or a word typed, and the project is named after its folder. An empty folder is only a
+/// place for something new; a folder that's a project opens.
 #[test]
-fn the_front_door_works_on_a_project_the_person_already_has() {
+fn the_create_screen_works_on_a_project_the_person_already_has() {
     use product_craft_ai::rebuild::StandIns;
-    use product_craft_engine::workspace::{ExistingFiles, TargetRef, Workspace};
+    use product_craft_engine::workspace::{ExistingFiles, TargetRef};
     let (d, mine, empty) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     std::fs::write(mine.path().join("index.html"), "<p>hi</p>").unwrap();
     let runs = StandIns::new();
     let (dir, r) = (d.path().to_path_buf(), runs.clone());
     let mut h = harness(move || stand_in_app(dir, &r));
+    h.state_mut().state.make = Default::default();
     h.run_steps(2);
-    h.state_mut().state.make.target = TargetRef::Website { url: "https://example.com".into() };
-    h.get_by_label("Work on my project").click();
-    h.run_steps(3);
-    assert!(h.state().state.make.mine && !h.state().state.make.look);
-    assert_eq!(h.state().state.make.target, TargetRef::None, "nothing to recreate");
-    h.get_by_label("Work on a project you already have");
-    h.state_mut().state.make.request = "Add a contact form".into();
+    product_craft_ui_egui::folders::picked(h.state_mut(), empty.path().to_path_buf());
     h.run_steps(2);
+    assert!(h.state().state.make.folder.is_some() && h.state().state.make.existing.is_none());
     h.get_by_label("Start").click();
     h.run_steps(2);
-    assert!(h.state().creating.is_none() && h.state().workspace.is_none(), "Start waits for a folder");
+    assert!(h.state().creating.is_none() && h.state().workspace.is_none(), "an empty folder doesn't say what to make");
 
-    product_craft_ui_egui::folders::picked_own(h.state_mut(), empty.path().to_path_buf());
-    h.run_steps(2);
-    assert!(h.state().state.make.folder.is_none(), "an empty folder has nothing to work on");
-    assert!(h.state().state.toasts.iter().any(|(text, err)| *err && text.contains("empty")));
-
-    product_craft_ui_egui::folders::picked_own(h.state_mut(), mine.path().to_path_buf());
+    product_craft_ui_egui::folders::picked(h.state_mut(), mine.path().to_path_buf());
     h.run_steps(3);
     assert!(h.state().state.modal.is_none(), "nothing asked: they're the app");
     assert_eq!(h.state().state.make.existing, Some(ExistingFiles::Edit));
     assert_eq!(h.state().settings.existing_files, None, "the answer in Settings is left alone");
+    h.get_by_label("your files there are the app, edited in place");
     h.get_by_label("Pick another folder…");
-
-    // Make never edits the folder picked here, and coming back asks for it again.
-    h.get_by_label("Make my own version").click();
+    // Its files say what it is, so words are only offered.
+    h.get_by_label("Add your own words or pictures (optional)").click();
     h.run_steps(3);
-    assert!(h.state().state.make.folder.is_none() && h.state().state.make.existing.is_none());
-    product_craft_ui_egui::folders::picked_own(h.state_mut(), mine.path().to_path_buf());
-    assert!(h.state().state.make.folder.is_none(), "a dialog that ends after leaving the door is dropped");
-    h.get_by_label("Work on my project").click();
-    h.run_steps(3);
-    h.get_by_label("Choose your project's folder…");
-    product_craft_ui_egui::folders::picked_own(h.state_mut(), mine.path().to_path_buf());
-    h.state_mut().state.make.request = "Link the footer to https://example.com".into();
+    assert!(h.get_by_role_and_label(egui::accesskit::Role::MultilineTextInput, "Say what you want").is_focused(), "ready to type in");
+    h.get_by_role_and_label(egui::accesskit::Role::MultilineTextInput, "Say what you want").type_text("Link the footer to https://example.com");
     h.run_steps(3);
     h.get_by_label("Start").click();
-    assert!(wait(&mut h, |a| a.creating.is_none() && a.workspace.is_some()), "made on a worker");
-    let ws = Workspace::open(mine.path()).expect("the project is the person's folder");
-    assert!(ws.manifest.app_in_root && ws.app_dir() == mine.path());
+    h.run_steps(1);
+    let ws = made(&mut h, &runs);
+    assert!(ws.root == mine.path() && ws.manifest.app_in_root && ws.app_dir() == mine.path());
     assert_eq!(ws.manifest.target, TargetRef::None, "an address in the request isn't an original");
+    assert_eq!(ws.manifest.request, "Link the footer to https://example.com");
     assert_eq!(ws.manifest.name, mine.path().file_name().unwrap().to_string_lossy(), "named after its folder");
     assert_eq!(std::fs::read_to_string(mine.path().join("index.html")).unwrap(), "<p>hi</p>");
-    assert_eq!(runs.started(), [mine.path().to_path_buf()]);
     assert_eq!(std::fs::read_dir(d.path()).map(|r| r.count()).unwrap_or(0), 0, "nothing in the projects folder");
 
-    // Back on the door, the same folder is a project now, so it opens.
-    h.state_mut().state.make.mine = true;
-    product_craft_ui_egui::folders::picked_own(h.state_mut(), mine.path().to_path_buf());
+    // The same folder is a project now, so it opens.
+    h.state_mut().state.screen = Screen::Home;
+    product_craft_ui_egui::folders::picked(h.state_mut(), mine.path().to_path_buf());
     h.run_steps(2);
     assert!(h.state().state.toasts.iter().any(|(text, err)| !*err && text.contains("already a project")));
-    h.state_mut().pause();
-    assert!(runs.finish(mine.path()));
-    h.run_steps(2);
+    assert_eq!(h.state().state.screen, Screen::Project);
 }
 
-/// A Godot project's files decide its engine: Start gets Godot, never the Unity that a request
-/// reading as a game would.
+/// A Godot project's files decide its engine: it's built with Godot, never with the Unity that a
+/// request reading as a game would get.
 #[test]
-fn work_on_my_project_builds_with_the_engine_its_folder_uses() {
-    use product_craft_engines::game::{Builder, Inventory};
-    use product_craft_ui_egui::state::Modal;
-    let mine = tempfile::tempdir().unwrap();
+fn a_project_the_person_already_has_keeps_the_engine_its_folder_uses() {
+    use product_craft_ai::rebuild::StandIns;
+    use product_craft_engines::game::Inventory;
+    let (d, mine) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     std::fs::write(mine.path().join("project.godot"), "").unwrap();
-    let mut h = harness_sized(egui::vec2(1280.0, 1120.0), || {
-        let mut a = demo::app(demo::engine(Mode::Beginner, true));
+    let runs = StandIns::new();
+    let (dir, r) = (d.path().to_path_buf(), runs.clone());
+    let mut h = harness_sized(egui::vec2(1280.0, 1120.0), move || {
+        let mut a = stand_in_app(dir, &r);
         a.game_engines = Some(Inventory::default());
         a
     });
     h.run_steps(3);
-    h.get_by_label("Work on my project").click();
-    h.run_steps(3);
-    product_craft_ui_egui::folders::picked_own(h.state_mut(), mine.path().to_path_buf());
+    product_craft_ui_egui::folders::picked(h.state_mut(), mine.path().to_path_buf());
     h.state_mut().state.make.request = "Fix my game's jump".into();
     h.run_steps(3);
     assert_eq!(h.state().state.make.folder_stack.as_deref(), Some("Godot"));
     h.get_by_label("Start").click();
-    h.run_steps(4);
-    assert_eq!(h.state().state.modal, Some(Modal::Engine(Builder::Godot)));
+    h.run_steps(1);
+    assert_eq!(made(&mut h, &runs).manifest.stack, "Godot");
 }
 
 #[test]
@@ -4646,7 +4766,6 @@ fn long_agent_answers_do_not_push_the_conversation_under_the_sidebar() {
 #[test]
 fn make_says_who_builds_and_a_picked_builder_stays_with_the_project() {
     use product_craft_ai::{BackendConfig, BackendKind, rebuild::StandIns};
-    use product_craft_engine::workspace::Workspace;
     let d = tempfile::tempdir().unwrap();
     let runs = StandIns::new();
     let (dir, r) = (d.path().to_path_buf(), runs.clone());
@@ -4669,12 +4788,7 @@ fn make_says_who_builds_and_a_picked_builder_stays_with_the_project() {
     assert_eq!(h.get_all_by_label("Built by").last().unwrap().value().as_deref(), Some("Claude Code"));
     h.state_mut().state.make.request = "A notes app".into();
     h.state_mut().start_make();
-    assert!(wait(&mut h, |a| a.creating.is_none() && a.workspace.is_some()));
-    let root = h.state().workspace.as_ref().unwrap().root.clone();
-    assert_eq!(Workspace::open(&root).unwrap().manifest.builder.as_deref(), Some("Claude Code"), "the project remembers it");
-    h.state_mut().pause();
-    assert!(runs.finish(&root));
-    h.run_steps(2);
+    assert_eq!(made(&mut h, &runs).manifest.builder.as_deref(), Some("Claude Code"), "the project remembers it");
 }
 
 #[test]
@@ -5589,7 +5703,7 @@ fn a_very_long_app_file_name_keeps_start_inside_the_window() {
 }
 
 /// Choosing who extracts right before Start (#1290's review): quick choices are saved in the order
-/// they were made, and the build waits until they're saved, so it uses the latest.
+/// they were made, and the project waits until they're saved, so it uses the latest.
 #[test]
 fn a_start_waits_for_the_ai_choices_being_saved() {
     use product_craft_ai::rebuild::StandIns;
@@ -5604,7 +5718,8 @@ fn a_start_waits_for_the_ai_choices_being_saved() {
                 name: name.into(),
                 kind: BackendKind::OpenaiCompatible,
                 model: "qwen".into(),
-                base_url: Some("http://localhost:11434/v1".into()),
+                // Nothing listens there.
+                base_url: Some("http://127.0.0.1:0/v1".into()),
                 ssh_host: None,
                 enabled: true,
             };
@@ -5626,7 +5741,7 @@ fn a_start_waits_for_the_ai_choices_being_saved() {
     assert!(wait(&mut h, |a| !a.roles_saving()), "saved");
     assert_eq!(h.state().hub.chosen(Role::Extractor).as_deref(), Some("Local two"), "the latest choice wins");
     assert_eq!(h.state().extractor.as_deref(), Some("Local two"));
-    assert!(wait(&mut h, |_| !runs.started().is_empty()), "the waiting Start built once they were saved");
+    assert_eq!(made(&mut h, &runs).manifest.request, "A notes app", "the waiting Start went on once they were saved");
 }
 
 /// A choice that can't be saved keeps a waiting Start from building with the old one.
@@ -6296,4 +6411,197 @@ fn saved_findings_are_browsed_and_asked_about_by_keyboard() {
         h.state().state.chat.iter().any(|i| matches!(i, ChatItem::User(t) if t.starts_with("What calls this?") && t.contains("Attached:"))),
         "the message shows its attachment"
     );
+}
+
+/// A project with an architecture and the named features, their specs approved.
+fn project_with_features(dir: &std::path::Path, features: &[&str]) -> product_craft_engine::workspace::Workspace {
+    use product_craft_engine::features;
+    use product_craft_engine::workspace::{TargetRef, Workspace};
+    let ws = Workspace::create(dir, "Shop", "A shop", TargetRef::None).unwrap();
+    let app = ws.app_dir();
+    for (path, text) in [
+        ("docs/architecture.md", "# Shop\n\n## Parts\n- src/ui/: screens. Uses: nothing\n\n## Libraries\n- react: the interface\n"),
+        ("src/ui/cart.ts", "export {};\n"),
+        ("src/old/prices.ts", "export {};\n"),
+    ] {
+        let file = app.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    for f in features {
+        features::set_status(&features::add(&app, f, None).unwrap(), features::FeatureStatus::Approved, false).unwrap();
+    }
+    ws
+}
+
+fn status_of(ws: &product_craft_engine::workspace::Workspace, feature: &str) -> product_craft_engine::features::FeatureStatus {
+    product_craft_engine::features::find(&ws.app_dir(), feature).unwrap().status
+}
+
+/// Nothing is built before the person approved how the project is put together, and they see what
+/// the code does against it before they can.
+#[test]
+fn features_are_built_only_once_the_architecture_is_approved() {
+    use product_craft_ai::rebuild::StandIns;
+    use product_craft_engine::architecture::ArchitectureStatus;
+    use product_craft_engine::features::FeatureStatus;
+    use product_craft_ui_egui::features_view::{TAB_CONVERSATION, TAB_DOCS};
+    let d = tempfile::tempdir().unwrap();
+    let ws = project_with_features(d.path(), &["Cart", "Orders"]);
+    let runs = StandIns::new();
+    let (dir, r) = (d.path().to_path_buf(), runs.clone());
+    let mut h = harness(move || stand_in_app(dir, &r));
+    h.state_mut().open_workspace(ws.clone());
+    settle(&mut h);
+    assert!(h.query_by_label("Build all (2)").is_none(), "nothing offers to build yet");
+    // Asked for in another way, it shows what has to be decided first.
+    h.state_mut().build_feature("cart".into());
+    settle(&mut h);
+    assert!(runs.started().is_empty() && status_of(&ws, "cart") == FeatureStatus::Approved);
+    assert_eq!(h.state().project_tab, TAB_DOCS);
+    h.get_by_label_contains("The code goes against it in 1 place(s)");
+    h.get_by_label("src/old/prices.ts is in no part");
+    h.get_by_label("Approve").click();
+    h.run_steps(1);
+    settle(&mut h);
+    h.get_by_label_contains("You approved it on");
+
+    h.state_mut().project_tab = TAB_CONVERSATION;
+    settle(&mut h);
+    h.get_by_label("Build all (2)").click();
+    assert!(wait(&mut h, |_| !runs.started().is_empty()));
+    assert_eq!((status_of(&ws, "cart"), status_of(&ws, "orders")), (FeatureStatus::Building, FeatureStatus::Queued));
+    // Changed behind the person's back: the next feature waits for them again.
+    let file = ws.app_dir().join("docs").join("architecture.md");
+    std::fs::write(&file, std::fs::read_to_string(&file).unwrap() + "- lodash: helpers\n").unwrap();
+    assert!(runs.finish(&ws.root));
+    h.run_steps(2);
+    settle(&mut h);
+    assert_eq!((runs.started().len(), status_of(&ws, "orders")), (1, FeatureStatus::Queued));
+    assert!(wait(&mut h, |app| app.facts.architecture.status == ArchitectureStatus::Changed));
+    h.run_steps(1);
+    h.get_by_label("Read the architecture and approve it").click();
+    h.run_steps(1);
+    settle(&mut h);
+    h.get_by_label("+ lodash: helpers");
+    h.get_by_label("Put the approved one back").click();
+    assert!(wait(&mut h, |_| runs.started().len() == 2), "the queue goes on by itself");
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("lodash"));
+    assert_eq!(status_of(&ws, "orders"), FeatureStatus::Building);
+    h.state_mut().pause();
+    assert!(runs.finish(&ws.root));
+    h.run_steps(2);
+}
+
+/// What passed in development goes in a release, and the person says how it did on their phone.
+#[test]
+fn a_release_is_made_from_what_passed_and_the_person_tries_it_on_their_phone() {
+    use product_craft_ai::rebuild::StandIns;
+    use product_craft_engine::features::{self, FeatureStatus};
+    use product_craft_engine::{CancelToken, architecture, releases};
+    let d = tempfile::tempdir().unwrap();
+    let mut ws = project_with_features(d.path(), &["Cart", "Orders"]);
+    architecture::approve(&mut ws, None).unwrap();
+    let app = ws.app_dir();
+    let set = |f: &str, s| features::set_status(&features::find(&app, f).unwrap(), s, false).unwrap();
+    set("cart", FeatureStatus::Done);
+    set("orders", FeatureStatus::Built);
+    let runs = StandIns::new();
+    let (dir, r) = (d.path().to_path_buf(), runs.clone());
+    let mut h = harness(move || {
+        let mut app = stand_in_app(dir, &r);
+        // The test tool itself is what keeps what the person says.
+        app.engine = product_craft_engine::Engine::shared(product_craft_engine::testing::session(), product_craft_ai::tools());
+        app
+    });
+    h.state_mut().open_workspace(ws.clone());
+    settle(&mut h);
+    assert!(h.query_by_label_contains("Make a release").is_none(), "Orders didn't pass its test: people would get it too");
+    set("orders", FeatureStatus::Done);
+    h.state_mut().refresh_side_panel();
+    assert!(wait(&mut h, |a| a.facts.features.iter().all(|f| f.status.tested())));
+    h.run_steps(2);
+    h.get_by_label("Make a release (2)").click();
+    assert!(wait(&mut h, |_| !runs.started().is_empty()));
+    // What its builder leaves: something for a phone, which nothing here opens.
+    std::fs::write(releases::making(&app).expect("it's being made").dir.join("shop.apk"), "the shop").unwrap();
+    releases::finish(&ws, &CancelToken::default()).unwrap();
+    assert!(runs.finish(&ws.root));
+    assert!(wait(&mut h, |a| a.facts.release.is_some() && !a.runs.is_busy(&ws.root)));
+    h.run_steps(2);
+    assert!(h.query_by_label("Make a release (2)").is_none() && h.query_by_label("Open the release").is_none());
+
+    let click = |h: &mut Harness<'static, CraftApp>, label: &str| {
+        h.get_by_label(label).click();
+        h.run_steps(3);
+    };
+    let fill = |h: &mut Harness<'static, CraftApp>, label: &str, text: &str| {
+        h.get_by_label(label).focus();
+        h.run_steps(1);
+        h.get_by_label(label).type_text(text);
+        h.run_steps(2);
+    };
+    click(&mut h, "I tried it");
+    click(&mut h, "Save");
+    assert!(h.state().state.modal.is_some(), "a try has to say what it was on");
+    fill(&mut h, "What you tried it on", "a phone");
+    click(&mut h, "Save");
+    assert!(wait(&mut h, |_| status_of(&ws, "cart") == FeatureStatus::Released && status_of(&ws, "orders") == FeatureStatus::Released));
+    assert!(features::find(&app, "cart").unwrap().last_release_test.is_some_and(|t| t.contains("on a phone")));
+
+    // A bug seen later is one feature's, and says what happened.
+    h.state_mut().project_tab = product_craft_ui_egui::features_view::TAB_FEATURES;
+    assert!(wait(&mut h, |a| a.facts.features.iter().all(|f| f.status == FeatureStatus::Released)));
+    h.run_steps(2);
+    click(&mut h, "Done (2)");
+    h.get_all_by_label("I tried it").next().unwrap().click();
+    h.run_steps(3);
+    fill(&mut h, "What you tried it on", "a phone");
+    click(&mut h, "Something is wrong");
+    click(&mut h, "Save");
+    assert!(h.state().state.modal.is_some(), "what is wrong has to be said");
+    fill(&mut h, "What went wrong", "The total is 0.");
+    click(&mut h, "Save");
+    assert!(wait(&mut h, |_| status_of(&ws, "cart") == FeatureStatus::Failing));
+    assert_eq!(status_of(&ws, "orders"), FeatureStatus::Released);
+}
+
+/// A build that needs another architecture stops and asks; the person's answer starts it again.
+#[test]
+fn answering_a_change_to_the_architecture_goes_on_with_the_feature_that_asked() {
+    use product_craft_ai::rebuild::StandIns;
+    use product_craft_engine::architecture;
+    use product_craft_engine::features::{self, FeatureStatus};
+    let d = tempfile::tempdir().unwrap();
+    for (button, listed) in [("Accept", true), ("Refuse", false)] {
+        let mut ws = project_with_features(d.path(), &["Cart"]);
+        architecture::approve(&mut ws, None).unwrap();
+        let app = ws.app_dir();
+        features::set_status(&features::find(&app, "cart").unwrap(), FeatureStatus::Blocked, false).unwrap();
+        let asked = app.join("docs").join("architecture-changes").join("cart.md");
+        std::fs::create_dir_all(asked.parent().unwrap()).unwrap();
+        std::fs::write(&asked, "# Keep the cart between visits\n\nThe cart is lost on reload.\n\n## Libraries\n- zustand: the cart's state\n").unwrap();
+        let runs = StandIns::new();
+        let (dir, r) = (d.path().to_path_buf(), runs.clone());
+        let mut h = harness(move || stand_in_app(dir, &r));
+        h.state_mut().open_workspace(ws.clone());
+        settle(&mut h);
+        h.get_by_label("Cart needs a change to the architecture");
+        h.get_by_label("+ zustand: the cart's state");
+        let reason = h.get_by_label("Why, or what to do instead (optional)");
+        reason.focus();
+        h.run_steps(1);
+        h.get_by_label("Why, or what to do instead (optional)").type_text("one store is enough");
+        h.run_steps(2);
+        h.get_by_label(button).click();
+        assert!(wait(&mut h, |_| !runs.started().is_empty()), "{button}: it goes on");
+        assert_eq!(status_of(&ws, "cart"), FeatureStatus::Building);
+        let ws = product_craft_engine::workspace::Workspace::open(&ws.root).unwrap();
+        assert_eq!(architecture::standing(&ws).architecture.libraries.iter().any(|l| l.name == "zustand"), listed, "{button}");
+        let kept = std::fs::read_to_string(if listed { architecture::path(&app) } else { asked }).unwrap();
+        assert!(kept.contains("one store is enough"), "{button}: the reason is kept: {kept}");
+        h.state_mut().pause();
+        assert!(runs.finish(&ws.root));
+        h.run_steps(2);
+    }
 }

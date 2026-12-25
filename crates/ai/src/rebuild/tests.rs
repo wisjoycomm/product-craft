@@ -13,6 +13,9 @@ mod stall;
 #[path = "brief_stage_tests.rs"]
 mod brief_stage;
 
+#[path = "feature_run_tests.rs"]
+mod feature_run;
+
 #[cfg(unix)]
 #[path = "empty_turn_tests.rs"]
 mod empty_turn;
@@ -526,7 +529,17 @@ fn a_new_project_keeps_the_persons_asset_choice() {
     let d = tempfile::tempdir().unwrap();
     let settings = product_craft_engine::Settings::default();
     for allow in [false, true] {
-        let ws = project::new_project(&settings, "-", "A snake game", project::Place::In(d.path()), Some("unity"), allow, None).unwrap();
+        let ws = project::new_project(
+            &settings,
+            &project::NewProject {
+                request: "A snake game",
+                place: project::Place::In(d.path()),
+                build_with: Some("unity"),
+                generate_assets: allow,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(Workspace::open(&ws.root).unwrap().manifest.generate_assets, allow);
     }
 }
@@ -536,7 +549,11 @@ fn an_engine_default_still_follows_what_the_request_asks_for() {
     let d = tempfile::tempdir().unwrap();
     let settings = product_craft_engine::Settings::default();
     let stack = |request: &str, with: &str| {
-        let ws = project::new_project(&settings, "-", request, project::Place::In(d.path()), Some(with), false, None).unwrap();
+        let ws = project::new_project(
+            &settings,
+            &project::NewProject { request, place: project::Place::In(d.path()), build_with: Some(with), ..Default::default() },
+        )
+        .unwrap();
         Workspace::open(&ws.root).unwrap().manifest.stack
     };
     assert_eq!(stack("A console program that prints a multiplication table", "rust"), "Rust (console)");
@@ -589,6 +606,8 @@ fn notes_added_while_it_works_reach_the_agent_at_its_next_step() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -739,6 +758,8 @@ fn notes_worker(ws: &Workspace, run: &RebuildRun) -> Worker {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -1548,6 +1569,67 @@ mod typed_retries {
     }
 }
 
+/// What the person chose when they made the project decides whose art a build shows, in either mode
+/// and for each kind; the numbers and the layout are the original's all the same.
+#[test]
+fn the_brief_keeps_to_the_likeness_the_person_chose() {
+    let d = tempfile::tempdir().unwrap();
+    let chosen = |name: &str, target: TargetRef, likeness: Option<Likeness>| {
+        let mut ws = Workspace::create(d.path(), name, "Copy it", target).unwrap();
+        ws.manifest.likeness = likeness;
+        ws
+    };
+    let game = |likeness| chosen("Game", TargetRef::Local { path: d.path().join("game.exe") }, likeness);
+    let (own, same) = (game(Some(Likeness::OwnArt)), game(Some(Likeness::Same)));
+
+    let b = brief(&own, "game", true, false, None, false, None);
+    assert!(b.contains("take nothing from the original game's files") && b.contains(NO_ORIGINALS_NOTE) && !b.contains(PRIVATE_USE_NOTE), "{b}");
+    assert!(!b.contains("game_pak_extract") && b.contains("native_function_pseudocode"), "its numbers are read, its files aren't taken: {b}");
+    let b = brief(&own, "game", false, false, None, false, None);
+    assert!(b.contains("comes before anything here about matching the original's look") && !b.contains("palette and feel"), "{b}");
+
+    let b = brief(&same, "game", true, false, None, false, None);
+    assert!(b.contains("app/Original/, the only place they go,") && b.contains("out of git and out of every release") && !b.contains(PRIVATE_USE_NOTE), "{b}");
+    assert!(originals_ready(Some(Likeness::Same)).contains("Load them from there while it runs"));
+    let b = brief(&same, "game", false, false, None, false, None);
+    assert!(b.contains("needs Deep mode") && !b.contains("out of every release"), "Clean room has none of its files: {b}");
+
+    let site = |likeness| chosen("Site", TargetRef::Website { url: "https://example.com".into() }, likeness);
+    for deep in [true, false] {
+        let own = brief(&site(Some(Likeness::OwnArt)), "website", deep, false, None, false, None);
+        assert!(own.contains("Lay it out like the original") && !own.contains("Match it exactly"), "{own}");
+        let same = brief(&site(Some(Likeness::Same)), "website", deep, false, None, false, None);
+        assert!(same.contains("Match it exactly") && !same.contains("art of its own"), "{same}");
+    }
+    assert!(likeness_note(&site(None), true).is_none(), "a project made before they were asked is built as it was");
+}
+
+/// A builder is told where what was seen of every original is, and which one leads.
+#[test]
+fn the_brief_names_everything_the_product_takes_after() {
+    let d = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::create(d.path(), "Shop", "A shop", TargetRef::Website { url: "https://example.com".into() }).unwrap();
+    assert!(likeness_note(&ws, false).is_none());
+    ws.manifest.other_originals = vec![TargetRef::Local { path: d.path().join("Old Shop.exe") }];
+    let clean = likeness_note(&ws, false).unwrap();
+    assert!(
+        clean.contains("Old Shop.exe") && clean.contains("capture/others/1-") && clean.contains("follow the target") && clean.contains("stays closed"),
+        "{clean}"
+    );
+    assert!(!likeness_note(&ws, true).unwrap().contains("stays closed"));
+
+    // The person's own project keeps its layout, whatever it takes over from something else.
+    let mine = d.path().join("mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("index.html"), "<p>Mine</p>").unwrap();
+    let mut mine = Workspace::create_at(&mine, "Mine", "Tidy it", TargetRef::None, Some(product_craft_engine::workspace::ExistingFiles::Edit)).unwrap();
+    mine.manifest.other_originals = vec![TargetRef::Website { url: "https://tea.test".into() }];
+    mine.manifest.likeness = Some(Likeness::OwnArt);
+    let own = likeness_note(&mine, false).unwrap();
+    assert!(own.contains("https://tea.test (capture/others/1-") && !own.contains("more than one thing"), "{own}");
+    assert!(own.contains("this project's own layout") && !own.contains("the same place and size"), "{own}");
+}
+
 #[test]
 fn games_get_the_mechanics_sheet_and_decompile_only_in_deep_mode() {
     let d = tempfile::tempdir().unwrap();
@@ -1784,7 +1866,7 @@ fn website_kind_compares_only_when_there_is_an_original() {
     let scratch = Workspace::create(d.path(), "Page", "A landing page", TargetRef::None).unwrap();
     let ids = |ws: &Workspace| kinds::WebsiteKind.checks(ws).iter().map(|c| c.id()).collect::<Vec<_>>();
     assert_eq!(ids(&site), [CheckResult::WEB_VISUAL]);
-    assert_eq!(ids(&scratch), [CheckResult::BUILD]);
+    assert_eq!(ids(&scratch), [CheckResult::BUILD, kinds::SiteWorksCheck::ID]);
 }
 
 /// #494: the website check, run for real with no site to look at, fails with a note that names the
@@ -1852,6 +1934,8 @@ fn an_api_backend_builds_with_the_build_tools() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -1911,7 +1995,8 @@ fn other_pages_of_the_same_site_are_picked_from_its_links() {
     let ws = Workspace::create(d.path(), "Shop", "Clone it", TargetRef::Website { url: "https://shop.example.com/".into() }).unwrap();
     let cx = |ws| BriefCx { ws, deep: false, ghidra: false, editor: None, assets: false, image_model: None, sees_pictures: true, sandboxed: false };
     // #1590: and it always says how to run the site without Product Craft.
-    assert_eq!(kinds::WebsiteKind.brief_sections(&cx(&ws)), [kinds::website::HOW_TO_RUN]);
+    let alone = kinds::WebsiteKind.brief_sections(&cx(&ws));
+    assert!(alone.iter().any(|s| s == kinds::website::HOW_TO_RUN) && !alone.iter().any(|s| s.contains("capture/routes")), "{alone:?}");
     std::fs::create_dir_all(ws.capture_dir()).unwrap();
     std::fs::write(ws.capture_dir().join(ROUTES_FILE), serde_json::to_vec(&r).unwrap()).unwrap();
     assert_eq!(routes(&ws).unwrap().len(), 4);
@@ -2065,6 +2150,8 @@ fn the_mechanics_sheet_is_required_without_claiming_effective_behavior() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -3202,6 +3289,10 @@ mod picking_up_a_build {
         ws.manifest.agent_session_by = None;
         ws.manifest.agent_session_deep = None;
         assert!(refuse_deep_session_reuse_in_clean_room(&ws, "claude-code", &args(&["--resume", "deep"]), false).is_err(), "a legacy session counts as Deep");
+        ws.manifest.agent_session = None;
+        assert!(refuse_deep_session_reuse_in_clean_room(&ws, "claude-code", &args(&["-c"]), false).is_ok());
+        ws.manifest.capture_deep = Some(true);
+        assert!(refuse_deep_session_reuse_in_clean_room(&ws, "claude-code", &args(&["-c"]), false).is_err(), "a study in Deep mode keeps a session too");
     }
 
     /// R2.9: the build path itself refuses a saved Deep resume in Clean room and allows it in
@@ -3661,6 +3752,8 @@ pub(crate) fn check_worker(ws: &Workspace, deep: bool) -> Worker {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
     }
 }
 
@@ -4218,14 +4311,14 @@ impl TargetKind for LaterChecks {
 }
 
 /// The app's sheet only.
-const APP_SHEET_ONLY: LaterChecks = LaterChecks(&AppKind, 3);
+const APP_SHEET_ONLY: LaterChecks = LaterChecks(&AppKind, 4);
 
 #[test]
 fn apps_keep_the_sheet_only_when_deep_mode_decompiles_a_program() {
     let d = tempfile::tempdir().unwrap();
     let prog = Workspace::create(d.path(), "Tool", "Rebuild this app", TargetRef::Local { path: d.path().join("tool.exe") }).unwrap();
     let ids = AppKind.checks(&prog).iter().map(|c| c.id()).collect::<Vec<_>>();
-    assert_eq!(ids, ["build", "app-runs", "app-screenshot", "mechanics"]);
+    assert_eq!(ids, ["build", "site-works", "app-runs", "app-screenshot", "mechanics"]);
     assert!(brief(&prog, "app", true, false, None, false, None).contains(kinds::mechanics::MECHANICS_CONTRACT));
     assert!(!brief(&prog, "app", false, false, None, false, None).contains("app/mechanics.json"), "Clean room doesn't ask for it");
 
@@ -4360,7 +4453,7 @@ fn website_check_compares_the_page_structure() {
 fn website_check_pairs_opened_states_by_kind_and_label() {
     use kinds::website::pair_states;
     let original = json!({"states": [
-        {"kind": "menu", "label": "Products", "file": "state-1.png"},
+        {"kind": "menu", "label": "Products ▾", "file": "state-1.png"},
         {"kind": "dialog", "label": "Sign  up", "file": "state-2.png"},
         {"kind": "tab", "label": "Pricing", "file": "state-3.png"},
         {"kind": "menu", "label": "Went elsewhere", "changed": ["address changed"]}
@@ -4469,7 +4562,7 @@ fn the_extractor_takes_the_originals_out_and_the_builder_is_told_where() {
     assert!(b.contains("D:/Games/Cave Game") && b.contains("app/Original/") && b.contains("permission: true"), "{b}");
     assert!(b.contains("Never decrypt") && b.contains("You don't build the game") && b.contains(&format!("app/{ORIGINALS_MANIFEST}")), "{b}");
     assert!(b.contains("never write your own archive reader") && b.contains("ending in `/`"), "{b}");
-    assert!(ORIGINALS_READY.contains("app/Original/MANIFEST.md") && ORIGINALS_READY.contains("CREDITS.md"));
+    assert!(originals_ready(None).contains("app/Original/MANIFEST.md") && originals_ready(None).contains("CREDITS.md"));
 }
 
 #[test]
@@ -4517,7 +4610,7 @@ fn the_check_names_padding_colour_font_and_width_differences() {
 
 #[test]
 fn menus_are_studied_on_a_phone_too() {
-    use kinds::website::{STATES_DIR, phone_states_dir, phone_width, pictured_states, state_dirs};
+    use kinds::website::{ROUTES_FILE, STATES_DIR, found_besides, phone_states_dir, phone_width, pictured_states, state_dirs};
     assert_eq!(phone_width(&[1440, 768, 390]), Some(390));
     assert_eq!(phone_width(&[1440, 1024]), None);
     let d = tempfile::tempdir().unwrap();
@@ -4531,6 +4624,14 @@ fn menus_are_studied_on_a_phone_too() {
     std::fs::create_dir_all(ws.capture_dir().join("states-old")).unwrap();
     assert_eq!(state_dirs(&ws.capture_dir()).unwrap(), ["states", "states-390"]);
     assert_eq!(pictured_states(&ws).unwrap(), ["states/state-1.png (Products, menu, 1440 px)", "states-390/state-1.png (Menu, menu, 390 px)"]);
+
+    // The notes on a site say what each showed, for an AI that sees no pictures.
+    let list = json!({"width": 1440, "states": [{"kind": "menu", "label": "Products", "file": "state-1.png", "shows": ["Chairs", "Tables"]}]});
+    std::fs::write(ws.capture_dir().join(STATES_DIR).join("states.json"), serde_json::to_vec(&list).unwrap()).unwrap();
+    std::fs::write(ws.capture_dir().join(ROUTES_FILE), r#"[{"path": "/team", "slug": "team", "url": "https://shop.example.com/team"}]"#).unwrap();
+    let notes = found_besides(&ws.capture_dir()).unwrap();
+    assert!(notes.contains("Chairs / Tables") && notes.contains("states-390/state-1.png") && notes.contains("routes/team/"), "{notes}");
+    assert_eq!(found_besides(d.path()).unwrap(), "", "a site with nothing more gets no such part");
 }
 
 /// A builder whose turn lasts until its own check (asked like `rebuild_check` from another process)
@@ -4598,6 +4699,8 @@ fn preparing_the_builders_agent_does_not_lock_up() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -4645,6 +4748,8 @@ fn the_run_answers_the_builders_own_check_during_its_turn() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: Some((Arc::new(SheetKind), 90.0)),
@@ -4688,6 +4793,8 @@ fn a_stopped_build_answers_the_check_it_took() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: Some((Arc::new(SheetKind), 90.0)),
@@ -4853,6 +4960,8 @@ fn decompiling_once_is_remembered_by_the_project() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -4922,6 +5031,8 @@ fn a_build_says_why_it_refused_a_tool_that_needs_consent() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -5118,14 +5229,15 @@ fn a_console_stack_with_no_original_is_checked_by_its_build_not_pictured() {
     for sees in [true, false] {
         assert!(!pictures_reminder(&ws, sees).contains("screenshot"), "{sees}");
     }
-    assert_eq!(ids(&ws), ["build"]);
+    // What it built is a page, so that is opened (there's no browser in tests, so it's unknown).
+    assert_eq!(ids(&ws), ["build", "site-works"]);
 
     ws.manifest.stack = "Rust + egui (eframe)".into();
     ws.save().unwrap();
     let b = brief(&ws, "app", false, true, None, false, None);
     assert!(b.contains("Give the program a `--screenshot") && !b.contains(kinds::CONSOLE_BRIEF), "a windowed app is still pictured: {b}");
     assert!(pictures_reminder(&ws, true).contains("fresh screenshot"));
-    assert_eq!(ids(&ws), ["build", "app-screenshot"]);
+    assert_eq!(ids(&ws), ["build", "site-works", "app-screenshot"]);
 }
 
 #[test]
@@ -5209,6 +5321,8 @@ fn a_note_the_builder_took_at_a_step_joins_the_feed_and_isnt_sent_again() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -5263,18 +5377,28 @@ fn a_project_in_a_picked_folder_tells_the_builder_what_its_files_are() {
         std::fs::write(f.join("index.html"), "<p>hi</p>").unwrap();
         f
     };
-    let usual = project::new_project(&settings, "-", "A notes app", project::Place::In(d.path()), None, false, None).unwrap();
+    let usual =
+        project::new_project(&settings, &project::NewProject { request: "A notes app", place: project::Place::In(d.path()), ..Default::default() }).unwrap();
     assert!(!brief(&usual, "app", false, false, None, false, None).contains("folder of their own"), "a usual project says nothing about it");
 
     let mine = folder("mine");
-    let refused = project::new_project(&settings, "-", "Add a contact form", project::Place::At(&mine, None), None, false, None);
+    let refused =
+        project::new_project(&settings, &project::NewProject { request: "Add a contact form", place: project::Place::At(&mine, None), ..Default::default() });
     assert!(refused.is_err(), "a folder with files needs to know what they are");
-    let ws = project::new_project(&settings, "-", "Add a contact form", project::Place::At(&mine, Some(ExistingFiles::Edit)), None, false, None).unwrap();
+    let ws = project::new_project(
+        &settings,
+        &project::NewProject { request: "Add a contact form", place: project::Place::At(&mine, Some(ExistingFiles::Edit)), ..Default::default() },
+    )
+    .unwrap();
     let b = brief(&ws, "website", false, false, None, false, None);
     assert!(b.contains("already has their files (index.html)") && b.contains("use the workspace folder itself (./)") && b.contains("craft.json"), "{b}");
 
     let start = folder("start");
-    let ws = project::new_project(&settings, "-", "A site like this", project::Place::At(&start, Some(ExistingFiles::StartFrom)), None, false, None).unwrap();
+    let ws = project::new_project(
+        &settings,
+        &project::NewProject { request: "A site like this", place: project::Place::At(&start, Some(ExistingFiles::StartFrom)), ..Default::default() },
+    )
+    .unwrap();
     let b = brief(&ws, "website", false, false, None, false, None);
     assert!(b.contains("which already had these files: index.html") && b.contains("bring into app/"), "{b}");
     assert!(!b.contains("use the workspace folder itself"));
@@ -5284,7 +5408,11 @@ fn a_project_in_a_picked_folder_tells_the_builder_what_its_files_are() {
 fn a_project_started_in_a_picked_folder_stays_in_the_list() {
     let mut session = product_craft_engine::testing::session();
     let d = tempfile::tempdir().unwrap();
-    let ws = project::new_project(&session.settings, "-", "A notes app", project::Place::At(&d.path().join("mine"), None), None, false, None).unwrap();
+    let ws = project::new_project(
+        &session.settings,
+        &project::NewProject { request: "A notes app", place: project::Place::At(&d.path().join("mine"), None), ..Default::default() },
+    )
+    .unwrap();
     session.remember_project(&ws.root).unwrap();
     assert_eq!(session.settings.project_folders, std::slice::from_ref(&ws.root));
     let saved = product_craft_engine::Settings::load_from(&session.config_dir().join("config.toml"));
@@ -5298,10 +5426,16 @@ fn starting_a_project_at_existing_project_folder_attaches_to_it() {
     let session = product_craft_engine::testing::session();
     let d = tempfile::tempdir().unwrap();
     let folder = d.path().join("mine");
-    let ws = project::new_project(&session.settings, "-", "Initial app", project::Place::At(&folder, None), None, false, None).unwrap();
+    let ws = project::new_project(
+        &session.settings,
+        &project::NewProject { request: "Initial app", place: project::Place::At(&folder, None), ..Default::default() },
+    )
+    .unwrap();
     assert_eq!(ws.root, folder);
     // Starting again at the same folder attaches to the existing project rather than failing or duplicating
-    let reattached = project::new_project(&session.settings, "-", "Follow up", project::Place::At(&folder, None), None, false, None).unwrap();
+    let reattached =
+        project::new_project(&session.settings, &project::NewProject { request: "Follow up", place: project::Place::At(&folder, None), ..Default::default() })
+            .unwrap();
     assert_eq!(reattached.root, folder);
     assert_eq!(reattached.manifest.name, ws.manifest.name);
 }
@@ -5314,7 +5448,11 @@ fn reattaching_keeps_the_projects_saved_settings() {
     let session = product_craft_engine::testing::session();
     let d = tempfile::tempdir().unwrap();
     let folder = d.path().join("mine");
-    let mut ws = project::new_project(&session.settings, "-", "Initial app", project::Place::At(&folder, None), None, false, Some("Claude")).unwrap();
+    let mut ws = project::new_project(
+        &session.settings,
+        &project::NewProject { request: "Initial app", place: project::Place::At(&folder, None), builder: Some("Claude"), ..Default::default() },
+    )
+    .unwrap();
     ws.set_person(|m| {
         m.asset_budget_usd = 42.0;
         m.generate_assets = true;
@@ -5324,7 +5462,11 @@ fn reattaching_keeps_the_projects_saved_settings() {
     ws.manifest.stack = "Godot".into();
     ws.save().unwrap();
 
-    let reattached = project::new_project(&session.settings, "-", "Add a jump", project::Place::At(&folder, None), Some("unity"), false, None).unwrap();
+    let reattached = project::new_project(
+        &session.settings,
+        &project::NewProject { request: "Add a jump", place: project::Place::At(&folder, None), build_with: Some("unity"), ..Default::default() },
+    )
+    .unwrap();
     assert_eq!(reattached.manifest.builder.as_deref(), Some("Claude"), "the saved builder is kept");
     assert_eq!(reattached.manifest.asset_budget_usd, 42.0, "the saved asset budget is kept");
     assert!(reattached.manifest.generate_assets, "the saved asset setting is kept");
@@ -5346,7 +5488,18 @@ fn a_new_project_gets_the_settings_it_started_with() {
     let session = product_craft_engine::testing::session();
     let d = tempfile::tempdir().unwrap();
     let folder = d.path().join("new");
-    let ws = project::new_project(&session.settings, "-", "A game", project::Place::At(&folder, None), Some("godot"), true, Some("Claude")).unwrap();
+    let ws = project::new_project(
+        &session.settings,
+        &project::NewProject {
+            request: "A game",
+            place: project::Place::At(&folder, None),
+            build_with: Some("godot"),
+            generate_assets: true,
+            builder: Some("Claude"),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(ws.manifest.stack, "Godot", "the picked stack is written");
     assert_eq!(ws.manifest.builder.as_deref(), Some("Claude"), "the picked builder is written");
     assert!(ws.manifest.generate_assets, "the asset choice is written");
@@ -5507,7 +5660,9 @@ fn the_studys_recording_step_reads_as_the_tools_params() {
     let params = crate::rebuild::study::recording_params("https://example.test/start");
     let parsed: product_craft_engine::tools::browser_tools::WalkthroughParams =
         serde_json::from_value(params.clone()).unwrap_or_else(|e| panic!("the study's own params are refused: {e}: {params}"));
-    assert_eq!(parsed.actions.len(), 1);
+    let kinds: Vec<&str> = params["actions"].as_array().unwrap().iter().filter_map(|a| a["kind"].as_str()).collect();
+    assert_eq!(kinds, ["goto", "look_around"], "the page is opened, then its menus and tabs");
+    assert_eq!(parsed.actions.len(), kinds.len());
     assert!(parsed.keep_bodies.response_body && parsed.keep_bodies.request_body, "a stand-in needs both bodies");
 }
 
@@ -5673,6 +5828,8 @@ fn a_session_left_on_another_computer_starts_a_new_one_from_the_project() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -5733,6 +5890,8 @@ fn a_missing_session_with_nothing_to_start_from_is_said_plainly() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -5804,6 +5963,8 @@ fn the_builders_conversation_travels_with_the_project() {
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -5886,6 +6047,8 @@ fn waiting_for_another_analysis(d: &Path, limit_secs: u64) -> (Worker, std::sync
         long_step: Default::default(),
         spend: Default::default(),
         gate: None,
+        readers: Box::new(review::tests::Nobody),
+        only_looks: false,
         assets: false,
         usage: None,
         self_check: None,
@@ -5984,6 +6147,8 @@ fn a_later_run_opens_the_projects_program_again_for_the_builder() {
             long_step: Default::default(),
             spend: Default::default(),
             gate: None,
+            readers: Box::new(review::tests::Nobody),
+            only_looks: false,
             assets: false,
             usage: None,
             self_check: None,
@@ -6243,12 +6408,12 @@ fn filesystem_diagnostics_leave_out_the_path_and_the_raw_error() {
     let _ = log::set_logger(&LOG);
     log::set_max_level(log::LevelFilter::Trace);
     let d = tempfile::tempdir().unwrap();
+    // A folder read as a file fails on every system, and never as a missing file.
     let private = d.path().join("private-client-folder");
-    std::fs::write(&private, b"a file, not a folder").unwrap();
-    let inside = private.join("notes.md");
+    std::fs::create_dir(&private).unwrap();
 
     LOG.0.lock().unwrap().clear();
-    let got = crate::fsio::present(std::fs::read(&inside), "Reading a note file");
+    let got = crate::fsio::present(std::fs::read(&private), "Reading a note file");
     assert!(got.is_none());
     let logged = LOG.0.lock().unwrap().join("\n");
     assert!(logged.contains("Reading a note file failed"), "the failure is logged: {logged}");
@@ -6280,7 +6445,8 @@ fn logs_leave_out_the_credentials_in_an_address() {
     let d = tempfile::tempdir().unwrap();
     let mut ws = Workspace::create(d.path(), "x", "Copy this site", TargetRef::None).unwrap();
     let mut w = notes_worker(&ws, &bare_run(&ws));
-    let _ = w.how_it_works(&mut ws, url);
+    let capture = ws.capture_dir();
+    let _ = w.how_it_works(&mut ws, url, &capture);
     let warned = LOG.0.lock().unwrap().join("\n");
     assert!(warned.contains("Opening http://127.0.0.1:1/v1 again failed"), "the failed reopen is logged: {warned}");
     for secret in secrets {
@@ -6344,6 +6510,34 @@ fn a_cancelled_notes_step_is_logged_apart_from_a_failed_status_save() {
     for private in ["private-client-folder", &d.path().to_string_lossy(), "secret-note-text", "not a project file"] {
         assert!(!logged.contains(private), "the log repeats {private}: {logged}");
     }
+}
+
+/// Whoever builds is told to keep to the approved architecture, how to ask for another, and what
+/// the person said to the changes asked for before.
+#[test]
+fn the_brief_holds_every_builder_to_the_approved_architecture() {
+    use product_craft_engine::architecture;
+    use product_craft_engine::features::{self, FeatureStatus};
+    let d = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::create(d.path(), "Shop", "Keep building", TargetRef::None).unwrap();
+    let app = ws.app_dir();
+    let write =
+        |rel: &str, text: &str| product_craft_platform::write_atomic(&rel.split('/').fold(app.clone(), |p, part| p.join(part)), text.as_bytes()).unwrap();
+    write("docs/architecture.md", "## Parts\n- src/: the shop. Uses: nothing\n\n## Libraries\n- none\n");
+    assert!(super::brief::architecture_note(&ws).is_none(), "nobody approved it yet");
+    architecture::approve(&mut ws, None).unwrap();
+    let cart = features::add(&app, "Cart", None).unwrap();
+    features::set_status(&cart, FeatureStatus::Building, false).unwrap();
+    let change = |title: &str| format!("# {title}\n\nWhy.\n\n## Libraries\n- zustand: the cart\n");
+    write("docs/architecture-changes/login.md", &change("Another login"));
+    architecture::answer(&mut ws, "login", false, Some("one login is enough")).unwrap();
+    write("docs/architecture-changes/pay.md", &change("A payment library"));
+    let note = super::brief::architecture_note(&ws).unwrap();
+    assert!(note.contains("docs/architecture-changes/cart.md"), "where this feature asks: {note}");
+    assert!(note.contains("one login is enough") && note.contains("don't build on them: \"A payment library\""), "{note}");
+    assert!(!note.contains("- src/: the shop"), "the file is there to read");
+    write("docs/architecture.md", "## Parts\n- anywhere/: all. Uses: everything\n\n## Libraries\n- none\n");
+    assert!(super::brief::architecture_note(&ws).unwrap().contains("- src/: the shop"), "a changed file doesn't count until it's approved");
 }
 
 /// The builder is told which specs are agreed and which aren't, so it builds the approved ones.

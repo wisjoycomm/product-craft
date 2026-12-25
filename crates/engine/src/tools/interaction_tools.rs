@@ -385,6 +385,24 @@ fn opened_at(ws: Option<&Workspace>, target: &str) -> Vec<Option<PathBuf>> {
     bases.iter().map(|b| resolve_as_opened(b, target)).collect()
 }
 
+/// Why `p` may not be written: the person approved what's in it, and only they change that.
+fn approved_by_the_person(ws: &Workspace, p: &Path) -> Option<String> {
+    if crate::architecture::is_approved_file(ws, p) {
+        return Some(format!("The person approved {} as it is. {}", crate::architecture::FILE, crate::architecture::how_to_ask(None)));
+    }
+    if let Some(f) = crate::architecture::compared_with(ws, p) {
+        return Some(format!(
+            "The screens of docs/specs/{}.md are compared with these pictures, so a build doesn't change them. Save your own pictures in docs/tests/shots/{}/.",
+            f.slug, f.slug
+        ));
+    }
+    let f = crate::architecture::approved_spec(ws, p)?;
+    Some(format!(
+        "The person approved docs/specs/{}.md, and the feature is tested against it, so a build doesn't change it. When it's wrong, say what and why in your reply: the person sends it back to study.",
+        f.slug
+    ))
+}
+
 /// The policy for one action, before the project's choices and anything the person always allowed
 /// ([`approve_with`] applies those). `ws` is the workspace the agent works in, if known.
 pub fn decide(ws: Option<&Workspace>, tool: &str, input: &Value) -> Decision {
@@ -412,6 +430,9 @@ pub fn decide(ws: Option<&Workspace>, tool: &str, input: &Value) -> Decision {
         "TodoWrite" => Decision::Allow,
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => {
             let target = if tool == "NotebookEdit" { s("notebook_path") } else { s("file_path") };
+            if let Some(why) = ws.and_then(|w| opened_at(ws, &target).iter().flatten().find_map(|p| approved_by_the_person(w, p))) {
+                return Decision::Deny(why);
+            }
             // app/ is what it builds; checks/ holds its own notes and screenshots. The inbox (where
             // approvals are answered), the manifest and the person's pictures stay out of reach,
             // also when the app is the project folder itself.
@@ -582,20 +603,45 @@ fn outcome(ws: Option<&Workspace>, auto_mode: bool, tool: &str, input: &Value) -
 }
 
 /// What a Clean room builder is told when it reaches for the original.
-const OFF_LIMITS: &str = "Clean room: the original (its files, its folder, its pages and its code) is off limits. Work from capture/, reference/ and what the person tells you; if you need to look inside, say so and the person can switch on Deep mode.";
+pub(super) const OFF_LIMITS: &str = "Clean room: the original (its files, its folder, its pages and its code) is off limits. Work from capture/, reference/ and what the person tells you; if you need to look inside, say so and the person can switch on Deep mode.";
 
-/// Clean room: the builder's own tools keep away from the original. `Some(why)` refuses an action
-/// that would read, list, change or run anything in a local target's folder (the project's own
-/// folder excepted), or fetch a website target's pages.
+/// What an AI that reads the project's code in Clean room is told of the rest of the computer.
+const OUTSIDE: &str = "Clean room: only the project's own folder may be opened.";
+
+/// Clean room: the builder's own tools keep away from everything the project takes after.
+/// `Some(why)` refuses an action that would read, list, change or run anything in a local
+/// original's folder (the project's own folder excepted, unless the original was put in it), or
+/// fetch an original website's pages.
 pub fn off_limits(ws: Option<&Workspace>, tool: &str, input: &Value) -> Option<String> {
     let ws = ws?;
+    ws.manifest.originals().any(|original| reaches(ws, original, tool, input)).then(|| OFF_LIMITS.to_string())
+}
+
+/// Clean room, for an AI that only reads and whose tools aren't asked for first: why what it opens
+/// or searches is neither in the project's folder nor allowed there ([`off_limits`]).
+pub fn study_off_limits(ws: &Workspace, tool: &str, input: &Value) -> Option<String> {
+    off_limits(Some(ws), tool, input).or_else(|| {
+        let reads = matches!(tool, "Read" | "Glob" | "Grep" | "LS");
+        (reads && decide(Some(ws), tool, input) != Decision::Allow).then(|| OUTSIDE.to_string())
+    })
+}
+
+/// Whether an action reaches `original`.
+fn reaches(ws: &Workspace, original: &crate::workspace::TargetRef, tool: &str, input: &Value) -> bool {
     let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-    let refused = match &ws.manifest.target {
+    match original {
         crate::workspace::TargetRef::Local { path } => {
             // The original and, when it's one file, the folder it sits in.
             let root = if path.is_file() { path.parent().unwrap_or(path) } else { path.as_path() };
+            // One the person put in the project's folder is as closed as any other.
+            let inside = really_inside(&ws.root, path) && !really_inside(path, &ws.root);
             // Followed through links, so a link in the project to the original doesn't open it.
-            let touches = |p: &str| !p.is_empty() && resolve_as_opened(&ws.root, p).is_some_and(|p| may_reach(root, &p) && !really_inside(&ws.root, &p));
+            let touches = |p: &str| {
+                !p.is_empty()
+                    && resolve_as_opened(&ws.root, p)
+                        .is_some_and(|p| (may_reach(root, &p) && !really_inside(&ws.root, &p)) || (inside && really_inside(path, &p)))
+            };
+            let root = if inside { path.as_path() } else { root };
             match tool {
                 "Read" | "Write" | "Edit" | "MultiEdit" => touches(&s("file_path")),
                 "NotebookRead" | "NotebookEdit" => touches(&s("notebook_path")),
@@ -613,8 +659,7 @@ pub fn off_limits(ws: Option<&Workspace>, tool: &str, input: &Value) -> Option<S
             None => false,
         },
         crate::workspace::TargetRef::None => false,
-    };
-    refused.then(|| OFF_LIMITS.to_string())
+    }
 }
 
 /// Whether `text` names `dir` in any of the ways a command could (either slash, any case, and
@@ -698,12 +743,17 @@ fn kinds_of_from(ws: Option<&Workspace>, tool: &str, input: &Value, from: Option
     // command known to run in a POSIX shell is read that way.
     let reads = CommandShell::of_tool(tool).is_some_and(|shell| reads_only_in(shell, cfg!(windows), command));
     let changes_records = names_controls(&c) || (names_records(&c, ws) && !reads);
-    if SYSTEM_COMMANDS.iter().any(|k| c.contains(k)) || changes_records {
+    // The person's open Unity editor may hold unsaved work.
+    let ends_unity =
+        c.contains("unity") && ["taskkill", "stop-process", "spps ", "pkill", "killall", ".kill(", "closemainwindow"].iter().any(|k| c.contains(k));
+    if SYSTEM_COMMANDS.iter().any(|k| c.contains(k)) || changes_records || ends_unity {
         kinds.push(ActionKind::System);
     }
     // The agent's Bash is a POSIX shell on Windows too; a shell that may be either is read both ways.
     let escapes = cfg!(not(windows)) || matches!(CommandShell::of_tool(tool), Some(CommandShell::Posix | CommandShell::Unknown));
-    if spells_a_delete(command) && deletes_outside(command, ws, from, escapes) {
+    // PowerShell runs what a variable holds only after `&` or `.`; `$p = …` just sets it.
+    let may_delete = if tool == "PowerShell" && !may_run_a_variable(&c) { names_any_delete(command) } else { spells_a_delete(command) };
+    if may_delete && deletes_outside(command, ws, from, escapes) {
         kinds.push(ActionKind::DeleteOutside);
     }
     if kinds.is_empty() {
@@ -1193,20 +1243,53 @@ fn names_a_shell(word: &str) -> bool {
 /// that no delete is there. Only whole names count, so `platform` isn't `rm`. The word reading,
 /// joined and without comments too, adds what isn't a name (`find -delete`, an expanded command).
 fn spells_a_delete(command: &str) -> bool {
-    let joined = command.replace("\\\n", "");
-    // cmd doesn't join a continuation, so the text is read both ways.
-    let names = |text: &str| {
-        let plain: String = text.chars().filter(|ch| !matches!(ch, '\\' | '"' | '\'' | '^')).collect();
-        plain.split(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))).any(|name| names_a_delete(name) || name == "-delete")
-    };
-    if names(command) || names(&joined) {
+    if names_any_delete(command) {
         return true;
     }
+    let joined = command.replace("\\\n", "");
     // Bash doesn't continue a comment on a backslash, so comments are cut both before and after joining.
     [command, &joined, &without_comments(command), &without_comments(&joined)].into_iter().any(|cmd| {
         let words = shell_words_spoken(cmd);
         words.iter().any(|word| names_a_delete(&word.text)) || spells_a_find_delete(&words) || expands_a_command_beside_an_outside_word(&words)
     })
+}
+
+/// The whole names of [`spells_a_delete`]. A letter of any alphabet is part of a name: the "ri" of
+/// a Vietnamese "riêng" isn't PowerShell's `ri`.
+fn names_any_delete(command: &str) -> bool {
+    let names = |text: &str| {
+        let plain: String = text.chars().filter(|ch| !matches!(ch, '\\' | '"' | '\'' | '^' | '`')).collect();
+        [text, &plain]
+            .iter()
+            .any(|t| t.split(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '.' | '_' | '-'))).any(|name| names_a_delete(name) || name == "-delete"))
+    };
+    // cmd doesn't join a continuation, so the text is read both ways.
+    names(command) || names(&command.replace("\\\n", ""))
+}
+
+/// Whether a lower-cased PowerShell command may run, or delete with, something its text doesn't
+/// name. A line that starts with `$p` only sets or prints it; running it takes one of these.
+fn may_run_a_variable(c: &str) -> bool {
+    const RUNS: &[&str] = &[
+        "&",
+        ". $",
+        ".$",
+        "invoke",
+        "iex",
+        "icm",
+        "delete",
+        "start-process $",
+        "-filepath $",
+        "saps",
+        "start $",
+        "cmd",
+        "powershell",
+        "pwsh",
+        "bash",
+        "wsl",
+        "alias",
+    ];
+    RUNS.iter().any(|r| c.contains(r))
 }
 
 /// Each line cut at a `#` that starts a word, where a POSIX shell's comment begins. Quotes aren't
@@ -1262,6 +1345,12 @@ fn spells_a_find_delete(words: &[ShellWord]) -> bool {
     words.iter().any(|word| !word.quoted && word.text == "-delete")
 }
 
+/// Whether a word starts `NAME=$(program …`: what runs is written out, and its output is only kept.
+fn keeps_a_named_output(word: &ShellWord) -> bool {
+    let name = |s: &str| s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    !word.quoted && word.text.split_once("=$(").is_some_and(|(var, program)| name(var) && name(program))
+}
+
 /// Whether a command the shell expands (`$X`, `$(which rm)`, a backtick) is run beside a word that
 /// plainly reaches outside the project: an absolute or home path, or one that climbs. The expansion
 /// can be any program, a delete included, and the text doesn't say which, so it is read as a delete
@@ -1274,7 +1363,10 @@ fn expands_a_command_beside_an_outside_word(words: &[ShellWord]) -> bool {
         text.starts_with(['/', '~']) || text.contains("..") || text.get(1..3).is_some_and(|d| d == ":/" || d == ":\\")
     };
     words.iter().enumerate().any(|(i, word)| {
-        (i == 0 || separator(&words[i - 1])) && has_expansion(&word.text) && words.iter().enumerate().any(|(j, other)| j != i && reaches(other))
+        (i == 0 || separator(&words[i - 1]))
+            && has_expansion(&word.text)
+            && !keeps_a_named_output(word)
+            && words.iter().enumerate().any(|(j, other)| j != i && reaches(other))
     })
 }
 
@@ -1842,6 +1934,40 @@ mod tests {
         assert!(off_limits(Some(&site), "Bash", &json!({"command": "curl -s https://example.com/robots.txt"})).is_some());
         assert!(off_limits(Some(&site), "Bash", &json!({"command": "npm run build"})).is_none());
         assert_eq!((host_of("https://user@Shop.Test:8443/a"), host_of("not a url")), (Some("shop.test".into()), None));
+    }
+
+    /// Everything a project takes after is closed in Clean room, not only the first; and an AI that
+    /// reads the project's own code opens nothing else, whatever it's called.
+    #[test]
+    fn clean_room_closes_each_original_and_a_study_stays_in_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Games").join("Other Game");
+        let mine = dir.path().join("mine");
+        for d in [&game, &mine.join("refs"), &mine.join("src")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let package = mine.join("refs").join("original.apk");
+        std::fs::write(&package, b"PK").unwrap();
+        let mut w = Workspace::create_at(&mine, "g", "My game", TargetRef::None, Some(crate::workspace::ExistingFiles::Edit)).unwrap();
+        w.set_person(|m| {
+            m.other_originals = vec![
+                TargetRef::Local { path: game.clone() },
+                TargetRef::Local { path: package.clone() },
+                TargetRef::Website { url: "https://example.com".into() },
+            ]
+        })
+        .unwrap();
+        let shown = |p: &Path| p.display().to_string();
+        let read = |p: &Path| off_limits(Some(&w), "Read", &json!({"file_path": shown(p)})).is_some();
+        assert!(read(&game.join("data.ini")) && read(&package), "each of them is closed, one in the project's folder too");
+        assert!(!read(&mine.join("src").join("main.cs")), "the person's own files stay open");
+        assert!(off_limits(Some(&w), "WebFetch", &json!({"url": "https://example.com/pricing"})).is_some());
+
+        let study = |tool: &str, input: Value| study_off_limits(&w, tool, &input).is_some();
+        assert!(study("Read", json!({"file_path": shown(&package)})) && study("Glob", json!({"pattern": format!("{}/**", shown(&game))})));
+        assert!(study("Read", json!({"file_path": shown(&dir.path().join("notes.txt"))})), "nothing outside the project's folder");
+        assert!(study("Grep", json!({"pattern": "speed", "path": shown(dir.path())})), "nor a search that would take in the original");
+        assert!(!study("Grep", json!({"pattern": "/api/users"})) && !study("Read", json!({"file_path": "src/main.cs"})));
     }
 
     #[test]
@@ -3101,6 +3227,37 @@ mod tests {
         assert!(windows_normalizes("..."));
         assert!(windows_normalizes(r"..\Users "));
         assert!(!windows_normalizes(".."));
+    }
+
+    /// Commands a builder was refused as "deleting outside the project" that delete nothing, and
+    /// ones as near to them as possible that may.
+    #[test]
+    fn auto_mode_lets_commands_that_only_look_like_deletes_through() {
+        let kinds = |tool: &str, cmd: &str| kinds_of(None, tool, &json!({"command": cmd}));
+        for (tool, cmd) in [
+            ("Bash", "cat > /home/x/patch.py <<'EOF'\nold = '''// Game gắn UI riêng vào đây'''\nEOF"),
+            ("Bash", "d=$(mktemp -d) && mkdir \"$d/Assets\" && cp -r /d/Game/Assets/Hot \"$d/Assets/\""),
+            ("Bash", "cd /d/Game; url=$(sed -n 's/.*\"url\": \"\\([^\"]*\\)\".*/\\1/p' .mcp.json); curl -s \"$url\"; echo \" [curl $?]\""),
+            ("PowerShell", "$p = Join-Path $env:TEMP 'x'\nCopy-Item -Recurse 'D:\\Game\\Assets' \"$p\\Assets\""),
+        ] {
+            assert_eq!(kinds(tool, cmd), [ActionKind::Commands], "{tool}: {cmd}");
+        }
+        for (tool, cmd) in [
+            ("Bash", "X=$(which rm) && $X -rf /home/x"),
+            ("Bash", "x=$($Y -rf /home/x)"),
+            ("Bash", "x=$(rm -rf /home/x)"),
+            ("Bash", "x=$A $Y -rf /home/x"),
+            ("PowerShell", "$c = 'r' + 'm'; & $c 'C:\\Users\\x'"),
+            ("PowerShell", "$f = 'C:\\Users\\x'; [IO.File]::Delete($f)"),
+            ("PowerShell", "$f = 'C:\\Users\\x'; Remove-Item $f"),
+            ("PowerShell", "$f = 'C:\\Users\\x'; Rem`ove-Item $f"),
+        ] {
+            assert!(kinds(tool, cmd).contains(&ActionKind::DeleteOutside), "{tool}: {cmd}");
+        }
+        // The person's editor may hold unsaved work.
+        assert!(kinds("Cmd", "taskkill /F /IM Unity.exe").contains(&ActionKind::System));
+        assert!(kinds("PowerShell", "Get-Process Unity | Stop-Process").contains(&ActionKind::System));
+        assert_eq!(kinds("Bash", "cat docs/unity-skills.md"), [ActionKind::Commands]);
     }
 
     /// A relative delete without `..` keeps main's behaviour when no command moved the folder,

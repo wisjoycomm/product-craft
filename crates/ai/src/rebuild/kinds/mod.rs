@@ -5,6 +5,7 @@
 
 pub mod a11y_floor;
 mod app;
+pub mod architecture;
 pub mod carry_over;
 mod game;
 pub mod mechanics;
@@ -15,14 +16,18 @@ pub mod screenshot;
 pub mod self_test;
 pub mod website;
 mod website_language;
+pub mod works;
 
 pub use app::{AppKind, CONSOLE_BRIEF, RUNS_BRIEF};
+pub use architecture::ArchitectureCheck;
+pub(super) use game::keep_out_of_git;
 pub use game::{CreditsCheck, GameKind};
 pub use mechanics::MechanicsCheck;
 pub use runs::RunsCheck;
 pub use screenshot::ScreenshotCheck;
 pub use self_test::SelfTestCheck;
 pub use website::{WebVisualCheck, WebsiteKind};
+pub use works::SiteWorksCheck;
 
 use super::check::build_check;
 use super::*;
@@ -197,6 +202,11 @@ impl CheckStop {
         CheckStop { stop: CancelToken::default(), until: Some(until) }
     }
 
+    /// The person's pause, for the engine's own long steps.
+    pub(crate) fn token(&self) -> &CancelToken {
+        &self.stop
+    }
+
     /// The person paused or stopped the run.
     pub fn paused(&self) -> bool {
         self.stop.is_cancelled()
@@ -241,6 +251,7 @@ impl CheckCx<'_> {
     pub fn serve_preview(&self, dir: &Path) -> Result<String, ToolError> {
         let server = serve_dir(dir).map_err(|e| ToolError::io(dir.display(), e))?;
         let url = server.url();
+        self.worker.engine.session().ext.insert(Arc::new(product_craft_engine::tools::website_tools::OwnSite(url.clone())));
         *self.worker.preview.lock().unwrap_or_else(PoisonError::into_inner) = Some(server);
         self.worker.emit(RunEvent::Preview(url.clone()));
         Ok(url)
@@ -308,9 +319,8 @@ impl Worker {
             .into_iter()
             .filter(|c| c.kinds.is_empty() || c.kinds.iter().any(|k| k == kind.id()))
             .map(|check| Box::new(plugin_check::PluginJudge { check, kind: kind.id() }) as Box<dyn Check>);
-        let all: Vec<Box<dyn Check>> = if ws.manifest.own_project() { own::checks() } else { kind.checks(ws) };
         // A check that doesn't run in this run leaves no result, and isn't numbered or named.
-        let checks: Vec<Box<dyn Check>> = all.into_iter().chain(plugin_checks).filter(|c| c.applies(&cx)).collect();
+        let checks: Vec<Box<dyn Check>> = checks_of(ws, kind).into_iter().chain(plugin_checks).filter(|c| c.applies(&cx)).collect();
         let mut out = Vec::new();
         for (i, c) in checks.iter().enumerate() {
             // Pause, or a round past its limit, stops before this check starts. A check that
@@ -358,6 +368,15 @@ pub trait Check: Send + Sync {
         true
     }
     fn run(&self, cx: &mut CheckCx) -> Result<CheckResult, ToolError>;
+}
+
+/// The checks that judge a build of this project, in order: how it's put together, then what its
+/// kind asks, or, for a person's own project, its build and tests alone, then the release it makes.
+pub(super) fn checks_of(ws: &Workspace, kind: &dyn TargetKind) -> Vec<Box<dyn Check>> {
+    let mut checks: Vec<Box<dyn Check>> = vec![Box::new(ArchitectureCheck)];
+    checks.extend(if ws.manifest.own_project() { own::checks() } else { kind.checks(ws) });
+    checks.push(Box::new(super::release::ReleaseCheck));
+    checks
 }
 
 /// A plugin check absent from the kind's own list retains the default refinement behavior.
@@ -440,10 +459,13 @@ impl KindRegistry {
 
     /// The kind that claims the project most strongly; ties go to the one registered first.
     pub fn detect(&self, request: &str, target: &TargetRef, stack: &str) -> Option<Arc<dyn TargetKind>> {
-        let cx = DetectCx::new(request, target, stack);
+        self.claimed(&DetectCx::new(request, target, stack))
+    }
+
+    fn claimed(&self, cx: &DetectCx) -> Option<Arc<dyn TargetKind>> {
         let mut best: Option<(u32, &Arc<dyn TargetKind>)> = None;
         for k in &self.kinds {
-            if let Some(score) = k.detect(&cx)
+            if let Some(score) = k.detect(cx)
                 && best.is_none_or(|(b, _)| score > b)
             {
                 best = Some((score, k));
@@ -453,10 +475,10 @@ impl KindRegistry {
     }
 
     /// The kind and stack for a new project: a stack the person names wins, else the kind's. In
-    /// Deep mode (`deep`) the kind's default may come from looking inside the target.
+    /// Deep mode (`deep`) both may come from looking inside the target.
     pub fn choose(&self, request: &str, target: &TargetRef, deep: bool) -> Option<(Arc<dyn TargetKind>, &'static str)> {
-        let kind = self.detect(request, target, "")?;
         let cx = DetectCx { deep, ..DetectCx::new(request, target, "") };
+        let kind = self.claimed(&cx)?;
         let stack = kind.named_stack(&cx).or_else(|| named_stack(&cx)).unwrap_or_else(|| kind.default_stack(&cx));
         Some((kind, stack))
     }

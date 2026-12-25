@@ -918,7 +918,7 @@ fn the_kind_table_matches_the_types() {
     for (name, required, _) in &kinds {
         let mut step = json!({"kind": name});
         for r in required {
-            step[*r] = if *r == "ms" { json!(1) } else { json!("x") };
+            step[*r] = if ["ms", "x", "y"].contains(r) { json!(1) } else { json!("x") };
         }
         if ["click", "fill", "press", "select"].contains(name) {
             step["selector"] = json!("a");

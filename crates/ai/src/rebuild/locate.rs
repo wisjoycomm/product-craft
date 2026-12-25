@@ -2,9 +2,28 @@
 //! and a plain-words inventory of its files.
 
 use super::*;
+use product_craft_engines::game;
+
+/// An Android app as it is given out. Its code is read as an app's, never as a native program's,
+/// and what lies beside it isn't part of it.
+pub fn is_android_app(path: &Path) -> bool {
+    path.is_file() && path.extension().is_some_and(|e| ANDROID_APPS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// The files an Android app is given out as.
+pub const ANDROID_APPS: [&str; 5] = ["apk", "xapk", "apks", "apkm", "aab"];
+
+/// The engine the game at `path` was made with. This looks at the names of its files, so it is
+/// only for a game that may be looked into (Deep mode).
+pub fn made_with(path: &Path) -> Option<game::Found> {
+    if is_android_app(path) {
+        return game::detect_android(path);
+    }
+    game_folder(path).as_deref().and_then(game::detect)
+}
 
 /// The folder whose files show how a picked game was made (beside a launcher, above bin/).
-pub fn game_folder(path: &Path) -> Option<PathBuf> {
+pub(super) fn game_folder(path: &Path) -> Option<PathBuf> {
     locate(path, true).1
 }
 
@@ -37,6 +56,9 @@ pub(super) fn locate(path: &Path, game: bool) -> (PathBuf, Option<PathBuf>) {
         if bundle && let Some(program) = product_craft_engine::tools::apple_tools::bundle_executable(path) {
             return (program, None);
         }
+        return (path.to_path_buf(), None);
+    }
+    if is_android_app(path) {
         return (path.to_path_buf(), None);
     }
     let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();

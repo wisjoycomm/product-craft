@@ -1,4 +1,5 @@
-//! Windows only: embed the app icon and version info (VERSIONINFO) into `product-craft.exe`.
+//! Windows only: embed the app icon, version info (VERSIONINFO) and manifest into
+//! `product-craft.exe`.
 //!
 //! On every other target this does nothing for Windows resources. On all targets, the build
 //! channel comes from `PRODUCT_CRAFT_BUILD_CHANNEL`: `nightly-v1` compiles a Nightly build with
@@ -6,6 +7,12 @@
 
 #[path = "src/build_channel.rs"]
 mod build_channel;
+
+/// Asks for the newer Common Controls: the window library names a dialog only they have, and an app
+/// built with the GNU toolchain then doesn't start without them ("entry point not found").
+const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
+</assembly>"#;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -46,7 +53,8 @@ fn main() {
         return;
     }
     let mut res = winresource::WindowsResource::new();
-    res.set_icon(build_channel::windows_icon_path(nightly))
+    res.set_manifest(MANIFEST)
+        .set_icon(build_channel::windows_icon_path(nightly))
         .set("ProductName", if nightly { "ProductCraft Nightly" } else { "Product Craft" })
         .set(
             "FileDescription",

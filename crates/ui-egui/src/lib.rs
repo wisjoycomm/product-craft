@@ -9,6 +9,7 @@
 
 pub mod activity_box;
 pub mod approvals;
+pub mod architecture_view;
 pub mod builders;
 pub mod chat;
 pub mod demo;
@@ -21,6 +22,7 @@ pub mod first_run;
 pub mod folders;
 pub mod game_files;
 pub mod glossary;
+pub mod guide;
 pub mod home;
 pub mod i18n;
 mod icon_data;
@@ -38,6 +40,7 @@ pub mod pins;
 pub mod project;
 pub mod prompt_box;
 pub mod raw_view;
+pub mod release_view;
 pub mod report;
 mod requests_ui;
 pub mod schema_form;
@@ -45,6 +48,7 @@ pub mod settings_ui;
 pub mod sidebar;
 pub mod slash;
 pub mod state;
+pub mod takes_after_view;
 pub mod theme;
 pub mod titlebar;
 pub mod usage;
@@ -57,7 +61,17 @@ use product_craft_engine::tools::site_sign_in::{self, SIGN_IN_TOOL, SIGN_OUT_TOO
 use product_craft_engine::{CallOptions, Caller, Consent, Effects, Engine, Mode, Settings, TargetKind, ToolOutput, clean_room};
 
 /// Tools that run in an engine of their own (see [`CraftApp::act_with`]).
-const ON_THEIR_OWN: &[&str] = &["project_study", "project_feature_test", "project_design_export"];
+const ON_THEIR_OWN: &[&str] = &[
+    "project_study",
+    "project_original_try",
+    "adb_open_apps_find",
+    "project_feature_test",
+    "project_feature_review",
+    "project_design_export",
+    "project_design_draw",
+    "project_architecture_show",
+    "project_architecture_approve",
+];
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use state::{CenterTab, ChatItem, ConsentAnswer, Fill, GameJob, RailKind, Screen, UiState};
@@ -323,14 +337,12 @@ pub enum Done {
     /// A new project's folder was made (see `CraftApp::start_make`).
     Created {
         ws: Box<product_craft_engine::workspace::Workspace>,
-        request: String,
-        backend: String,
+        /// What it was made from.
+        draft: Box<state::MakeDraft>,
         /// Why the pictures couldn't be copied, if they couldn't.
         pictures: Option<String>,
-        /// The folder already held a project: the request is its follow-up, not a new project's.
+        /// The folder already held a project, which was opened as it is.
         attached: bool,
-        /// Existing conversation and delivery receipts, read on the creation worker.
-        feed: Vec<state::FeedItem>,
     },
     /// A conversation's display copy was read or projected on a worker.
     ProjectFeed {
@@ -356,7 +368,7 @@ pub enum Done {
     /// Pictures of the original were copied into the open project (how many were).
     PicturesAdded(Result<usize, String>),
     /// The open project's files were read for the Project screen.
-    Facts(project::Facts),
+    Facts(Box<project::Facts>),
     /// A screenshot thumbnail was decoded (`None` when it couldn't be).
     Thumb {
         path: PathBuf,
@@ -397,14 +409,13 @@ pub enum Pick {
     OpenFile,
     OpenFolder,
     GhidraDir,
-    /// The app, game or file to rebuild.
+    /// What a new project takes after: an app or a file, a game's folder, or a phone app's file.
     TargetFile,
     TargetFolder,
+    TargetPhone,
     ProjectsDir,
     /// The folder a new project starts in (it may already have the person's files).
     ProjectFolder,
-    /// The folder of a project the person already has ("Work on my project").
-    OwnProject,
     /// Another folder whose projects are listed (Settings).
     ExtraProjectsDir,
     /// Pictures of the original to match (several at once).
@@ -669,7 +680,17 @@ pub struct CraftApp {
     pub asked: std::collections::HashMap<PathBuf, Vec<just_ask::Asked>>,
     /// Projects being studied (`project_study`), and when the open one's feed was last read.
     pub studying: std::collections::HashSet<PathBuf>,
+    /// Projects being tested (`project_feature_test`).
+    testing: std::collections::HashSet<PathBuf>,
+    /// The project is studied once the change of what it takes after is saved.
+    study_after_originals: bool,
+    /// Projects whose last queued build failed: a second failure in a row stops "Build all".
+    queue_failed: std::collections::HashSet<PathBuf>,
+    /// Projects with a "Build all" under way, to say how it ended.
+    queue_active: std::collections::HashSet<PathBuf>,
     pub study_read: Option<std::time::Instant>,
+    /// What the person is deciding about the open project's architecture.
+    pub(crate) architecture: architecture_view::Deciding,
     /// The project doc being read, and which project tab shows (`features_view::TAB_*`).
     pub doc_view: Option<docs_view::DocView>,
     pub project_tab: usize,
@@ -871,7 +892,12 @@ impl CraftApp {
             pinned_copy_bytes: None,
             asked: Default::default(),
             studying: Default::default(),
+            testing: Default::default(),
+            study_after_originals: false,
+            queue_failed: Default::default(),
+            queue_active: Default::default(),
             study_read: None,
+            architecture: Default::default(),
             doc_view: None,
             project_tab: features_view::TAB_CONVERSATION,
             activity_windows: Vec::new(),
@@ -1012,7 +1038,7 @@ impl CraftApp {
             unsent.insert(ws.root.clone(), self.state.project_input.clone());
         }
         let m = &self.state.make;
-        let make = (!m.request.trim().is_empty() || !m.url.trim().is_empty() || !m.pictures.is_empty()).then(|| m.clone());
+        let make = (make::enough(m) || !m.url.trim().is_empty() || !m.pictures.is_empty() || m.folder.is_some()).then(|| m.clone());
         Prefs {
             make,
             unsent,
@@ -1167,7 +1193,10 @@ impl CraftApp {
             self.settings.mode = mode;
             self.settings_changed();
             if mode == Mode::Experienced {
-                self.state.screen = Screen::Workbench;
+                // From Home only, as at startup: what's open stays open.
+                if self.state.screen == Screen::Home {
+                    self.state.screen = Screen::Workbench;
+                }
                 self.ensure_rail_loaded();
             } else if self.state.screen == Screen::Workbench {
                 self.state.screen = Screen::Home;
@@ -1180,6 +1209,7 @@ impl CraftApp {
             self.settings.deep_mode = on;
             self.settings_changed();
             self.log(false, if on { "Deep mode on" } else { "Clean room on" });
+            self.look_up_engine();
             // Deep mode wants Ghidra: offer to get it now rather than quietly going without.
             if on && self.ghidra_missing() && self.ghidra.job.is_none() {
                 self.state.modal = Some(state::Modal::Ghidra);
@@ -1418,7 +1448,10 @@ impl CraftApp {
         match (tool, result) {
             ("project_preview", Ok(v)) => {
                 let url = v.get("url").and_then(Value::as_str).map(str::to_string);
-                self.preview.clone_from(&url);
+                // The project's own preview, not its release beside it.
+                if params["release"] != true {
+                    self.preview.clone_from(&url);
+                }
                 self.open_url = url;
             }
             ("project_play", Ok(v)) if v["url"].is_string() => {
@@ -1438,22 +1471,33 @@ impl CraftApp {
             ) => self.assets_changed(),
             (product_craft_engine::tools::project_tools::USAGE_RESET_TOOL, r) => self.usage_reset(r),
             ("rebuild_question_ask", r) => self.question_done(r),
-            ("project_feature_approve" | "project_feature_study", r) => self.feature_changed(r),
+            ("project_feature_approve" | "project_feature_study" | "project_features_approve_all" | "project_feature_priority", r) => self.feature_changed(r),
+            ("project_architecture_show", r) => self.architecture_checked(params, r),
+            ("project_architecture_approve" | "project_architecture_restore" | "project_architecture_answer", r) => self.architecture_decided(tool, params, r),
+            ("project_feature_review", r) => self.feature_reviewed(r),
             ("project_feature_add", r) => self.feature_added(r),
+            ("project_originals", r) => self.originals_changed(params, r),
+            ("adb_open_apps_find", r) => self.open_apps_found(params, r),
             ("project_feature_assign" | "ai_worker_set", Err(e)) => self.toast(e.for_people(), true),
             ("project_feature_assign", Ok(_)) => self.refresh_side_panel(),
-            ("project_design_export" | "project_feature_test", r) => self.feature_changed(r),
-            ("project_study", r) => {
-                if let Some(root) = params["project"].as_str() {
-                    self.studying.remove(std::path::Path::new(root));
-                }
-                if let Some(ws) = self.workspace.as_mut() {
-                    let _ = ws.reload();
-                    let ws = ws.clone();
-                    self.read_conversation(&ws);
-                }
-                self.refresh_side_panel();
+            ("project_design_export", r) => self.feature_changed(r),
+            ("project_design_draw", r) => {
+                self.study_ended(params);
+                self.feature_changed(r);
+            }
+            ("project_feature_test", r) => self.tested(params, r),
+            ("project_original_try", r) => {
+                self.study_ended(params);
                 match r {
+                    Ok(_) => self.toast(tr("It was tried out. Study the project to bring its docs up to date with what was learned."), false),
+                    Err(e) if self.ask_where_to_try(params, &e) => {}
+                    Err(e) => self.toast(e.for_people(), true),
+                }
+            }
+            ("project_study", r) => {
+                self.study_ended(params);
+                match r {
+                    Ok(_) if params["architecture"] == true => self.architecture_written(params),
                     Ok(_) => self.toast(tr("The docs are written and reviewed. Read them in the project's docs folder and approve each feature."), false),
                     Err(e) => self.toast(format!("{} {}", tr("Couldn't study the project."), e.for_people()), true),
                 }
@@ -1660,9 +1704,11 @@ impl CraftApp {
                 Pick::GhidraDir => pollster::block_on(d.set_title(tr("Where is Ghidra installed?")).pick_folder()),
                 Pick::TargetFile => pollster::block_on(d.set_title(tr("Pick the app, game or file to rebuild")).pick_file()),
                 Pick::TargetFolder => pollster::block_on(d.set_title(tr("Pick the app or game folder")).pick_folder()),
+                Pick::TargetPhone => pollster::block_on(
+                    d.set_title(tr("Pick the phone app's file")).add_filter(tr("Android apps"), &product_craft_ai::rebuild::ANDROID_APPS).pick_file(),
+                ),
                 Pick::ProjectsDir => pollster::block_on(d.set_title(tr("Where should new projects go?")).pick_folder()),
                 Pick::ProjectFolder => pollster::block_on(d.set_title(tr("Pick the folder for this project")).pick_folder()),
-                Pick::OwnProject => pollster::block_on(d.set_title(tr("Pick your project's folder")).pick_folder()),
                 Pick::ExtraProjectsDir => pollster::block_on(d.set_title(tr("Pick a folder with projects in it")).pick_folder()),
                 Pick::GameFolder => pollster::block_on(d.set_title(tr("Pick the game's folder")).pick_folder()),
                 Pick::SavePicture => pollster::block_on(d.set_title(tr("Save the picture")).add_filter("PNG", &["png"]).set_file_name(&suggested).save_file()),
@@ -2276,9 +2322,9 @@ impl CraftApp {
                     }
                 }
             }
-            Done::Facts(f) => self.facts_read(job, Some(f)),
+            Done::Facts(f) => self.facts_read(job, Some(*f)),
             Done::PicturesAdded(added) => self.pictures_added(added),
-            Done::Created { ws, request, backend, pictures, attached, feed } => self.created(*ws, request, backend, pictures, attached, feed),
+            Done::Created { ws, draft, pictures, attached } => self.created(*ws, &draft, pictures, attached),
             Done::ProjectFeed { root, items } => self.conversation_read(job, root, items),
             Done::ProjectAnswer { root, id, shown, result, every_new_project } => self.answer_written(job, root, id, shown, result, every_new_project),
             Done::Thumb { path, image } => self.thumb_ready(path, image),
@@ -2489,12 +2535,8 @@ impl CraftApp {
                             self.settings.engines.ghidra.install_dir = Some(path);
                             self.settings_changed();
                         }
-                        Pick::TargetFile | Pick::TargetFolder => {
-                            self.state.make.target = product_craft_engine::workspace::TargetRef::Local { path: path.clone() };
-                            self.state.make.game = pick == Pick::TargetFolder;
-                            self.state.make.editing_url = false;
-                            self.state.make.builder = None;
-                            self.detect_game_engine(path);
+                        Pick::TargetFile | Pick::TargetFolder | Pick::TargetPhone => {
+                            self.picked_original(product_craft_engine::workspace::TargetRef::Local { path }, pick);
                         }
                         Pick::ProjectsDir => {
                             self.settings.projects_dir = Some(path);
@@ -2502,7 +2544,6 @@ impl CraftApp {
                             self.refresh_projects();
                         }
                         Pick::ProjectFolder => folders::picked(self, path),
-                        Pick::OwnProject => folders::picked_own(self, path),
                         Pick::ExtraProjectsDir => self.add_project_folder(path),
                         Pick::GameFolder => game_files::folder_picked(self, path),
                         Pick::SavePicture => game_files::save_to(self, path),
@@ -2638,7 +2679,16 @@ impl CraftApp {
         // Back from another window: projects may have been added, moved or removed meanwhile.
         if !self.headless && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
             self.refresh_projects();
-            self.refresh_side_panel();
+            self.refresh_extras();
+            // And the CLI or another window may have built in the open one: show what it wrote.
+            if !self.running()
+                && !self.studying_open()
+                && let Some(ws) = self.workspace.as_mut()
+            {
+                let _ = ws.reload();
+                let ws = ws.clone();
+                self.read_conversation(&ws);
+            }
         }
         // Another project shown (or none read yet): read its files.
         if let Some(root) = self.workspace.as_ref().map(|w| &w.root).filter(|r| **r != self.facts.root) {
@@ -2726,12 +2776,13 @@ impl CraftApp {
             return;
         }
 
+        // In both modes: the projects are never out of sight.
+        egui::Panel::left("app-sidebar")
+            .exact_size(sidebar::width(self, &ctx))
+            .resizable(false)
+            .frame(egui::Frame::new().fill(t.chrome).inner_margin(theme::pad::GUTTER))
+            .show(ui, |ui| guard_ui(ui, "sidebar", |ui| sidebar::show(self, ui)));
         if self.beginner() || self.state.screen != Screen::Workbench {
-            egui::Panel::left("app-sidebar")
-                .exact_size(sidebar::width(self, &ctx))
-                .resizable(false)
-                .frame(egui::Frame::new().fill(t.chrome).inner_margin(theme::pad::GUTTER))
-                .show(ui, |ui| guard_ui(ui, "sidebar", |ui| sidebar::show(self, ui)));
             egui::CentralPanel::default().frame(egui::Frame::new().fill(t.canvas)).show(ui, |ui| {
                 guard_ui(ui, "simple", |ui| match self.state.screen {
                     Screen::Home | Screen::Workbench => home::show(self, ui),

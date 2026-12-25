@@ -51,7 +51,7 @@ const SECRET_FIELDS: &[&str] =
 
 /// A field name that names a credential: `api_key`, header forms such as `X-Api-Key`,
 /// `X-Auth-Token` and `Private-Token`, and env-style names such as `OPENROUTER_API_KEY`.
-fn is_secret_field(name: &str) -> bool {
+pub(crate) fn is_secret_field(name: &str) -> bool {
     let name = name.trim().to_ascii_lowercase().replace('-', "_");
     if SECRET_FIELDS.iter().any(|s| name == *s) {
         return true;

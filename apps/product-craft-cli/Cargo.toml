@@ -4,6 +4,7 @@ description = "Product Craft on the command line: every tool, the MCP server, se
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish = false
 
 [lints]

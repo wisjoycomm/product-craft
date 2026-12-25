@@ -206,7 +206,7 @@ pub fn contains_hidden_value(text: &str, values: &[String]) -> bool {
 }
 
 /// Split a URL, dropping user-info. Returns (scheme, host, path, query pairs, had_userinfo).
-pub(crate) fn split_url(url: &str) -> (String, String, String, Vec<(String, String)>, bool) {
+pub fn split_url(url: &str) -> (String, String, String, Vec<(String, String)>, bool) {
     let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
     let rest = rest.split('#').next().unwrap_or(rest);
     let (authority, path_q) = match rest.find(['/', '?', '#']) {

@@ -6,9 +6,9 @@
 //! dev servers are refused, anything else asks the person (or goes ahead in Auto mode, except
 //! what's never done unasked). Ids follow docs/tool-ids.md.
 
-use super::interaction_tools::{CommandShell, approve, approve_in, command_deletes_outside, inbox, inside, really_inside, resolve, workspace_of};
+use super::interaction_tools::{CommandShell, OFF_LIMITS, approve, approve_in, command_deletes_outside, inbox, inside, really_inside, resolve, workspace_of};
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
-use crate::workspace::Workspace;
+use crate::workspace::{TargetRef, Workspace};
 use product_craft_evidence::{ErrorCode, ToolError};
 use product_craft_platform::process::Process;
 use schemars::JsonSchema;
@@ -267,6 +267,24 @@ fn in_project_or_app(ws: &Workspace, rel: &str, for_write: bool) -> Result<PathB
     Ok(path)
 }
 
+/// What Clean room keeps closed though it lies in the project's own folder: an original the person
+/// put there.
+fn closed_in(ctx: &Ctx<'_>, ws: &Workspace) -> Vec<PathBuf> {
+    let clean = ctx.session.clean_room();
+    let originals = ws.manifest.originals().filter(|_| clean).filter_map(TargetRef::local);
+    originals.filter(|p| really_inside(&ws.root, p) && !really_inside(p, &ws.root)).map(Path::to_path_buf).collect()
+}
+
+fn is_closed(closed: &[PathBuf], path: &Path) -> bool {
+    closed.iter().any(|original| really_inside(original, path))
+}
+
+/// [`in_project_or_app`], for a file or folder that is opened there.
+fn opened(ctx: &Ctx<'_>, ws: &Workspace, rel: &str, for_write: bool) -> Result<PathBuf, ToolError> {
+    let path = in_project_or_app(ws, rel, for_write)?;
+    if is_closed(&closed_in(ctx, ws), &path) { Err(ToolError::new(ErrorCode::NoPermission, OFF_LIMITS)) } else { Ok(path) }
+}
+
 fn shown(ws: &Workspace, p: &Path) -> String {
     let root = resolve(&ws.root, ".").unwrap_or_else(|| ws.root.clone());
     let rel = p.strip_prefix(&root).unwrap_or(p);
@@ -281,7 +299,8 @@ fn build_files_list(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Tool
     let p: ListParams = parse_params(params)?;
     let ws = workspace(ctx)?;
     let default = if ws.manifest.app_in_root { "." } else { "app" };
-    let root = in_project_or_app(&ws, p.path.as_deref().unwrap_or(default), false)?;
+    let root = opened(ctx, &ws, p.path.as_deref().unwrap_or(default), false)?;
+    let closed = closed_in(ctx, &ws);
     // Our records are hidden from a listing of the project, but a listing of one of them (the
     // builder is told to read capture/ and reference/) shows what is in it.
     let listing_own = ws.is_own_record(&root);
@@ -309,7 +328,7 @@ fn build_files_list(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Tool
                 entries.push(json!({"path": shown(&ws, &path), "link": true}));
             } else if path.is_dir() {
                 entries.push(json!({"path": format!("{}/", shown(&ws, &path))}));
-                if d + 1 < depth && !SKIP.contains(&name.as_str()) {
+                if d + 1 < depth && !SKIP.contains(&name.as_str()) && !is_closed(&closed, &path) {
                     stack.push((path, d + 1));
                 }
             } else {
@@ -329,7 +348,8 @@ fn build_files_search(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, To
     }
     let ws = workspace(ctx)?;
     let default = if ws.manifest.app_in_root { "." } else { "app" };
-    let root = in_project_or_app(&ws, p.path.as_deref().unwrap_or(default), false)?;
+    let root = opened(ctx, &ws, p.path.as_deref().unwrap_or(default), false)?;
+    let closed = closed_in(ctx, &ws);
     if !root.exists() {
         return Err(
             ToolError::invalid(format!("{} isn't in the project.", shown(&ws, &root))).with_remediation("List the project's files with build_files_list.")
@@ -366,7 +386,7 @@ fn build_files_search(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, To
                 let name = e.file_name();
                 // A link is never followed: it may lead out of the project.
                 let skip = e.file_type().map_or(true, |t| t.is_symlink() || (t.is_dir() && SKIP.contains(&name.to_string_lossy().as_ref())));
-                if !skip && (searching_own || !ws.is_own_record(&e.path())) {
+                if !skip && (searching_own || !ws.is_own_record(&e.path())) && !is_closed(&closed, &e.path()) {
                     stack.push(e.path());
                 }
             }
@@ -445,7 +465,7 @@ fn capped_for_builder(path: &Path, shown: &str, action: &str, remedy: &str) -> R
 fn build_file_read(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: ReadParams = parse_params(params)?;
     let ws = workspace(ctx)?;
-    let path = in_project_or_app(&ws, &p.path, false)?;
+    let path = opened(ctx, &ws, &p.path, false)?;
     let bytes = read_file_for_builder(&path, &p.path)?;
     if bytes.iter().take(8000).any(|b| *b == 0) {
         return Err(ToolError::invalid(format!("{} is a binary file.", p.path)).with_remediation("Read text files; look at pictures with your own viewer."));
@@ -488,7 +508,7 @@ fn write_checked(ctx: &mut Ctx<'_>, path: &Path, content: &str) -> Result<(), To
 fn build_file_write(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: WriteParams = parse_params(params)?;
     let ws = workspace(ctx)?;
-    let path = in_project_or_app(&ws, &p.path, true)?;
+    let path = opened(ctx, &ws, &p.path, true)?;
     write_checked(ctx, &path, &p.content)?;
     let mut out = json!({"written": shown(&ws, &path), "bytes": p.content.len()});
     // A model that leaves out `app/` would otherwise build beside the app, where no check looks.
@@ -501,7 +521,7 @@ fn build_file_write(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Tool
 fn build_file_edit(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: EditParams = parse_params(params)?;
     let ws = workspace(ctx)?;
-    let path = in_project_or_app(&ws, &p.path, false)?;
+    let path = opened(ctx, &ws, &p.path, false)?;
     let text = read_text_for_edit(&path, &p.path)?;
     let count = if p.old_text.is_empty() { 0 } else { text.matches(p.old_text.as_str()).count() };
     let new = match (count, p.replace_all) {
@@ -633,6 +653,36 @@ mod tests {
 
     fn call(e: &Engine, id: &str, p: Value) -> Result<Value, ToolError> {
         e.call(id, p, CallOptions::new(Caller::Mcp).with_consent(Consent::Granted)).map(|o| o.to_json()["result"].clone())
+    }
+
+    /// In Clean room an original the person put in the project's folder is as closed as any other;
+    /// in Deep mode it is read like the rest.
+    #[test]
+    fn an_original_in_the_projects_folder_is_closed_in_clean_room() {
+        let (_, mut ws, e) = building();
+        let original = ws.app_dir().join("old-game");
+        std::fs::create_dir_all(&original).unwrap();
+        std::fs::write(original.join("levels.txt"), "speed=9").unwrap();
+        std::fs::write(ws.app_dir().join("mine.txt"), "speed=5").unwrap();
+        ws.manifest.target = TargetRef::Local { path: original };
+        ws.save().unwrap();
+        let seen = |id: &str, p: Value| call(&e, id, p).map(|v| v.to_string());
+        let deep = seen("build_files_search", json!({"text": "speed="})).unwrap();
+        assert!(deep.contains("levels.txt") && deep.contains("mine.txt"), "{deep}");
+
+        e.session().settings.deep_mode = false;
+        for (id, p) in [
+            ("build_files_list", json!({"path": "app/old-game"})),
+            ("build_files_search", json!({"path": "app/old-game", "text": "speed="})),
+            ("build_file_read", json!({"path": "app/old-game/levels.txt"})),
+            ("build_file_edit", json!({"path": "app/old-game/levels.txt", "old_text": "speed=9", "new_text": "speed=1"})),
+        ] {
+            assert_eq!(seen(id, p).unwrap_err().code, ErrorCode::NoPermission, "{id}");
+        }
+        for (id, p) in [("build_files_list", json!({})), ("build_files_search", json!({"text": "speed="}))] {
+            let all = seen(id, p).unwrap();
+            assert!(all.contains("mine.txt") && !all.contains("levels.txt"), "{id}: {all}");
+        }
     }
 
     /// A search's folder reads stop at its entry budget, failed reads included.

@@ -361,7 +361,6 @@ fn main() {
             Some(Inventory { engines: vec![Installed { builder: Builder::Rust, version: String::new(), program: "cargo".into() }], ..Default::default() });
         if let Some(b) = modal {
             a.state.modal = Some(product_craft_ui_egui::state::Modal::Engine(b));
-            a.engine_flow.start_after = true;
         }
         if downloading {
             let id = a.jobs.spawn("Getting Godot", true, |j| {

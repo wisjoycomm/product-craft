@@ -962,9 +962,16 @@ fn electron_program(app: &Path) -> Option<PathBuf> {
     program.is_file().then_some(program)
 }
 
-/// The game a Unity or Unreal build packaged into `dir` (newest; crash reporters skipped).
+/// `program` installs something (or takes it away) rather than being it.
+pub fn is_installer(program: &Path) -> bool {
+    let name = program.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
+    name.contains("setup") || name.contains("install")
+}
+
+/// The game a Unity or Unreal build packaged into `dir` (newest; crash reporters skipped, an
+/// installer only when there is nothing else).
 pub fn packaged_program(dir: &Path) -> Option<PathBuf> {
-    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut best: Option<((bool, std::time::SystemTime), PathBuf)> = None;
     let mut stack = vec![(dir.to_path_buf(), 0)];
     while let Some((d, depth)) = stack.pop() {
         for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
@@ -977,9 +984,9 @@ pub fn packaged_program(dir: &Path) -> Option<PathBuf> {
             }
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
             let helper = ["crashreport", "crashhandler", "crashpad", "-cmd", "unrealpak", "shadercompile"].iter().any(|s| name.contains(s));
-            let at = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-            if is_program(&p) && !helper && best.as_ref().is_none_or(|(b, _)| at > *b) {
-                best = Some((at, p));
+            let rank = (!is_installer(&p), e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH));
+            if is_program(&p) && !helper && best.as_ref().is_none_or(|(b, _)| rank > *b) {
+                best = Some((rank, p));
             }
         }
     }

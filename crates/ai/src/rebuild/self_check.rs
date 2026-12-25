@@ -32,20 +32,48 @@ pub fn taken_mark(project: &Path, id: &str) -> Option<PathBuf> {
 /// tools with the engine locked, so its `rebuild_check` could never be answered by this run.
 static BUILDING_HERE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+/// The lock file a process holds while it builds or studies a project, so the app and the CLI
+/// see each other. An OS lock: the system lets go of it when the process ends, however it ends.
+const BUILD_LOCK: &str = "inbox/building.lock";
+
+/// Hold the project for this process until the result is dropped. None when the lock can't be
+/// taken (no inbox folder yet, or another holder): the work goes on all the same.
+// ponytail: a start asks [`building_elsewhere`] and then takes this, so two that start in the
+// same instant both begin; make the start take the lock itself if that is ever seen.
+pub(super) fn hold(root: &Path) -> Option<product_craft_platform::fs::HeldLock> {
+    product_craft_platform::fs::lock_exclusive(&root.join(BUILD_LOCK), Duration::ZERO, None).ok()
+}
+
+/// Another process (the app, the CLI or a tool server) builds or studies the project now.
+pub fn building_elsewhere(root: &Path) -> bool {
+    !building_here(root)
+        && product_craft_platform::fs::lock_exclusive(&root.join(BUILD_LOCK), Duration::ZERO, None).is_err_and(|e| e.code == ErrorCode::TimedOut)
+}
+
+/// What a start is refused with while another process has the project.
+pub(super) fn busy_elsewhere() -> ToolError {
+    ToolError::new(ErrorCode::BadInput, "This project is being built or studied by another Product Craft window or command.")
+        .with_remediation("Wait for it to end, or stop it where it was started. Nothing was changed here.")
+}
+
 /// Marks a project as building in this process until dropped.
-pub(super) struct BuildingHere(PathBuf);
+pub(super) struct BuildingHere {
+    root: PathBuf,
+    /// Held for the other processes; None when another holder has it.
+    _held: Option<product_craft_platform::fs::HeldLock>,
+}
 
 impl BuildingHere {
     pub(super) fn new(root: &Path) -> BuildingHere {
         BUILDING_HERE.lock().unwrap_or_else(PoisonError::into_inner).push(root.to_path_buf());
-        BuildingHere(root.to_path_buf())
+        BuildingHere { root: root.to_path_buf(), _held: hold(root) }
     }
 }
 
 impl Drop for BuildingHere {
     fn drop(&mut self) {
         let mut v = BUILDING_HERE.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(i) = v.iter().position(|p| *p == self.0) {
+        if let Some(i) = v.iter().position(|p| *p == self.root) {
             v.remove(i);
         }
     }
@@ -103,6 +131,38 @@ pub fn summary(checks: &[CheckResult], good_enough: f64) -> String {
         n => text.push_str(&format!("; {n} comparisons remain unverified")),
     }
     text
+}
+
+/// Every check works and all it claims holds.
+pub(super) fn all_hold(checks: &[CheckResult]) -> bool {
+    checks.iter().all(|c| c.passed && c.failed_claims().next().is_none())
+}
+
+/// The last round of checks looked at the build as it is, and all of it holds.
+pub(super) fn works(ws: &Workspace) -> bool {
+    let checks = &ws.manifest.checks;
+    let last = checks.iter().rposition(|c| Some(c.round) != checks.last().map(|l| l.round)).map_or(0, |i| i + 1);
+    !ws.manifest.awaiting_check && !checks.is_empty() && all_hold(checks.get(last..).unwrap_or_default())
+}
+
+/// What the last round of checks found wrong, for a builder that carries on after it: the round
+/// ended the run, so nobody told it. Empty when nothing was, or the build has changed since.
+pub fn last_found(ws: &Workspace) -> String {
+    let last = ws.manifest.checks.last().map(|c| c.round).filter(|_| !ws.manifest.awaiting_check);
+    let round = ws.manifest.checks.iter().filter(|c| Some(c.round) == last && !c.skipped);
+    let wrong: Vec<String> = round
+        .flat_map(|c| {
+            let failed = (!c.passed).then(|| format!("{}: {}", c.check, c.note));
+            failed.into_iter().chain(c.failed_claims().map(|f| format!("{} ({})", f.title, f.detail)))
+        })
+        .collect();
+    if wrong.is_empty() {
+        return String::new();
+    }
+    // Some agents take the prompt on their command line, whose length is limited.
+    let more = wrong.len().saturating_sub(20);
+    let more = if more == 0 { String::new() } else { format!("; and {more} more") };
+    format!("\n\nThe last check of your build found this to fix: {}{more}.", wrong.iter().take(20).cloned().collect::<Vec<_>>().join("; "))
 }
 
 /// What the builder is told about its own check: each result with its likeness and the bar,
@@ -190,7 +250,7 @@ impl Worker {
             let (text, line) = match checked {
                 Ok(checks) => {
                     let line = format!("The builder checked its work: {}.", summary(&checks, good_enough));
-                    let kind_checks = kind.checks(ws);
+                    let kind_checks = kinds::checks_of(ws, kind.as_ref());
                     (report(&checks, good_enough, &open_questions(ws), |c| kinds::can_refine(&kind_checks, c)), line)
                 }
                 Err(e) if e.code == ErrorCode::Cancelled => {
@@ -336,5 +396,31 @@ mod tests {
         assert!(building_here(&root));
         drop(mark);
         assert!(!building_here(&root));
+    }
+
+    #[test]
+    fn a_project_another_holder_builds_is_seen_until_it_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("inbox")).unwrap();
+        assert!(!building_elsewhere(dir.path()));
+        // Another process is another handle on the lock file.
+        let other = hold(dir.path()).expect("the lock is free");
+        assert!(building_elsewhere(dir.path()));
+        // And a build can't start here meanwhile: two builders would write the same folder.
+        let ws = Workspace::create(dir.path(), "x", "y", product_craft_engine::workspace::TargetRef::None).unwrap();
+        let other_ws = hold(&ws.root).expect("the lock is free");
+        let hub = AiHub::with_stores(
+            Arc::new(Engine::new(product_craft_engine::testing::session())),
+            dir.path().join("settings.toml"),
+            crate::KeyStore::file_only(dir.path().join("keys.toml")),
+        );
+        let refused = RebuildRun::start(&hub, ws, RunOptions::default()).err().map(|e| e.message).unwrap_or_default();
+        assert!(refused.contains("another Product Craft"), "{refused}");
+        drop(other_ws);
+        assert!(BuildingHere::new(dir.path())._held.is_none(), "a second holder does not take it");
+        drop(other);
+        assert!(!building_elsewhere(dir.path()), "let go when the holder ends");
+        let here = BuildingHere::new(dir.path());
+        assert!(here._held.is_some() && !building_elsewhere(dir.path()), "this process's own build isn't elsewhere");
     }
 }

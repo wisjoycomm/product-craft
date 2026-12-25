@@ -1,5 +1,5 @@
-//! Bounded seekable ZIP entry reading from craft-zip.
-pub use craft_zip::lenient::file::read_named_entry;
+//! Bounded seekable ZIP listing and entry reading from craft-zip.
+pub use craft_zip::lenient::file::{directory_record_names, read_named_entry};
 
 #[cfg(test)]
 #[path = "zip_file_legacy_tests.rs"]

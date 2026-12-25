@@ -16,7 +16,23 @@
       ],
       "default": null
     },
+    "features": {
+      "description": "The features (their slugs) this attempt builds, so trying again goes on with them.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "fingerprint": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "release": {
+      "description": "The release this attempt makes ([`crate::releases`]), so trying again goes on with it.",
       "type": [
         "string",
         "null"

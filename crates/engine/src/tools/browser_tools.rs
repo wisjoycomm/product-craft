@@ -121,7 +121,7 @@ pub fn specs() -> Vec<ToolSpec> {
         spec(
             "web_walkthrough_record",
             "Run a scripted web session",
-            "Run a scripted browser session (goto/click/fill/press/select/wait; elements by CSS selector, test_id, or role and accessible name; optional step_id per step) over CDP, attaching to a loopback endpoint or launching a located Chromium. A fixed environment (viewport, locale, time zone, colour scheme, reduced motion, service workers; 1280x720, en-US, UTC, light by default) makes runs repeatable. Captures per-step network request outlines and optional screenshots; keep_bodies can also keep request/response bodies and header values (off by default, credentials and declared secrets redacted). storage can start the run with cookies and local/session storage (values treated as secrets). capture records screenshot, DOM, accessibility tree, history and storage key names after each step and/or at the end. capture.events records console, page errors, WebSockets, frames, workers, popups and (blocked) downloads, each tagged with its step. Executes page interactions and accesses the network, so it needs your approval; declared secrets are redacted in every encoding and bodies are reduced to outlines.",
+            "Run a scripted browser session (goto/click/fill/press/select/wait, tap or drag at a place in the window and key for what is drawn on a canvas, look_around to scroll to the end and open each menu and tab; elements by CSS selector, test_id, or role and accessible name; optional step_id per step) over CDP, attaching to a loopback endpoint or launching a located Chromium. A fixed environment (viewport, locale, time zone, colour scheme, reduced motion, service workers; 1280x720, en-US, UTC, light by default) makes runs repeatable. Captures per-step network request outlines and optional screenshots; keep_bodies can also keep request/response bodies and header values (off by default, credentials and declared secrets redacted). storage can start the run with cookies and local/session storage (values treated as secrets). capture records screenshot, DOM, accessibility tree, history and storage key names after each step and/or at the end. capture.events records console, page errors, WebSockets, frames, workers, popups and (blocked) downloads, each tagged with its step. Executes page interactions and accesses the network, so it needs your approval; declared secrets are redacted in every encoding and bodies are reduced to outlines.",
             "Drive a website through a few steps and record what it does, with your permission.",
             Toolset::Browser,
             Effects::EVIDENCE.union(Effects::EXECUTES_FOREIGN_CODE).union(Effects::ACCESSES_NETWORK).union(Effects::LAUNCHES_PROCESS),
@@ -571,6 +571,11 @@ pub(crate) fn collect_network(
                     }
                 }
             }
+            EARLY_BODY => {
+                if let Some(entry) = ev.params.get("requestId").and_then(Value::as_str).and_then(|id| reqs.get_mut(id)) {
+                    entry["response_body"] = ev.params.get("body").cloned().unwrap_or_default();
+                }
+            }
             _ => {}
         }
     }
@@ -625,7 +630,10 @@ pub(crate) fn collect_network(
     }
     let mut kept_bodies = None;
     if content.response_body {
-        let ids: Vec<String> = order.iter().take(RESPONSE_BODY_CAP).cloned().collect();
+        // The answers to calls first: a page's own files would use up the cap before its data.
+        let mut ids = order.clone();
+        ids.sort_by_key(|id| !reqs.get(id).is_some_and(super::site_api::is_call));
+        ids.truncate(RESPONSE_BODY_CAP);
         let mut tried = 0u64;
         let mut unreadable = 0u64;
         for id in ids {
@@ -633,16 +641,11 @@ pub(crate) fn collect_network(
                 break;
             }
             tried += 1;
-            let kept = match client.call("Network.getResponseBody", json!({"requestId": id}), None, dl) {
-                Ok(body) => {
-                    let text = body.get("body").and_then(Value::as_str).unwrap_or_default();
-                    let raw = if body.get("base64Encoded").and_then(Value::as_bool) == Some(true) {
-                        web_common::b64_decode(text).unwrap_or_default()
-                    } else {
-                        text.as_bytes().to_vec()
-                    };
-                    web_common::kept_body(&raw, secrets)
-                }
+            if reqs.get(&id).is_some_and(|e| e.get("response_body").is_some()) {
+                continue;
+            }
+            let kept = match read_body(client, &id, secrets, dl) {
+                Ok(body) => body,
                 Err(e) => {
                     unreadable += 1;
                     json!({"state": "unavailable", "reason": e.message})
@@ -675,6 +678,20 @@ pub(crate) fn collect_network(
     out
 }
 
+/// Our own event among the browser's: the answer to a call, read before its page was left.
+const EARLY_BODY: &str = "craft.responseBody";
+
+fn read_body(client: &mut CdpClient, id: &str, secrets: &mut Secrets, dl: &Deadline) -> Result<Value, ToolError> {
+    let body = client.call("Network.getResponseBody", json!({"requestId": id}), None, dl)?;
+    let text = body.get("body").and_then(Value::as_str).unwrap_or_default();
+    let raw = if body.get("base64Encoded").and_then(Value::as_bool) == Some(true) {
+        web_common::b64_decode(text).unwrap_or_default()
+    } else {
+        text.as_bytes().to_vec()
+    };
+    Ok(web_common::kept_body(&raw, secrets))
+}
+
 /// Most response bodies a run keeps (`keep_bodies.response_body`).
 const RESPONSE_BODY_CAP: usize = 200;
 
@@ -690,7 +707,7 @@ fn kept_body_limitation(network: &Value) -> Option<Limitation> {
     }
     let mut why = Vec::new();
     for (key, words) in [
-        ("past_cap", format!("past the first {RESPONSE_BODY_CAP} requests")),
+        ("past_cap", format!("past the first {RESPONSE_BODY_CAP} requests, calls for data coming first")),
         ("after_deadline", "after the run's deadline".to_string()),
         ("unreadable", "whose body the browser couldn't return".to_string()),
     ] {
@@ -1778,6 +1795,28 @@ pub enum WalkthroughAction {
     Wait {
         ms: u64,
     },
+    /// Press at a place in the window, in CSS pixels, for what isn't an element (a game's canvas);
+    /// with `to_x` and `to_y` drag there.
+    Tap {
+        x: f64,
+        y: f64,
+        #[serde(default)]
+        to_x: Option<f64>,
+        #[serde(default)]
+        to_y: Option<f64>,
+        /// How long it's held, or the drag takes (at most 5000).
+        #[serde(default)]
+        hold_ms: Option<u64>,
+    },
+    /// Press a key where the page's focus is: a letter, a digit, Enter, Escape, Space, ArrowUp…
+    Key {
+        key: String,
+        #[serde(default)]
+        hold_ms: Option<u64>,
+    },
+    /// Scroll to the end of the page and open each of its menus, tabs and collapsed sections (at
+    /// most 8), so that what they load is loaded.
+    LookAround,
 }
 
 /// The element a step acts on: exactly one of a CSS `selector`, a `test_id` (data-testid), or a
@@ -1853,6 +1892,9 @@ pub struct WalkthroughParams {
     pub target_id: Option<String>,
     /// The scripted actions, run in order (1..=200).
     pub actions: Vec<WalkthroughStep>,
+    /// Go on with the next step when one fails, instead of ending the run there.
+    #[serde(default)]
+    pub keep_going: bool,
     /// Capture a screenshot after each step.
     #[serde(default)]
     pub screenshot_each_step: bool,
@@ -2371,6 +2413,7 @@ fn web_walkthrough_record(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput
     };
     keep(&mut client, None, &mut events);
 
+    let mut bodies_read = 0;
     let mut steps: Vec<Value> = Vec::new();
     let mut aborted: Option<String> = None;
     for (i, WalkthroughStep { step_id, action }) in p.actions.iter().enumerate() {
@@ -2404,8 +2447,22 @@ fn web_walkthrough_record(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput
             step["artifacts"] = capture_artifacts(&mut client, &p.capture.after_each_step, 256 * 1024, &mut secrets, &step_dl);
         }
         steps.push(step);
+        let from = events.len();
         keep(&mut client, Some(i), &mut events);
-        if outcome.is_err() {
+        // The next step may leave the page, and the browser then forgets what its calls were answered.
+        if p.keep_bodies.response_body && bodies_read < RESPONSE_BODY_CAP {
+            let data = |e: &cdp::CdpEvent| matches!(e.params.get("type").and_then(Value::as_str), Some("XHR" | "Fetch"));
+            let answered = events.iter().skip(from).filter(|(_, e)| e.method == "Network.responseReceived" && data(e));
+            let ids: Vec<String> = answered.filter_map(|(_, e)| e.params.get("requestId").and_then(Value::as_str)).map(str::to_string).collect();
+            for id in ids {
+                if let Ok(body) = read_body(&mut client, &id, &mut secrets, &step_dl) {
+                    bodies_read += 1;
+                    let params = json!({"requestId": id, "body": body});
+                    events.push((Some(i), cdp::CdpEvent { method: EARLY_BODY.into(), params, session_id: None }));
+                }
+            }
+        }
+        if outcome.is_err() && !p.keep_going {
             aborted = Some(format!("step {} failed", i + 1));
             break;
         }
@@ -2448,11 +2505,19 @@ fn web_walkthrough_record(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput
     cleanup(&mut client, &dl);
 
     let ok_steps = steps.iter().filter(|s| s["status"] == "ok").count();
+    let failed: Vec<String> = steps
+        .iter()
+        .filter_map(|s| {
+            s["error"].as_str().map(|e| format!(" Step {} ({}) failed: {e}.", s["index"].as_u64().unwrap_or(0) + 1, s["action"].as_str().unwrap_or_default()))
+        })
+        .take(8)
+        .collect();
     let summary = format!(
-        "Ran {} of {} scripted step(s) on {start_url}{}.{}",
+        "Ran {} of {} scripted step(s) on {start_url}{}.{}{}",
         ok_steps,
         p.actions.len(),
         aborted.as_ref().map(|a| format!(" ({a})")).unwrap_or_default(),
+        failed.concat(),
         web_common::dialogs_said(&dialogs)
     );
     let result = json!({
@@ -2502,6 +2567,9 @@ fn action_name(a: &WalkthroughAction) -> &'static str {
         WalkthroughAction::Press { .. } => "press",
         WalkthroughAction::Select { .. } => "select",
         WalkthroughAction::Wait { .. } => "wait",
+        WalkthroughAction::Tap { .. } => "tap",
+        WalkthroughAction::Key { .. } => "key",
+        WalkthroughAction::LookAround => "look_around",
     }
 }
 
@@ -2523,6 +2591,43 @@ fn run_action(client: &mut CdpClient, action: &WalkthroughAction, secrets: &mut 
             let _ = client.pump_until(&settle);
             Ok(())
         }
+        WalkthroughAction::Tap { x, y, to_x, to_y, hold_ms } => {
+            let hold = held(*hold_ms);
+            let mut mouse = |kind: &str, x: f64, y: f64| {
+                let buttons = u8::from(kind != "mouseReleased");
+                client.call(
+                    "Input.dispatchMouseEvent",
+                    json!({"type": kind, "x": x, "y": y, "button": "left", "buttons": buttons, "clickCount": 1}),
+                    None,
+                    dl,
+                )?;
+                Ok::<(), ToolError>(())
+            };
+            mouse("mousePressed", *x, *y)?;
+            let (end_x, end_y) = (to_x.unwrap_or(*x), to_y.unwrap_or(*y));
+            if to_x.is_some() || to_y.is_some() {
+                for i in 1..=10u32 {
+                    let part = f64::from(i) / 10.0;
+                    std::thread::sleep(hold / 10);
+                    mouse("mouseMoved", x + (end_x - x) * part, y + (end_y - y) * part)?;
+                }
+            } else {
+                std::thread::sleep(hold);
+            }
+            mouse("mouseReleased", end_x, end_y)
+        }
+        WalkthroughAction::Key { key, hold_ms } => {
+            let key = key_event(key);
+            let with = |kind: &str| {
+                let mut e = key.clone();
+                e["type"] = json!(kind);
+                e
+            };
+            client.call("Input.dispatchKeyEvent", with("keyDown"), None, dl)?;
+            std::thread::sleep(held(*hold_ms));
+            client.call("Input.dispatchKeyEvent", with("keyUp"), None, dl).map(|_| ())
+        }
+        WalkthroughAction::LookAround => super::website_tools::look_around(client, dl),
         WalkthroughAction::Click { at } => {
             let node = at.node(client, dl)?;
             let (x, y) = node_center(client, node, dl)?;
@@ -2562,6 +2667,35 @@ fn run_action(client: &mut CdpClient, action: &WalkthroughAction, secrets: &mut 
                 .map(|_| ())
         }
     }
+}
+
+fn held(ms: Option<u64>) -> Duration {
+    Duration::from_millis(ms.unwrap_or(60).min(5000))
+}
+
+/// A key as the browser is told of it: games listen for its code as often as for its name.
+fn key_event(key: &str) -> Value {
+    let mut chars = key.chars();
+    if let (Some(c), None) = (chars.next(), chars.next())
+        && c.is_ascii_alphanumeric()
+    {
+        let up = c.to_ascii_uppercase();
+        let code = if c.is_ascii_digit() { format!("Digit{c}") } else { format!("Key{up}") };
+        return json!({"key": key, "text": key, "code": code, "windowsVirtualKeyCode": up as u32});
+    }
+    let (name, vk) = match key {
+        "Space" | " " => return json!({"key": " ", "text": " ", "code": "Space", "windowsVirtualKeyCode": 32}),
+        "Enter" => return json!({"key": "Enter", "text": "\r", "code": "Enter", "windowsVirtualKeyCode": 13}),
+        "Escape" => ("Escape", 27),
+        "Tab" => ("Tab", 9),
+        "Backspace" => ("Backspace", 8),
+        "ArrowLeft" => ("ArrowLeft", 37),
+        "ArrowUp" => ("ArrowUp", 38),
+        "ArrowRight" => ("ArrowRight", 39),
+        "ArrowDown" => ("ArrowDown", 40),
+        other => return json!({"key": other}),
+    };
+    json!({"key": name, "code": name, "windowsVirtualKeyCode": vk})
 }
 
 pub(crate) fn query_node(client: &mut CdpClient, selector: &str, dl: &Deadline) -> Result<u64, ToolError> {

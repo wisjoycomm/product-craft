@@ -49,7 +49,7 @@ pub fn specs() -> Vec<ToolSpec> {
         spec(
             "adb_devices_find",
             "Connected devices",
-            "List phones and emulators attached to adb (`adb devices -l`): serial, connection state (device, unauthorized, offline…), product, model and transport id.",
+            "List phones and emulators attached to adb (`adb devices -l`): serial, connection state (device, unauthorized, offline…), product, model and transport id. MuMu's emulators on this computer, which TapTap for Windows runs its Android games in, are connected to adb first.",
             "See which Android phones or emulators are plugged in.",
             Adb,
             read,
@@ -190,6 +190,17 @@ pub fn specs() -> Vec<ToolSpec> {
             adb_apps_find,
         ),
         spec(
+            "adb_open_apps_find",
+            "Apps open in emulators",
+            "Say which installed app is on the screen of each Android emulator that is on (LDPlayer, MuMu, TapTap for Windows, Android Studio); a phone isn't looked at. With `save_in` (an absolute folder, made when missing, and then left out of git) each of those apps is copied there as <package>.apk, in place of an older copy, with the parts of a split app beside it.",
+            "Find the game you have open in an emulator, and copy its installer file.",
+            Adb,
+            host_write,
+            eng,
+            schema_of::<OpenAppsParams>,
+            adb_open_apps_find,
+        ),
+        spec(
             "adb_app_download",
             "Copy an app off the phone",
             "Copy an installed app's APK file(s) to a host folder: resolve paths with `pm path`, then `adb pull` each. output_directory must be absolute and must not exist yet; it is created fresh.",
@@ -276,6 +287,17 @@ pub fn specs() -> Vec<ToolSpec> {
             eng,
             schema_of::<PackageParams>,
             adb_app_launch,
+        ),
+        spec(
+            "adb_screen_use",
+            "Tap and type in an app",
+            "Use an app on a phone or emulator as a person would, and see what happens: up to 30 actions in order (tap, swipe, text, key, wait), then a picture of the screen (the result has it; `save_as` keeps it as a PNG too). Places are in the pixels of that picture, whose size is in the result; with no actions it only takes the picture. Works only while `package` is the app in front, and stops as soon as another one is (a store's payment sheet, the home screen); open the app with adb_app_launch. Changes the device.",
+            "Tap, swipe and type in an app on the phone, and see its screen.",
+            Adb,
+            device_write | Effects::WRITES_FILESYSTEM | Effects::CARRIES_TARGET_CONTENT,
+            eng,
+            schema_of::<ScreenUseParams>,
+            adb_screen_use,
         ),
         spec(
             "adb_activity_open",
@@ -437,6 +459,14 @@ struct OutputDirParams {
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct OpenAppsParams {
+    /// Copy each app that is open into this folder (absolute).
+    #[serde(default)]
+    save_in: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PullPackageParams {
     serial: String,
     package: String,
@@ -516,11 +546,64 @@ struct ActivityParams {
     extras: Vec<Extra>,
 }
 
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ScreenUseParams {
+    serial: String,
+    /// The app that is used; nothing is done while another one is in front.
+    package: String,
+    /// What to do, in order (at most 30).
+    #[serde(default)]
+    actions: Vec<Touch>,
+    /// How long to wait after the last action before the picture, in milliseconds (default 1500, at most 60000).
+    #[serde(default = "default_settle")]
+    settle_ms: u64,
+    /// Absolute path of a new .png file to keep the picture in too.
+    #[serde(default)]
+    save_as: Option<std::path::PathBuf>,
+}
+
+fn default_settle() -> u64 {
+    1500
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+enum Touch {
+    /// Press at a place, for `hold_ms` when given.
+    Tap {
+        x: u32,
+        y: u32,
+        #[serde(default)]
+        hold_ms: Option<u64>,
+    },
+    Swipe {
+        x: u32,
+        y: u32,
+        to_x: u32,
+        to_y: u32,
+        /// How long it takes (default 300).
+        #[serde(default)]
+        ms: Option<u64>,
+    },
+    /// Type into the field that has the focus (plain ASCII only).
+    Text {
+        text: String,
+    },
+    /// Press a device key: back, enter, del, tab, space, dpad_up, dpad_down, dpad_left, dpad_right.
+    Key {
+        key: String,
+    },
+    Wait {
+        ms: u64,
+    },
+}
+
 // ------------------------------------------------------------------------------------------------
 // Shared plumbing
 
 /// Build an adb handle for the active settings, wiring cancellation and progress-friendly deadlines.
-fn adb_for(ctx: &Ctx<'_>) -> Result<Adb, ToolError> {
+pub(crate) fn adb_for(ctx: &Ctx<'_>) -> Result<Adb, ToolError> {
     let path = super::external_disasm_tools::locate_as(ctx, "adb", ErrorCode::EngineMissing)?;
     Ok(Adb::new(path).cancel(cancel_of(ctx)))
 }
@@ -545,13 +628,13 @@ fn device_subject(serial: &str) -> Subject {
 }
 
 /// Start a device evidence record on the authority of the external service (the device).
-fn dev_ev(ctx: &Ctx<'_>, op: &str, serial: &str, params: Value) -> EvidenceBuilder {
+pub(crate) fn dev_ev(ctx: &Ctx<'_>, op: &str, serial: &str, params: Value) -> EvidenceBuilder {
     EvidenceBuilder::new(op, device_subject(serial), device_env(ctx)).params(params).authority(Authority::OutsideService).confidence(Confidence::Observed)
 }
 
 /// Confirm the serial names a device that is present and online; otherwise a clear, never-hanging
 /// error.
-fn ensure_online(adb: &Adb, serial: &str) -> Result<Device, ToolError> {
+pub(crate) fn ensure_online(adb: &Adb, serial: &str) -> Result<Device, ToolError> {
     let devices = adb.devices()?;
     match devices.iter().find(|d| d.serial == serial) {
         Some(d) if d.is_online() => Ok(d.clone()),
@@ -596,7 +679,7 @@ fn tail_text(s: &str) -> String {
 }
 
 /// The validated serial from params.
-fn serial_of(s: &str) -> Result<&str, ToolError> {
+pub(crate) fn serial_of(s: &str) -> Result<&str, ToolError> {
     adb::validate_serial(s)
 }
 
@@ -669,7 +752,7 @@ fn engines_adb_check(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Too
 fn adb_devices_find(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let _: Empty = parse_params(params)?;
     let adb = adb_for(ctx)?;
-    let devices = adb.devices()?;
+    let devices = adb.devices_and_emulators()?;
     let online = devices.iter().filter(|d| d.is_online()).count();
     let summary = format!("{} device(s) attached, {online} online.", devices.len());
     let locations: Vec<Location> = devices.iter().map(|d| Location::new("device", &d.serial).with_label(d.state.clone())).collect();
@@ -950,6 +1033,79 @@ fn adb_apps_find(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErr
     done(e)
 }
 
+fn adb_open_apps_find(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: OpenAppsParams = parse_params(params)?;
+    if p.save_in.as_ref().is_some_and(|d| !d.is_absolute()) {
+        return Err(ToolError::invalid("save_in must be an absolute path"));
+    }
+    // A big game takes minutes, and adb says nothing while it copies.
+    let adb = adb_for(ctx)?.timeout(Duration::from_secs(30 * 60)).no_idle_timeout();
+    let (mut seen, mut emulators) = (std::collections::HashSet::new(), Vec::new());
+    for d in adb.devices_and_emulators()?.iter().filter(|d| d.is_online() && adb::is_emulator(&d.serial)) {
+        ctx.cancel.check()?;
+        // adb can list one emulator under two ports; what it was started as is the same.
+        let boot = shell_text(&adb, &d.serial, "cat /proc/sys/kernel/random/boot_id", "boot_id").unwrap_or_else(|_| d.serial.clone());
+        if !seen.insert(boot.trim().to_string()) {
+            continue;
+        }
+        let window = adb.shell(&d.serial, "dumpsys window | grep mCurrentFocus")?.stdout_text();
+        let installed = adb::parse_packages(&shell_text(&adb, &d.serial, "pm list packages -3", "pm list packages")?);
+        let app = app_in_front(&window).filter(|a| *a != TAPTAP && installed.iter().any(|i| i == a));
+        let apk = match (app, &p.save_in) {
+            (Some(app), Some(dir)) => {
+                ctx.report(None, format!("Copying {app} from {}…", adb::emulator_name(&d.serial)));
+                Some(save_app(&adb, &d.serial, app, dir)?)
+            }
+            _ => None,
+        };
+        emulators.push(json!({"serial": d.serial, "name": adb::emulator_name(&d.serial), "app": app, "apk": apk}));
+    }
+    let open = emulators.iter().filter(|e| !e["app"].is_null()).count();
+    let e = EvidenceBuilder::new("adb_open_apps_find", Subject { kind: "engine".into(), sha256: None, name: Some("adb".into()) }, device_env(ctx))
+        .params(json!({"save_in": p.save_in}))
+        .authority(Authority::OutsideService)
+        .confidence(Confidence::Observed)
+        .summary(format!("{} emulator(s) on, {open} with an app open.", emulators.len()))
+        .coverage(Coverage::complete(emulators.len() as u64))
+        .result(json!({"emulators": emulators}))
+        .build()?;
+    done(e)
+}
+
+/// The TapTap store itself, not a game opened from it.
+const TAPTAP: &str = "com.taptap";
+
+/// Copy an installed app to `dir`/<package>.apk; the older copy stays until this one is whole.
+/// ponytail: a split app's other parts lie beside it and only the main one is studied; pack them
+/// into one .apks if a game turns up whose main part says too little.
+fn save_app(adb: &Adb, serial: &str, package: &str, dir: &std::path::Path) -> Result<std::path::PathBuf, ToolError> {
+    let package = adb::validate_package(package)?;
+    if !dir.exists() {
+        std::fs::create_dir_all(dir).map_err(|e| ToolError::io(dir.display(), e))?;
+        // Big files that anyone can copy again: git leaves them out.
+        write_atomic(&dir.join(".gitignore"), b"*\n")?;
+    }
+    let listed = shell_text(adb, serial, &format!("pm path {package}"), "pm path")?;
+    let mut parts: Vec<&str> = listed.lines().filter_map(|l| l.trim().strip_prefix("package:")).filter(|s| adb::validate_device_path(s).is_ok()).collect();
+    parts.sort_by_key(|p| !p.ends_with("/base.apk"));
+    if parts.is_empty() {
+        return Err(ToolError::new(ErrorCode::NotFound, format!("Could not find APK paths for {package} on {serial}."))
+            .with_remediation("Check the package is installed with adb_apps_list."));
+    }
+    let main = dir.join(format!("{package}.apk"));
+    for (i, part) in parts.iter().enumerate() {
+        let to = if i == 0 { main.clone() } else { dir.join(format!("{package}.part-{i}.apk")) };
+        let new = to.with_extension("apk-new");
+        let out = adb.targeted(serial, [std::ffi::OsStr::new("pull"), std::ffi::OsStr::new(part), new.as_os_str()])?;
+        if !out.success {
+            let _ = std::fs::remove_file(&new);
+            return Err(pull_error(part, &out));
+        }
+        std::fs::rename(&new, &to).map_err(|e| ToolError::io(to.display(), e))?;
+    }
+    Ok(main)
+}
+
 fn adb_app_download(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: PullPackageParams = parse_params(params)?;
     let serial = serial_of(&p.serial)?;
@@ -1184,6 +1340,133 @@ fn adb_app_launch(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolEr
         .coverage(Coverage::complete(1))
         .build()?;
     done(e)
+}
+
+/// The longest side of the picture an app is used by: enough to read, small enough to look at often.
+const SCREEN_SIDE: u32 = 1280;
+const DEVICE_KEYS: &[&str] = &["back", "enter", "del", "tab", "space", "dpad_up", "dpad_down", "dpad_left", "dpad_right"];
+
+impl Touch {
+    /// The device command for this, with its places `scale` times as far on the screen as on the picture.
+    fn command(&self, scale: f64) -> Result<Option<String>, ToolError> {
+        let at = |v: &u32| (f64::from(*v) * scale).round() as u32;
+        Ok(Some(match self {
+            Touch::Tap { x, y, hold_ms: None } => format!("input tap {} {}", at(x), at(y)),
+            Touch::Tap { x, y, hold_ms: Some(ms) } => format!("input swipe {0} {1} {0} {1} {2}", at(x), at(y), (*ms).min(10_000)),
+            Touch::Swipe { x, y, to_x, to_y, ms } => format!("input swipe {} {} {} {} {}", at(x), at(y), at(to_x), at(to_y), ms.unwrap_or(300).min(10_000)),
+            Touch::Text { text } => {
+                if text.is_empty() || text.len() > 500 || !text.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+                    return Err(ToolError::invalid("text must be 1 to 500 plain ASCII characters: a device can't be typed other ones into this way"));
+                }
+                // `input text` reads %s as a space.
+                format!("input text {}", adb::quote_device(&text.replace(' ', "%s")))
+            }
+            Touch::Key { key } => {
+                let key = key.to_ascii_lowercase();
+                if !DEVICE_KEYS.contains(&key.as_str()) {
+                    return Err(ToolError::invalid(format!("key must be one of: {}", DEVICE_KEYS.join(", "))));
+                }
+                format!("input keyevent KEYCODE_{}", key.to_ascii_uppercase())
+            }
+            Touch::Wait { .. } => return Ok(None),
+        }))
+    }
+}
+
+/// The app whose window has the focus, from `dumpsys window`.
+fn app_in_front(windows: &str) -> Option<&str> {
+    let line = windows.lines().find(|l| l.contains("mCurrentFocus=") && l.contains('/'))?;
+    line.split_whitespace().find_map(|w| w.split_once('/').map(|(package, _)| package))
+}
+
+fn screen_of(adb: &Adb, serial: &str) -> Result<super::web_common::Image, ToolError> {
+    let out = adb.exec_out(serial, "screencap -p")?;
+    super::web_common::decode_picture(&out.stdout).map_err(|_| exec_error("screencap", &out))
+}
+
+fn adb_screen_use(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    use super::web_common::{encode_png, png_artifact, resize};
+    let p: ScreenUseParams = parse_params(params)?;
+    let (serial, package) = (serial_of(&p.serial)?, adb::validate_package(&p.package)?);
+    if p.actions.len() > 30 {
+        return Err(ToolError::invalid("at most 30 actions at a time: look at the screen in between"));
+    }
+    if let Some(file) = &p.save_as
+        && (!file.is_absolute() || file.extension().is_none_or(|e| e != "png") || file.exists())
+    {
+        return Err(ToolError::invalid("save_as must be an absolute path of a .png file that isn't there yet"));
+    }
+    let adb = adb_for(ctx)?;
+    ensure_online(&adb, serial)?;
+    let shrink = |side: u32| (f64::from(side) / f64::from(SCREEN_SIDE)).max(1.0);
+    let scale = if p.actions.is_empty() {
+        1.0
+    } else {
+        let now = screen_of(&adb, serial)?;
+        shrink(now.width.max(now.height))
+    };
+    // All of them are read before the first one is done.
+    let commands = p.actions.iter().map(|a| a.command(scale)).collect::<Result<Vec<_>, _>>()?;
+    let front = || Ok::<_, ToolError>(app_in_front(&adb.shell(serial, "dumpsys window | grep mCurrentFocus")?.stdout_text()).map(str::to_string));
+    let (mut done, mut stopped) = (0, None);
+    for (action, command) in p.actions.iter().zip(commands) {
+        ctx.cancel.check()?;
+        match (action, command) {
+            (Touch::Wait { ms }, _) => pause(ctx, *ms)?,
+            (_, Some(command)) => {
+                let now = front()?;
+                if now.as_deref() != Some(package) {
+                    stopped = Some(format!("{} is in front, not {package}", now.as_deref().unwrap_or("no app")));
+                    break;
+                }
+                let out = adb.shell(serial, &command)?;
+                if !out.success {
+                    return Err(exec_error("input", &out));
+                }
+                pause(ctx, 250)?;
+            }
+            _ => {}
+        }
+        done += 1;
+    }
+    pause(ctx, p.settle_ms)?;
+    let now = front()?;
+    // Another app's screen isn't looked at: it may hold anything of the person's.
+    let picture = if now.as_deref() == Some(package) {
+        let screen = screen_of(&adb, serial)?;
+        let by = shrink(screen.width.max(screen.height));
+        let small = |side: u32| (f64::from(side) / by).round() as u32;
+        let png = encode_png(&if by > 1.0 { resize(&screen, small(screen.width), small(screen.height)) } else { screen })?;
+        if let Some(file) = &p.save_as {
+            write_atomic(file, &png)?;
+        }
+        Some(png_artifact(&png)?)
+    } else {
+        stopped.get_or_insert_with(|| format!("{} is in front now, not {package}", now.as_deref().unwrap_or("no app")));
+        None
+    };
+    let summary = match &stopped {
+        Some(why) => format!("Did {done} of {} action(s), then stopped: {why}. Open it again with adb_app_launch.", p.actions.len()),
+        None => format!("Did {done} action(s) in {package} and took a picture of its screen."),
+    };
+    let saved = p.save_as.as_ref().filter(|_| picture.is_some());
+    let e = dev_ev(ctx, "adb_screen_use", serial, json!({"serial": serial, "package": package, "actions": p.actions.len()}))
+        .result(json!({"package": package, "actions": p.actions, "done": done, "stopped": stopped, "screen": picture, "file": saved}))
+        .summary(summary)
+        .limitation(Limitation::new("device_changed", "This used an app on the device, which may have changed what it keeps."))
+        .coverage(Coverage::complete(done))
+        .target_content(true)
+        .build()?;
+    Ok(ToolOutput::evidence(e))
+}
+
+fn pause(ctx: &Ctx<'_>, ms: u64) -> Result<(), ToolError> {
+    let until = std::time::Instant::now() + Duration::from_millis(ms.min(60_000));
+    while let Some(left) = until.checked_duration_since(std::time::Instant::now()).filter(|d| !d.is_zero()) {
+        ctx.cancel.check()?;
+        std::thread::sleep(left.min(Duration::from_millis(200)));
+    }
+    Ok(())
 }
 
 fn adb_activity_open(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
@@ -1446,6 +1729,19 @@ mod tests {
         drop(UnlessWritten::new(&written));
         UnlessWritten::new(&kept).keep();
         assert!(!empty.exists() && written.exists() && kept.exists());
+    }
+
+    #[test]
+    fn a_touch_lands_where_the_picture_shows_it_and_only_known_input_is_sent() {
+        let tap = Touch::Tap { x: 100, y: 50, hold_ms: None };
+        assert_eq!(tap.command(2.0).unwrap().as_deref(), Some("input tap 200 100"));
+        let text = Touch::Text { text: "a b; rm $(x)".into() };
+        assert_eq!(text.command(1.0).unwrap().as_deref(), Some("input text 'a%sb;%srm%s$(x)'"));
+        assert!(Touch::Text { text: "chào".into() }.command(1.0).is_err());
+        assert!(Touch::Key { key: "power".into() }.command(1.0).is_err(), "only the keys an app is used with");
+        let focus = "  mCurrentFocus=Window{1a2b u0 com.example.game/com.example.game.MainActivity}";
+        assert_eq!(app_in_front(focus), Some("com.example.game"));
+        assert_eq!(app_in_front("  mCurrentFocus=null"), None);
     }
 
     #[test]

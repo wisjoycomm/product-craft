@@ -112,12 +112,17 @@ fn a_dangling_link_is_not_an_absent_optional_inventory() {
     }
 }
 
+/// What a copy's brief says whatever was recorded: nothing about other pages or menus.
+fn without_records(ws: &Workspace) -> String {
+    [works::links_brief(true), works::differences_brief(ws), HOW_TO_RUN.to_string()].join("\n")
+}
+
 #[test]
 fn absent_optional_records_and_empty_recorded_states_still_work() {
     let (_dir, ws) = workspace();
-    assert_eq!(brief(&ws), HOW_TO_RUN);
+    assert_eq!(brief(&ws), without_records(&ws));
     record(&ws, "states/states.json", br#"{"width":1440,"states":[]}"#);
-    assert_eq!(brief(&ws), HOW_TO_RUN);
+    assert_eq!(brief(&ws), without_records(&ws));
     let checks = check_worker(&ws, false).run_checks(&ws, &WebsiteKind, 1).unwrap();
     assert_eq!(checks.len(), 1);
     assert!(!checks[0].passed && checks[0].note.contains("No built site"));
@@ -129,7 +134,7 @@ fn a_route_inventory_at_the_byte_limit_is_accepted() {
     let mut bytes = b"[]".to_vec();
     bytes.resize(1 << 20, b' ');
     record(&ws, ROUTES_FILE, &bytes);
-    assert_eq!(brief(&ws), HOW_TO_RUN);
+    assert_eq!(brief(&ws), without_records(&ws));
 }
 
 #[test]

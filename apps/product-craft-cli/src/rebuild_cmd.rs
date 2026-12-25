@@ -7,7 +7,7 @@ use clap::Args;
 use product_craft_ai::rebuild::{self, RebuildRun, RunEvent, RunOptions};
 use product_craft_ai::{AgentEvent, AiHub, BackendKind};
 use product_craft_engine::inbox::{Answer, Request, RequestKind};
-use product_craft_engine::workspace::Workspace;
+use product_craft_engine::workspace::{Status, Workspace};
 use product_craft_evidence::ToolError;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -39,6 +39,11 @@ pub struct RebuildArgs {
     /// the computer stopped); the request is ignored.
     #[arg(long, requires = "continue_in")]
     pub resume: bool,
+    /// With --continue-in: build this one feature (its title or file name in docs/specs) from its
+    /// approved spec, by the AI that suits it, then have it read and tested, as Build does in the
+    /// app. The request, unless it's `-` or empty, is added as your note to the builder.
+    #[arg(long, requires = "continue_in", conflicts_with = "resume")]
+    pub feature: Option<String>,
     /// The coding agent to use (an enabled backend name from `ai list`, or an installed agent
     /// such as `Claude Code`).
     #[arg(long)]
@@ -159,22 +164,46 @@ fn run(io: &mut Io<'_>, cli: &Cli, a: &RebuildArgs) -> Result<bool, ToolError> {
                 );
             }
             let generate_assets = a.generate_assets && !agent;
-            let ws = rebuild::project::new_project(&settings, &a.target, &a.request, place, a.build_with.as_deref(), generate_assets, a.backend.as_deref())?;
+            let new = rebuild::project::NewProject {
+                originals: rebuild::project::typed_originals([a.target.as_str()])?,
+                request: &a.request,
+                place,
+                build_with: a.build_with.as_deref(),
+                generate_assets,
+                builder: a.backend.as_deref(),
+                likeness: None,
+                docs_first: false,
+            };
+            let ws = rebuild::project::new_project(&settings, &new)?;
             if folder.is_some() {
                 engine.session().remember_project(&ws.root)?;
             }
             (ws, rebuild::project::attached_request(attached, &a.request))
         }
     };
+    // One feature: it's marked as being built, so the run reads and tests it when it ends ready.
+    let building = a.feature.as_deref().map(|name| product_craft_engine::features::find(&ws.app_dir(), name)).transpose()?;
+    let backend = match &building {
+        Some(f) => a.backend.clone().or_else(|| rebuild::workers::feature_builder(&hub.config(), f)),
+        None => a.backend.clone(),
+    };
+    let message = match &building {
+        Some(f) => {
+            let asked = rebuild::workers::begin(&ws, f)?;
+            let note = a.request.trim();
+            Some(if note.is_empty() || note == "-" { asked } else { format!("{asked}\n\n{note}") })
+        }
+        None => message,
+    };
     outln!(io, "Project: {}", ws.root.display());
     // The saved builder may be off or gone; say who builds once the run has started, so a failed
     // start doesn't claim an AI that never ran.
-    let replacement = rebuild::builder_replacement(&hub.config(), &ws, a.backend.as_deref());
+    let replacement = rebuild::builder_replacement(&hub.config(), &ws, backend.as_deref());
     // A follow-up shows in the project's feed as the person typed it.
     let shown = message.clone();
     let good_enough = engine.session().settings.build.good_enough;
     let opts = RunOptions {
-        backend: a.backend.clone(),
+        backend,
         message,
         shown,
         continuing: a.resume,
@@ -184,7 +213,15 @@ fn run(io: &mut Io<'_>, cli: &Cli, a: &RebuildArgs) -> Result<bool, ToolError> {
         clean_room: Some(engine.session().clean_room()),
         ..RunOptions::default()
     };
-    let mut run = RebuildRun::start(&hub, ws, opts)?;
+    let root = ws.root.clone();
+    // A start that's refused leaves the feature as it was, not marked as being built for ever.
+    let mut run = RebuildRun::start(&hub, ws, opts).inspect_err(|_| {
+        if let Some(f) = &building
+            && let Err(e) = product_craft_engine::features::set_status(f, f.status, false)
+        {
+            log::warn!("{} is still marked as being built: {}", f.slug, e.message);
+        }
+    })?;
     if let Some(replacement) = replacement {
         errln!(io, "{}", rebuild::replaced_builder_notice(&replacement.saved, &replacement.used));
     }
@@ -223,10 +260,14 @@ fn run(io: &mut Io<'_>, cli: &Cli, a: &RebuildArgs) -> Result<bool, ToolError> {
                 RunEvent::TurnUsage { .. } => {}
                 RunEvent::Finished { ok: o, message, paused } => {
                     end_line(io, &mut line_open);
+                    // It can stop for the person's answer without having failed: that isn't done.
+                    let waits = o && Workspace::open(&root).is_ok_and(|w| w.manifest.status == Status::NeedsYou);
                     outln!(
                         io,
                         "{}",
-                        if o {
+                        if waits {
+                            format!("Waiting for you: {message}")
+                        } else if o {
                             format!("Done. {message}")
                         } else if paused {
                             message
@@ -234,7 +275,10 @@ fn run(io: &mut Io<'_>, cli: &Cli, a: &RebuildArgs) -> Result<bool, ToolError> {
                             format!("Stopped: {message}")
                         }
                     );
-                    ok = o;
+                    if waits {
+                        outln!(io, "  See it with: product-craft-cli project-architecture-show \"{}\"", root.display());
+                    }
+                    ok = o && !waits;
                 }
             }
         }

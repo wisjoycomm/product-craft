@@ -1,9 +1,10 @@
-//! Simple mode's front door, for people new to computers: two numbered questions in plain words
-//! ("What do you want to recreate?", "Say what you want"), big targets and one big Start button. Below it,
-//! the projects made so far.
+//! The front door, for people new to computers: one screen that starts any project. Where it goes,
+//! what it should be like (any number of websites, apps, games and phone apps, or nothing), how near
+//! to that it's to be, and one big Start button. Words are asked for only when nothing else says what
+//! to make. The first run is always the study: nothing is built until its docs are approved.
 
-use crate::i18n::tr;
-use crate::state::{MakeDraft, Screen};
+use crate::i18n::{tr, trf};
+use crate::state::{Also, MakeDraft, Screen};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, Pick, icons, widgets};
 use egui::{RichText, Sense, Ui, Vec2};
@@ -11,10 +12,8 @@ use product_craft_engine::Mode;
 use product_craft_engine::tools::web_common;
 use product_craft_engine::workspace::{ExistingFiles, Status, TargetRef};
 
-const SUGGESTIONS_WEB: &[&str] = &["Recreate this website", "Recreate it with darker colours"];
-const SUGGESTIONS_APP: &[&str] = &["Make my own version of this app", "Recreate just its main feature"];
-const SUGGESTIONS_GAME: &[&str] = &["Make a game that plays like this", "Make a simpler version of this game"];
-const SUGGESTIONS_NONE: &[&str] = &["A website for my bakery", "A simple snake game"];
+/// Offered while nothing says what to make.
+const SUGGESTIONS: &[&str] = &["A website for my bakery", "A simple snake game"];
 
 /// The first http(s) address in some text.
 pub fn find_url(text: &str) -> Option<String> {
@@ -45,19 +44,136 @@ pub fn normalize_url(s: &str) -> String {
     if t.is_empty() || t.contains("://") { t.to_string() } else { format!("https://{t}") }
 }
 
-/// The target the draft will use: the picked one, the typed address, or an address in the request.
-/// "Work on my project" has none: an address in its request is a link to add, not an original.
+/// The person's own files are the app, edited in place: it recreates nothing, and what it takes after
+/// is only looked at.
+pub fn own(d: &MakeDraft) -> bool {
+    d.existing == Some(ExistingFiles::Edit)
+}
+
+/// The address being typed, once it's a whole one: it counts before Add is pressed.
+fn typed(d: &MakeDraft) -> Option<TargetRef> {
+    let url = normalize_url(&d.url);
+    (!url.is_empty() && url_problem(&url).is_none()).then_some(TargetRef::Website { url })
+}
+
+/// What was picked or typed for it to take after, the main one first.
+fn chosen(d: &MakeDraft) -> Vec<TargetRef> {
+    let picked = std::iter::once(&d.target).chain(d.also.iter().map(|a| &a.original)).filter(|o| **o != TargetRef::None);
+    let mut all: Vec<TargetRef> = picked.cloned().collect();
+    all.extend(typed(d).filter(|t| !all.contains(t)));
+    all
+}
+
+/// Everything the draft takes after, the main one first: what was picked or typed, else an address in
+/// the request of something new (in the person's own project that is a link to add).
+pub fn originals(d: &MakeDraft) -> Vec<TargetRef> {
+    let mut all = chosen(d);
+    if all.is_empty() && !own(d) {
+        all.extend(find_url(&d.request).map(|url| TargetRef::Website { url }));
+    }
+    all
+}
+
+/// What the draft recreates, and what its app is compared with.
 pub fn resolve_target(d: &MakeDraft) -> TargetRef {
-    if d.mine {
-        return TargetRef::None;
+    product_craft_ai::rebuild::project::split_originals(originals(d), d.existing).0
+}
+
+/// Something says what to make: words, what it takes after, or files that are there already.
+pub fn enough(d: &MakeDraft) -> bool {
+    !d.request.trim().is_empty() || says_itself(d)
+}
+
+/// It's clear what to make without a word typed.
+fn says_itself(d: &MakeDraft) -> bool {
+    d.existing.is_some() || !chosen(d).is_empty()
+}
+
+/// Take after one more thing. The first is the main one.
+pub fn add(app: &mut CraftApp, original: TargetRef, game: bool) {
+    let d = &mut app.state.make;
+    // An address typed before this was picked comes before it.
+    let before = typed(d);
+    if before.is_some() {
+        d.url.clear();
     }
-    if d.target != TargetRef::None {
-        return d.target.clone();
+    d.editing_url = !d.url.is_empty();
+    for (original, game) in before.map(|b| (b, false)).into_iter().chain([(original, game)]) {
+        let d = &mut app.state.make;
+        if d.target == TargetRef::None {
+            set_main(app, Also { original, game });
+        } else if d.target != original && d.also.iter().all(|a| a.original != original) {
+            d.also.push(Also { original, game });
+        }
     }
-    if !d.url.trim().is_empty() {
-        return TargetRef::parse(&normalize_url(&d.url));
+}
+
+/// Nothing is chosen any more for the next project to take after.
+pub(crate) fn clear_originals(d: &mut MakeDraft) {
+    (d.target, d.game, d.found, d.builder, d.editing_url) = (TargetRef::None, false, None, None, false);
+    d.also.clear();
+    d.url.clear();
+}
+
+/// The main one is another now: what was looked up or picked for the last one goes.
+fn set_main(app: &mut CraftApp, main: Also) {
+    let d = &mut app.state.make;
+    (d.target, d.game, d.found, d.builder) = (main.original, main.game, None, None);
+    app.look_up_engine();
+}
+
+/// Leave out the `i`th thing it takes after; the next becomes the main one when that was it.
+fn remove(app: &mut CraftApp, i: usize) {
+    let also = &mut app.state.make.also;
+    match i.checked_sub(1) {
+        Some(i) if i < also.len() => drop(also.remove(i)),
+        Some(_) => {}
+        None => {
+            let next = if also.is_empty() { Also { original: TargetRef::None, game: false } } else { also.remove(0) };
+            set_main(app, next);
+        }
     }
-    find_url(&d.request).map(|url| TargetRef::Website { url }).unwrap_or(TargetRef::None)
+}
+
+/// The `i`th thing it takes after changes places with the main one.
+fn make_main(app: &mut CraftApp, i: usize) {
+    let d = &mut app.state.make;
+    let main = Also { original: d.target.clone(), game: d.game };
+    if let Some(other) = i.checked_sub(1).and_then(|i| d.also.get_mut(i)) {
+        let other = std::mem::replace(other, main);
+        set_main(app, other);
+    }
+}
+
+/// Why Start can't start yet; none when it can.
+pub fn why_not(app: &CraftApp) -> Option<String> {
+    let d = &app.state.make;
+    if app.creating.is_some() {
+        Some(tr("Wait until the new project is made."))
+    } else if app.signing_in.is_some() {
+        Some(tr("Finish signing in to the site first."))
+    } else if let Some(problem) = url_problem(&d.url) {
+        Some(tr(problem))
+    } else if d.folder_files.is_some() && d.existing.is_none() {
+        Some(tr("Say how to use the files in that folder first."))
+    } else if !enough(d) {
+        Some(tr("Say what you want first."))
+    } else {
+        (closed(app) && untold(d)).then(|| tr("Say what it does, add pictures of it, or choose Deep: in Clean room nothing inside it is read."))
+    }
+}
+
+/// Clean room leaves nothing to go by in what it takes after: programs alone, not to be read, and not to
+/// be started for a look either.
+fn closed(app: &CraftApp) -> bool {
+    let d = &app.state.make;
+    let all = originals(d);
+    !app.settings.deep_mode && !app.settings.runtime_study && d.existing.is_none() && !all.is_empty() && all.iter().all(|o| o.local().is_some())
+}
+
+/// Nothing was said or shown.
+fn untold(d: &MakeDraft) -> bool {
+    d.request.trim().is_empty() && d.pictures.is_empty()
 }
 
 /// A game is being copied or made, so it's built with a game engine ("Build with").
@@ -78,16 +194,14 @@ pub fn own_stack<'a>(kinds: &product_craft_ai::rebuild::KindRegistry, d: &'a Mak
     d.folder_stack.as_deref().filter(|_| own)
 }
 
-/// The front door: make your own version of something, work on a project you already have, or
-/// just look inside something.
+/// The front door: make something, or just look inside something.
 pub fn hero(app: &mut CraftApp, ui: &mut Ui, w: f32) {
     let t = Tokens::get(ui.ctx());
-    let door = if app.state.make.look { 2 } else { usize::from(app.state.make.mine) };
     // The ways in, with Simple / Advanced at the row's end (it adds no height above Start), or
     // on a line of its own when the window is too narrow for both.
     let (picked, fits) = ui
         .horizontal(|ui| {
-            let picked = widgets::segmented(ui, &["Make my own version", "Work on my project", "Just look inside"], door, theme::ControlSize::Large);
+            let picked = widgets::segmented(ui, &["Make something", "Just look inside"], usize::from(app.state.make.look), theme::ControlSize::Large);
             let fits = ui.available_width() >= mode_choice_width(ui);
             if fits {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| mode_choice(app, ui));
@@ -99,152 +213,401 @@ pub fn hero(app: &mut CraftApp, ui: &mut Ui, w: f32) {
         ui.add_space(theme::space::SM);
         ui.horizontal(|ui| ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| mode_choice(app, ui)));
     }
-    let d = &mut app.state.make;
     if let Some(i) = picked {
-        let left = d.mine && i != 1;
-        (d.mine, d.look) = (i == 1, i == 2);
-        if d.mine {
-            // The person's own project: there's nothing to recreate.
-            (d.target, d.editing_url, d.found, d.builder, d.game) = (TargetRef::None, false, None, None, false);
-            d.url.clear();
-        }
-        if left && d.existing == Some(ExistingFiles::Edit) {
-            // A version made on Make never edits the project picked here.
-            (d.folder, d.folder_files, d.existing) = (None, None, None);
-        }
+        app.state.make.look = i == 1;
     }
     ui.add_space(theme::space::LG);
     if app.state.make.look {
         look(app, ui, w);
         return;
     }
-    if app.state.make.mine {
-        mine(app, ui, w);
-        return;
-    }
     ui.label(theme::heading(tr("What do you want to make?"), theme::TITLE));
     ui.add_space(theme::space::SM);
-    ui.label(RichText::new(tr("Choose what to recreate, say what you want, then press Start.")).size(theme::LEAD).color(t.text_dim));
+    let lead = tr("Its docs come first: the features, how it's put together and how it's tested. You approve them, then it's built.");
+    ui.label(RichText::new(lead).size(theme::LEAD).color(t.text_dim));
     ui.add_space(theme::space::LG);
     widgets::card(&t).inner_margin(theme::pad::ROOMY).show(ui, |ui| {
         ui.set_width(w - 50.0);
-        step_title(ui, 1, "What do you want to recreate?");
+        step_title(ui, 1, &tr("Where does it go?"), false);
+        ui.add_space(theme::space::XS);
+        crate::folders::place(app, ui);
         ui.add_space(theme::space::MD);
-        choose_target(app, ui);
-        // How closely the original may be looked at: in view from the start, chosen once there is one.
-        ui.add_space(theme::space::LG);
-        reach_choice(app, ui);
-        ui.add_space(theme::space::LG);
-        step_title(ui, 2, "Say what you want");
-        ui.add_space(theme::space::MD);
-        // The example matches the tile picked above (a "recreate this website" hint under
-        // "Start fresh" contradicts the choice).
-        let d = &app.state.make;
-        let hint = match &d.target {
-            TargetRef::Local { .. } if d.game => "For example: the same game, with a high-score table",
-            TargetRef::Local { .. } => "For example: the same app, but simpler",
-            TargetRef::Website { .. } => "For example: recreate this website",
-            TargetRef::None if d.editing_url || !d.url.is_empty() => "For example: recreate this website",
-            TargetRef::None => "For example: a website for my bakery",
-        };
-        // Websites are photographed for the builder; anything else looks right from pictures.
-        let website = matches!(resolve_target(d), TargetRef::Website { .. }) || d.editing_url;
-        let submit = request_box(app, ui, hint, (!website).then_some("Add pictures of the original (optional: screenshots help it look right)"));
-        if app.state.make.request.trim().is_empty() {
-            ui.add_space(theme::space::SM);
-            suggestions(app, ui);
-        }
-        engine_choices(app, ui);
-        ui.add_space(theme::space::LG);
-        ui.horizontal(|ui| {
-            crate::builders::built_by(app, ui);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let ready = !app.state.make.request.trim().is_empty()
-                    && url_problem(&app.state.make.url).is_none()
-                    && app.creating.is_none()
-                    && app.signing_in.is_none();
-                let start =
-                    ui.add(widgets::Button::new(widgets::ButtonKind::Primary, "Start").icon(Some("sparkles")).size(theme::ControlSize::Hero).enabled(ready));
-                let wait = if app.signing_in.is_some() { "Finish signing in to the site first." } else { "Say what you want first." };
-                let start = if ready { start } else { start.on_disabled_hover_text(tr(wait)) };
-                if (start.clicked() || submit) && ready {
-                    app.start_make();
-                }
-            });
-        });
-        // Where it's saved: secondary to Start, so under it.
+        step_title(ui, 2, &tr("What should it be like?"), true);
         ui.add_space(theme::space::SM);
-        crate::folders::make_line(app, ui);
+        takes_after(app, ui);
+        ui.add_space(theme::space::MD);
+        let sent = words(app, ui);
+        engine_choices(app, ui);
+        ui.add_space(theme::space::MD);
+        start(app, ui, sent);
     });
 }
 
-/// "Work on my project": the folder of a project the person already has, whose files the builder
-/// edits in place, and what to change. There's no original to pick, so no Clean room / Deep choice.
-fn mine(app: &mut CraftApp, ui: &mut Ui, w: f32) {
+/// Who builds it, and Start. `sent`: it was asked for from the keyboard.
+fn start(app: &mut CraftApp, ui: &mut Ui, sent: bool) {
+    widgets::tall_row(ui, theme::ControlSize::Hero.height(), |ui| {
+        crate::builders::built_by(app, ui);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let why = why_not(app);
+            let button = widgets::Button::new(widgets::ButtonKind::Primary, "Start").icon(Some("sparkles")).size(theme::ControlSize::Hero);
+            let start = ui.add(button.enabled(why.is_none()));
+            let start = match &why {
+                None => start.on_hover_text(tr("Studies it and writes its docs. Nothing is built until you approve them.")),
+                Some(why) => start.on_disabled_hover_text(why),
+            };
+            match why {
+                None if sent || start.clicked() => app.start_make(),
+                Some(why) if sent => app.toast(why, true),
+                _ => {}
+            }
+        });
+    });
+}
+
+/// What it takes after: each tile adds one, as many as wanted, and each has a line of its own. Then
+/// how near to them it's to be, and how closely they may be looked at.
+fn takes_after(app: &mut CraftApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    ui.label(theme::heading(tr("Work on a project you already have"), theme::TITLE));
-    ui.add_space(theme::space::SM);
-    ui.label(RichText::new(tr("Pick its folder, say what you want, then press Start.")).size(theme::LEAD).color(t.text_dim));
-    ui.add_space(theme::space::LG);
-    widgets::card(&t).inner_margin(theme::pad::ROOMY).show(ui, |ui| {
-        ui.set_width(w - 50.0);
-        step_title(ui, 1, "Where is your project?");
-        ui.add_space(theme::space::MD);
-        // A folder picked on Make for another use isn't this project's.
-        let d = &app.state.make;
-        let folder = d.folder.clone().filter(|_| d.existing == Some(ExistingFiles::Edit));
-        match &folder {
-            None => {
-                let size = Vec2::new(ui.available_width(), 60.0);
-                if widgets::choice_tile(ui, size, "folder", "Choose your project's folder…", "", false).clicked() {
-                    app.pick(Pick::OwnProject);
-                }
-            }
-            Some(f) => {
-                let place = f.display().to_string();
-                ui.horizontal(|ui| {
-                    icons::show(ui, "folder", theme::icon::MD, t.icon);
-                    ui.add(egui::Label::new(RichText::new(&place).font(theme::semibold(theme::BODY))).truncate()).on_hover_text(&place);
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_space(theme::space::XL);
-                    ui.label(RichText::new(tr("your files there are the app, edited in place")).size(theme::SMALL).color(t.text_dim));
-                    ui.label(RichText::new("·").size(theme::SMALL).color(t.text_faint));
-                    if widgets::link_sized(ui, "Pick another folder…", theme::SMALL).clicked() {
-                        app.pick(Pick::OwnProject);
-                    }
-                });
-            }
+    let opened = tiles(ui, app.state.make.editing_url).is_some_and(|picked| match picked {
+        Some(pick) => {
+            app.pick(pick);
+            false
         }
-        ui.add_space(theme::space::LG);
-        step_title(ui, 2, "Say what you want");
+        None => {
+            // Pressed again with nothing typed, the address field goes away.
+            let d = &mut app.state.make;
+            d.editing_url = !d.editing_url || !d.url.is_empty();
+            true
+        }
+    });
+    list(app, ui);
+    // Read after the tile was pressed, so the field shows on that very frame.
+    let typing = app.state.make.editing_url || !app.state.make.url.is_empty();
+    if typing {
+        ui.add_space(theme::space::SM);
+        address(app, ui, opened);
+    }
+    let from_request = chosen(&app.state.make).is_empty();
+    let all = originals(&app.state.make);
+    if app.signing_in.is_some() {
+        // A window already open stays in view, with its way out, whatever is picked meanwhile.
+        sign_in(app, ui, None, false);
+    } else if from_request && let Some(TargetRef::Website { url }) = all.first() {
+        sign_in(app, ui, Some(url), true);
+    }
+    if !typing && all.is_empty() {
+        ui.add_space(theme::space::SM);
+        let any = tr("Add as many as you like, or nothing: then it's all your own idea.");
+        ui.label(RichText::new(any).size(theme::SMALL).color(t.text_dim));
+        return;
+    }
+    ui.add_space(theme::space::MD);
+    let local = all.iter().any(|o| o.local().is_some());
+    let near = |app: &mut CraftApp, ui: &mut Ui, ask_h| {
+        if let Some(own_art) = how_near(ui, app.state.make.own_art, local, app.settings.deep_mode, ask_h) {
+            app.state.make.own_art = own_art;
+        }
+    };
+    // Side by side where both have the room to be read.
+    let half = ((ui.available_width() - theme::space::XL) / 2.0).floor();
+    if half >= 340.0 {
+        // The switches stay on one line where one question takes two.
+        let ask_h = [how_near_ask(), how_closely_ask()].map(|ask| ui.painter().layout(ask, theme::semibold(theme::BODY), t.text, half).size().y);
+        let ask_h = ask_h[0].max(ask_h[1]);
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(half);
+                near(app, ui, ask_h);
+            });
+            ui.add_space(theme::space::XL - ui.spacing().item_spacing.x);
+            ui.vertical(|ui| {
+                ui.set_width(half);
+                how_closely(app, ui, local, ask_h);
+            });
+        });
+    } else {
+        near(app, ui, 0.0);
         ui.add_space(theme::space::MD);
-        let submit = request_box(app, ui, "For example: add a dark mode", Some("Attach pictures (or drop or paste them here)"));
-        engine_choices(app, ui);
-        ui.add_space(theme::space::LG);
-        ui.horizontal(|ui| {
-            crate::builders::built_by(app, ui);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let said = !app.state.make.request.trim().is_empty();
-                let ready = folder.is_some() && said && app.creating.is_none();
-                let start =
-                    ui.add(widgets::Button::new(widgets::ButtonKind::Primary, "Start").icon(Some("sparkles")).size(theme::ControlSize::Hero).enabled(ready));
-                let start = if ready {
-                    start
-                } else {
-                    start.on_disabled_hover_text(tr(if folder.is_none() { "Pick your project's folder first." } else { "Say what you want first." }))
-                };
-                if (start.clicked() || submit) && ready {
-                    app.start_make();
+        how_closely(app, ui, local, 0.0);
+    }
+    // Ghidra reads programs, not websites.
+    if local {
+        ghidra_line(app, ui);
+    }
+}
+
+/// A tile per kind of thing to take after. What was pressed: what to pick for it, or none for a
+/// website, whose address is typed (`typing`: its field is open).
+pub(crate) fn tiles(ui: &mut Ui, typing: bool) -> Option<Option<Pick>> {
+    let phone = tr("A phone app");
+    let tile = |icon, label, on| widgets::Tile { icon, label, blurb: "", on };
+    let tiles = [tile("globe", "A website", typing), tile("app-window", "An app", false), tile("puzzle", "A game", false), tile("smartphone", &phone, false)];
+    widgets::action_tiles(ui, &tiles, 4, 52.0).map(|i| match i {
+        0 => None,
+        1 => Some(Pick::TargetFile),
+        2 => Some(Pick::TargetFolder),
+        _ => Some(Pick::TargetPhone),
+    })
+}
+
+/// One thing it takes after on a line: what it is, and what can be done with it at the end (`acts`,
+/// from the right).
+pub(crate) fn original_line(ui: &mut Ui, Also { original, game }: &Also, acts: impl FnOnce(&mut Ui, &str)) {
+    let t = Tokens::get(ui.ctx());
+    let name = original.label();
+    widgets::control_line(ui, |ui| {
+        let icon = match original {
+            TargetRef::Website { .. } => "globe",
+            _ if *game => "puzzle",
+            TargetRef::Local { path } if product_craft_ai::rebuild::is_android_app(path) => "smartphone",
+            _ => "app-window",
+        };
+        icons::show(ui, icon, theme::icon::MD, t.icon);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            acts(ui, &name);
+            // The name takes what's left: a long one (an app from a mirror) is cut short, whole on hover.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(&name).font(theme::semibold(theme::BODY))).truncate()).on_hover_text(&name);
+                if let Some(path) = original.local() {
+                    ui.add(egui::Label::new(RichText::new(crate::short_path(path)).color(t.text_faint).size(theme::SMALL)).truncate());
                 }
             });
         });
     });
+}
+
+/// The button that leaves one of them out.
+pub(crate) fn leave_out(ui: &mut Ui, name: &str) -> bool {
+    icons::button(ui, "x", theme::ControlSize::Small, false, &trf("Remove {name}", &[("name", name)])).clicked()
+}
+
+/// Each thing it takes after on a line, with a way to leave it out or make it the main one.
+fn list(app: &mut CraftApp, ui: &mut Ui) {
+    enum Act {
+        Remove(usize),
+        MakeMain(usize),
+    }
+    let t = Tokens::get(ui.ctx());
+    let d = &app.state.make;
+    let main = Also { original: d.target.clone(), game: d.game };
+    let all: Vec<Also> = std::iter::once(main).chain(d.also.iter().cloned()).filter(|a| a.original != TargetRef::None).collect();
+    // The person's own project isn't compared with any of them.
+    let ranked = all.len() > 1 && !own(d);
+    let mut act = None;
+    for (i, one) in all.iter().enumerate() {
+        ui.add_space(if i == 0 { theme::space::SM } else { 0.0 });
+        original_line(ui, one, |ui, name| {
+            if leave_out(ui, name) {
+                act = Some(Act::Remove(i));
+            }
+            if ranked && i == 0 {
+                ui.label(RichText::new(tr("the main one")).size(theme::SMALL).color(t.text_dim));
+            } else if ranked && widgets::link(ui, "Make it the main one").clicked() {
+                act = Some(Act::MakeMain(i));
+            }
+        });
+        if let TargetRef::Website { url } = &one.original
+            && app.signing_in.is_none()
+        {
+            sign_in(app, ui, Some(url), false);
+        }
+    }
+    if ranked {
+        ui.add_space(theme::space::XS);
+        let compared = tr("Your version is compared with the main one. The others are looked at too.");
+        ui.label(RichText::new(compared).size(theme::SMALL).color(t.text_dim));
+    }
+    match act {
+        Some(Act::Remove(i)) => remove(app, i),
+        Some(Act::MakeMain(i)) => make_main(app, i),
+        None => {}
+    }
+}
+
+/// The field for a website's address, with Add. Whether that was pressed on a whole address.
+/// `opened`: the field was just asked for.
+pub(crate) fn address_field(ui: &mut Ui, url: &mut String, opened: bool) -> bool {
+    let t = Tokens::get(ui.ctx());
+    let label = ui.label(RichText::new(tr("Type the website's address:")).size(theme::BODY).color(t.text_dim));
+    ui.add_space(theme::space::XS);
+    let mut add_it = false;
+    widgets::tall_row(ui, theme::ControlSize::Large.height(), |ui| {
+        let r = ui.add(
+            egui::TextEdit::singleline(url)
+                .hint_text("example.com")
+                .desired_width((ui.available_width() - 120.0).clamp(120.0, 520.0))
+                .font(egui::FontId::proportional(theme::LEAD))
+                .frame(widgets::text_field_frame(&t).inner_margin(theme::pad::ROW)),
+        );
+        // Named by the line above it; the hint text isn't a name (#2813).
+        let r = r.labelled_by(label.id);
+        if opened {
+            r.request_focus();
+        }
+        let whole = !url.trim().is_empty() && url_problem(url).is_none();
+        let button = ui.add(widgets::Button::new(widgets::ButtonKind::Secondary, "Add").icon(Some("plus")).enabled(whole));
+        add_it = whole && (button.clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))));
+    });
+    // Say what's wrong right under the field, once something has been typed.
+    if let Some(problem) = url_problem(url) {
+        ui.add_space(theme::space::XS);
+        ui.horizontal(|ui| {
+            icons::show(ui, "triangle-alert", theme::icon::MD, t.danger);
+            ui.label(RichText::new(tr(problem)).color(t.danger).size(theme::BODY));
+        });
+    }
+    add_it
+}
+
+/// The address of a website it takes after. Add puts it in the list, for another to be typed.
+fn address(app: &mut CraftApp, ui: &mut Ui, opened: bool) {
+    let add_it = address_field(ui, &mut app.state.make.url, opened);
+    let Some(TargetRef::Website { url }) = typed(&app.state.make) else { return };
+    if add_it {
+        app.state.make.url.clear();
+        add(app, TargetRef::Website { url }, false);
+    } else if app.signing_in.is_none() {
+        sign_in(app, ui, Some(&url), false);
+    }
+}
+
+/// A question answered by a switch: the question (at least `ask_h` tall), the switch, and what the
+/// answer means.
+fn question(ui: &mut Ui, (ask, ask_h): (String, f32), note: &str, options: &[&str], on: usize, means: &str) -> Option<usize> {
+    let t = Tokens::get(ui.ctx());
+    ui.vertical(|ui| {
+        ui.set_min_height(ask_h);
+        ui.label(RichText::new(ask).font(theme::semibold(theme::BODY)));
+    });
+    let picked = widgets::segmented(ui, options, on, theme::ControlSize::Medium);
+    let line = |text: &str, color| egui::Label::new(RichText::new(text).size(theme::SMALL).color(color)).wrap();
+    ui.add(line(means, t.text_dim));
+    if !note.is_empty() {
+        ui.add(line(note, t.text_faint));
+    }
+    picked
+}
+
+fn how_near_ask() -> String {
+    tr("How near should it be?")
+}
+
+/// The same as what it takes after, or art of its own (`own_art`, when that's chosen now).
+pub(crate) fn how_near(ui: &mut Ui, own_art: bool, local: bool, deep: bool, ask_h: f32) -> Option<bool> {
+    let means = if own_art {
+        tr("It works like it, with pictures, models and sounds made for it or free to use.")
+    } else if !local {
+        tr("It works like it and looks like it.")
+    } else if deep {
+        tr("It works like it and looks like it. Its own art stays in your copy: loaded from there when yours runs, never saved with your project.")
+    } else {
+        tr("It works like it and looks like it, as near as can be seen. Using its own art from your copy needs Deep.")
+    };
+    let (same, art) = (tr("The same"), tr("My own art"));
+    question(ui, (how_near_ask(), ask_h), "", &[&same, &art], usize::from(own_art), &means).map(|i| i == 1)
+}
+
+fn how_closely_ask() -> String {
+    tr("How closely may Product Craft look at it?")
+}
+
+/// Clean room or Deep for what it takes after: the title bar's switch, as a plain choice.
+fn how_closely(app: &mut CraftApp, ui: &mut Ui, local: bool, ask_h: f32) {
+    let deep = app.settings.deep_mode;
+    let means = if deep {
+        tr("Product Craft reads its code and files with every tool it has. For your private use.")
+    } else if local {
+        tr("Nothing inside it is read: say below what it does, or add pictures.")
+    } else {
+        tr("Nothing inside it is read; Product Craft works from what a visitor sees.")
+    };
+    // The app's one setting (the title bar's switch), not this project's: said where it's chosen.
+    let note = tr("For everything you make, like the switch in the title bar.");
+    if let Some(i) = question(ui, (how_closely_ask(), ask_h), &note, &["Clean room", "Deep"], usize::from(deep), &means) {
+        app.set_deep(i == 1);
+    }
+}
+
+/// Deep mode on a program: how much memory Ghidra may use, or that it isn't here yet.
+fn ghidra_line(app: &mut CraftApp, ui: &mut Ui) {
+    let t = Tokens::get(ui.ctx());
+    if app.settings.deep_mode && !app.ghidra_missing() {
+        ui.add_space(theme::space::SM);
+        ui.horizontal_wrapped(|ui| {
+            icons::show(ui, "cpu", theme::icon::MD, t.icon);
+            let line = format!("{} {}", crate::engine_ui::ghidra_memory_words(app), tr("More makes a big program's first look faster."));
+            ui.label(RichText::new(line).size(theme::SMALL).color(t.text_dim)).on_hover_text(crate::engine_ui::ghidra_memory_guide());
+            if widgets::link_sized(ui, "Change", theme::SMALL).clicked() {
+                app.state.settings_open = true;
+                app.state.settings_tab = crate::state::SettingsTab::Engines;
+            }
+        });
+    }
+    if app.settings.deep_mode && app.ghidra_missing() {
+        ui.add_space(theme::space::SM);
+        widgets::control_row(ui, |ui| {
+            icons::show(ui, "triangle-alert", theme::icon::MD, t.warning);
+            ui.label(RichText::new(tr("Ghidra isn't on this computer yet, so the built-in decompiler stands in.")).size(theme::SMALL).color(t.text_dim));
+            if app.ghidra.job.is_none() && widgets::secondary(ui, Some("download"), "Get Ghidra").clicked() {
+                app.state.modal = Some(crate::state::Modal::Ghidra);
+            }
+        });
+    }
+}
+
+/// What to make in the person's own words: asked when nothing else says it, or when Clean room keeps
+/// what it takes after closed; otherwise there for whoever wants it. True when it was sent from the
+/// keyboard.
+fn words(app: &mut CraftApp, ui: &mut Ui) -> bool {
+    let d = &mut app.state.make;
+    let all = chosen(d);
+    let local = all.iter().any(|o| o.local().is_some());
+    // Once written in, it stays, also while it's emptied to write something else.
+    d.say |= !d.request.is_empty() || !d.pictures.is_empty();
+    let (told, unread) = (d.say, local && !app.settings.deep_mode);
+    let alone = !says_itself(&app.state.make);
+    let needed = alone || closed(app);
+    let d = &mut app.state.make;
+    let mut opened = false;
+    if !needed && !unread && !told {
+        if !widgets::link(ui, "Add your own words or pictures (optional)").clicked() {
+            return false;
+        }
+        (d.say, opened) = (true, true);
+    }
+    step_title(ui, 3, &tr("Say what you want"), !needed);
+    ui.add_space(theme::space::SM);
+    let d = &app.state.make;
+    let hint = match all.first() {
+        _ if own(d) => tr("For example: add a dark mode"),
+        // Clean room can't tell what it does: the words do.
+        Some(TargetRef::Local { .. }) if unread && d.game => tr("For example: a game where you dig for gems, dodge monsters and buy better tools"),
+        Some(TargetRef::Local { .. }) if unread => tr("For example: a notes app with folders, tags and search"),
+        Some(TargetRef::Local { .. }) if d.game => tr("For example: the same game, with a high-score table"),
+        Some(TargetRef::Local { .. }) => tr("For example: the same app, but simpler"),
+        Some(_) => tr("For example: only its start page, in darker colours"),
+        None => tr("For example: a website for my bakery"),
+    };
+    // Websites are photographed for the builder; anything else looks right from pictures.
+    let attach = if local {
+        Some("Add pictures of the original (optional: screenshots help it look right)")
+    } else {
+        (alone || own(d)).then_some("Attach pictures (or drop or paste them here)")
+    };
+    let sent = request_box(app, ui, hint, attach, opened);
+    if alone && app.state.make.request.trim().is_empty() {
+        ui.add_space(theme::space::SM);
+        suggestions(app, ui);
+    }
+    sent
 }
 
 /// "Say what you want": the request, and the pictures that go with it (`attach` names the
-/// paperclip; `None` takes none). True when it was sent from the keyboard.
-fn request_box(app: &mut CraftApp, ui: &mut Ui, hint: &str, attach: Option<&str>) -> bool {
+/// paperclip; `None` takes none). `opened`: it was just asked for, so it's ready to type in. True when
+/// it was sent from the keyboard.
+fn request_box(app: &mut CraftApp, ui: &mut Ui, hint: String, attach: Option<&str>, opened: bool) -> bool {
+    // The id the prompt box gives its editor, made in the same place.
+    let editor = ui.make_persistent_id(("prompt-box", "Say what you want"));
     let previews = app.previews(ui.ctx(), &app.state.make.pictures.clone());
     let out = crate::prompt_box::show(
         ui,
@@ -252,8 +615,8 @@ fn request_box(app: &mut CraftApp, ui: &mut Ui, hint: &str, attach: Option<&str>
         &app.state.make.pictures,
         crate::prompt_box::PromptBox {
             name: "Say what you want",
-            hint: tr(hint),
-            min_rows: 3,
+            hint,
+            min_rows: 2,
             viewport_height: crate::prompt_box::ViewportHeight::PaneWithRowFloor(10),
             text_height_limit: None,
             attach,
@@ -263,9 +626,14 @@ fn request_box(app: &mut CraftApp, ui: &mut Ui, hint: &str, attach: Option<&str>
             send: false,
             recall: false,
             history: None,
+            commands: &[],
             font_size: theme::LEAD,
         },
     );
+    if opened {
+        // After it's drawn: the click that opened it was outside it, which takes its focus.
+        ui.memory_mut(|m| m.request_focus(editor));
+    }
     if let Some(i) = out.remove {
         app.state.make.pictures.remove(i);
     }
@@ -375,8 +743,9 @@ fn look(app: &mut CraftApp, ui: &mut Ui, w: f32) {
     });
 }
 
-/// "1  What do you want to recreate?" — a numbered circle and a plain question.
-fn step_title(ui: &mut Ui, n: u32, text: &str) {
+/// "1  Where does it go?": a numbered circle and a plain question, already translated. `optional`
+/// says it may be left as it is.
+fn step_title(ui: &mut Ui, n: u32, text: &str, optional: bool) {
     let t = Tokens::get(ui.ctx());
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
@@ -384,91 +753,11 @@ fn step_title(ui: &mut Ui, n: u32, text: &str) {
         let g = widgets::label_galley(ui, &n.to_string(), theme::SMALL, t.text);
         ui.painter().galley_with_override_text_color(r.center() - g.size() / 2.0, g, t.text);
         ui.add_space(theme::space::XS);
-        ui.label(theme::heading(tr(text), theme::SECTION));
+        ui.label(theme::heading(text, theme::SECTION));
+        if optional {
+            ui.label(RichText::new(tr("optional")).size(theme::SMALL).color(t.text_faint));
+        }
     });
-}
-
-fn choose_target(app: &mut CraftApp, ui: &mut Ui) {
-    let t = Tokens::get(ui.ctx());
-    let d = &app.state.make;
-    let local = matches!(d.target, TargetRef::Local { .. }).then_some(d.game);
-    let website = local.is_none() && (d.editing_url || !d.url.is_empty());
-    let scratch = local.is_none() && !website;
-    let tile = |icon, label, on| widgets::Tile { icon, label, blurb: "", on };
-    let tiles = [
-        tile("globe", "A website", website),
-        tile("app-window", "An app", local == Some(false)),
-        tile("puzzle", "A game", local == Some(true)),
-        tile("sparkles", "Start fresh", scratch),
-    ];
-    let pick = widgets::choice_tiles(ui, &tiles, 4, 60.0);
-    let m = &mut app.state.make;
-    if matches!(pick, Some(0) | Some(3)) {
-        // A different kind of start: forget the last game's engine and the engine picked for it.
-        m.found = None;
-        m.builder = None;
-    }
-    match pick {
-        Some(0) => {
-            m.target = TargetRef::None;
-            m.editing_url = true;
-        }
-        Some(1) => app.pick(Pick::TargetFile),
-        Some(2) => app.pick(Pick::TargetFolder),
-        Some(_) => {
-            m.target = TargetRef::None;
-            m.url.clear();
-            m.editing_url = false;
-        }
-        None => {}
-    }
-    let m = &mut app.state.make;
-    // Recomputed so the address field shows on the very frame "A website" is clicked.
-    let website = !matches!(m.target, TargetRef::Local { .. }) && (m.editing_url || !m.url.is_empty());
-    if let TargetRef::Local { path } = m.target.clone() {
-        ui.add_space(theme::space::LG);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr("You chose:")).size(theme::BODY).color(t.text_dim));
-            // A long name (an APK from a mirror) is cut short, whole on hover, so the row never widens the page.
-            let name = m.target.label();
-            ui.add(egui::Label::new(RichText::new(name.clone()).font(theme::semibold(theme::BODY))).truncate()).on_hover_text(name);
-            ui.add(egui::Label::new(RichText::new(crate::short_path(&path)).color(t.text_faint).size(theme::SMALL)).truncate());
-        });
-    } else if website {
-        ui.add_space(theme::space::LG);
-        let label = ui.label(RichText::new(tr("Type the website's address:")).size(theme::BODY).color(t.text_dim));
-        ui.add_space(theme::space::SM);
-        let r = ui.add(
-            egui::TextEdit::singleline(&mut m.url)
-                .hint_text("example.com")
-                .desired_width(520.0)
-                .font(egui::FontId::proportional(theme::LEAD))
-                .frame(widgets::text_field_frame(&t).inner_margin(theme::pad::ROW)),
-        );
-        // Named by the line above it; the hint text isn't a name (#2813).
-        let r = r.labelled_by(label.id);
-        if pick == Some(0) {
-            r.request_focus();
-        }
-        // Say what's wrong right under the field, once something has been typed.
-        if let Some(problem) = url_problem(&m.url) {
-            ui.add_space(theme::space::XS);
-            ui.horizontal(|ui| {
-                icons::show(ui, "triangle-alert", theme::icon::MD, t.danger);
-                ui.label(RichText::new(tr(problem)).color(t.danger).size(theme::BODY));
-            });
-        }
-    }
-    let m = &app.state.make;
-    // Nothing typed or picked: Start studies the address in the request (`resolve_target`), so
-    // that one can be signed in to as well.
-    let from_request = m.url.trim().is_empty() && m.target == TargetRef::None;
-    let url = if from_request { find_url(&m.request) } else { website.then(|| normalize_url(&m.url)) };
-    let url = url.filter(|u| url_problem(u).is_none());
-    // A window already open stays in view (with its way out) whatever is picked meanwhile.
-    if url.is_some() || app.signing_in.is_some() {
-        sign_in(app, ui, url.as_deref(), from_request);
-    }
 }
 
 /// A site that shows more to someone signed in: the person signs in to it in a browser window
@@ -476,8 +765,8 @@ fn choose_target(app: &mut CraftApp, ui: &mut Ui) {
 /// already is said, with a way to forget it (`web_site_sign_out`).
 fn sign_in(app: &mut CraftApp, ui: &mut Ui, url: Option<&str>, from_request: bool) {
     let t = Tokens::get(ui.ctx());
-    ui.add_space(theme::space::SM);
-    ui.horizontal_wrapped(|ui| {
+    ui.add_space(theme::space::XS);
+    widgets::control_row(ui, |ui| {
         icons::show(ui, "key-round", theme::icon::MD, t.icon);
         if let Some(job) = app.signing_in {
             ui.label(RichText::new(tr("Sign in in the browser window that opened, then close it.")).size(theme::SMALL).color(t.text_dim));
@@ -491,7 +780,8 @@ fn sign_in(app: &mut CraftApp, ui: &mut Ui, url: Option<&str>, from_request: boo
                 ui.label(RichText::new(format!("{from} {site}")).size(theme::SMALL).color(t.text));
             }
             let saved = app.sign_in_saved(url);
-            let question = tr(if saved { "A sign-in is saved for this site, and studies of it use it." } else { "Does the site show more once you're signed in?" });
+            let question =
+                tr(if saved { "A sign-in is saved for this site, and studies of it use it." } else { "Does the site show more once you're signed in?" });
             ui.label(RichText::new(question).size(theme::SMALL).color(t.text_dim));
             let hint = tr(if saved {
                 "The window opens with the saved sign-in; what you leave when you close it replaces it. To use another account, sign out on the site there first."
@@ -507,7 +797,8 @@ fn sign_in(app: &mut CraftApp, ui: &mut Ui, url: Option<&str>, from_request: boo
             }
             if saved {
                 let forget = ui.add(widgets::Button::new(widgets::ButtonKind::Secondary, "Forget the saved sign-in").enabled(free));
-                let forget = if free { forget.on_hover_text(tr("Studies of this site start signed out again.")) } else { forget.on_disabled_hover_text(busy.as_str()) };
+                let forget =
+                    if free { forget.on_hover_text(tr("Studies of this site start signed out again.")) } else { forget.on_disabled_hover_text(busy.as_str()) };
                 if forget.clicked() && free {
                     app.forget_site_sign_in(url);
                 }
@@ -542,74 +833,12 @@ pub fn site_name(params: &serde_json::Value) -> String {
     host.strip_suffix('/').unwrap_or(host).to_string()
 }
 
-/// Clean room or Deep for what is recreated: the title bar's switch, as a plain choice.
-fn look_inside(app: &mut CraftApp, ui: &mut Ui) {
-    let t = Tokens::get(ui.ctx());
-    // The app's one setting (the title bar's switch), not this project's: said where it's chosen.
-    ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(tr("How closely may Product Craft look at it?")).size(theme::BODY).color(t.text_dim));
-        ui.label(RichText::new(tr("For everything you make, like the switch in the title bar.")).size(theme::SMALL).color(t.text_faint));
-    });
-    ui.add_space(theme::space::SM);
-    let deep = app.settings.deep_mode;
-    let tiles = [
-        widgets::Tile {
-            icon: "shield-check",
-            label: "Clean room",
-            blurb: "Nothing inside it is read; Product Craft works from what you can see. Your version gets its own art.",
-            on: !deep,
-        },
-        widgets::Tile {
-            icon: "microscope",
-            label: "Deep",
-            blurb: "Product Craft reads its code and files with every tool it has. For your private use.",
-            on: deep,
-        },
-    ];
-    let pick = widgets::choice_tiles(ui, &tiles, 2, 72.0).map(|i| i == 1);
-    if let Some(on) = pick {
-        app.set_deep(on);
-    }
-    // Ghidra reads programs, not websites.
-    if !matches!(app.state.make.target, TargetRef::Local { .. }) {
-        return;
-    }
-    if app.settings.deep_mode && !app.ghidra_missing() {
-        ui.add_space(theme::space::SM);
-        ui.horizontal_wrapped(|ui| {
-            icons::show(ui, "cpu", theme::icon::MD, t.icon);
-            let line = format!("{} {}", crate::engine_ui::ghidra_memory_words(app), tr("More makes a big program's first look faster."));
-            ui.label(RichText::new(line).size(theme::SMALL).color(t.text_dim)).on_hover_text(crate::engine_ui::ghidra_memory_guide());
-            if widgets::link_sized(ui, "Change", theme::SMALL).clicked() {
-                app.state.settings_open = true;
-                app.state.settings_tab = crate::state::SettingsTab::Engines;
-            }
-        });
-    }
-    if app.settings.deep_mode && app.ghidra_missing() {
-        ui.add_space(theme::space::SM);
-        ui.horizontal(|ui| {
-            icons::show(ui, "triangle-alert", theme::icon::MD, t.warning);
-            ui.label(RichText::new(tr("Ghidra isn't on this computer yet, so the built-in decompiler stands in.")).size(theme::SMALL).color(t.text_dim));
-            if app.ghidra.job.is_none() && widgets::secondary(ui, Some("download"), "Get Ghidra").clicked() {
-                app.state.modal = Some(crate::state::Modal::Ghidra);
-            }
-        });
-    }
-}
-
 fn suggestions(app: &mut CraftApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    let list = match resolve_target(&app.state.make) {
-        TargetRef::Website { .. } => SUGGESTIONS_WEB,
-        TargetRef::Local { .. } if app.state.make.game => SUGGESTIONS_GAME,
-        TargetRef::Local { .. } => SUGGESTIONS_APP,
-        TargetRef::None => SUGGESTIONS_NONE,
-    };
-    ui.horizontal_wrapped(|ui| {
+    widgets::control_row(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(theme::space::SM);
         ui.label(RichText::new(tr("Ideas:")).size(theme::BODY).color(t.text_dim));
-        for s in list.iter().take(2) {
+        for s in SUGGESTIONS {
             if widgets::suggestion(ui, s).clicked() {
                 app.state.make.request = tr(s);
             }
@@ -643,19 +872,6 @@ fn mode_choice(app: &mut CraftApp, ui: &mut Ui) {
     }
     ui.label(RichText::new(tr("Mode")).size(theme::SMALL).color(t.text_dim))
         .on_hover_text(tr("Simple: say what you want and it's handled for you. Advanced: every tool, the evidence and the logs."));
-}
-
-/// Clean room or Deep, shown from the start so the choice is in view before anything is picked.
-/// With no original yet there's nothing to look inside: the tiles are dimmed and say so.
-fn reach_choice(app: &mut CraftApp, ui: &mut Ui) {
-    let d = &app.state.make;
-    let original = matches!(d.target, TargetRef::Local { .. }) || d.editing_url || !d.url.is_empty();
-    ui.add_enabled_ui(original, |ui| look_inside(app, ui));
-    if !original {
-        let t = Tokens::get(ui.ctx());
-        ui.add_space(theme::space::XS);
-        ui.label(RichText::new(tr("This applies once you choose something to recreate above.")).size(theme::SMALL).color(t.text_faint));
-    }
 }
 
 /// Time since `ms` in plain words.
@@ -796,7 +1012,73 @@ mod tests {
         d.request = "a snake game".into();
         assert_eq!(resolve_target(&d), TargetRef::None);
         assert_eq!(normalize_url("http://x.y"), "http://x.y");
-        let own = MakeDraft { mine: true, request: "Link the footer to https://example.com".into(), ..Default::default() };
+        let own = MakeDraft { existing: Some(ExistingFiles::Edit), request: "Link the footer to https://example.com".into(), ..Default::default() };
         assert_eq!(resolve_target(&own), TargetRef::None, "an address in the request isn't an original");
+    }
+
+    fn app() -> CraftApp {
+        crate::demo::app(crate::demo::engine(Mode::Beginner, true))
+    }
+
+    fn program(name: &str) -> TargetRef {
+        TargetRef::Local { path: format!("/nowhere/{name}").into() }
+    }
+
+    /// Every original keeps its place, whichever is the main one, and what was looked up for the
+    /// last main one goes with it.
+    #[test]
+    fn originals_are_added_reordered_and_left_out() {
+        use product_craft_engines::game::{Builder, Found, Made};
+        let mut a = app();
+        let names = |a: &CraftApp| originals(&a.state.make).iter().map(TargetRef::label).collect::<Vec<_>>();
+        a.state.make.url = "example.com".into();
+        add(&mut a, program("notes.exe"), false);
+        assert_eq!(names(&a), ["https://example.com", "notes.exe"], "an address typed first comes first");
+        assert!(a.state.make.url.is_empty() && !a.state.make.editing_url);
+        add(&mut a, program("cave"), true);
+        add(&mut a, program("notes.exe"), false);
+        assert_eq!(names(&a), ["https://example.com", "notes.exe", "cave"], "the same one isn't added twice");
+        make_main(&mut a, 2);
+        assert_eq!(names(&a), ["cave", "notes.exe", "https://example.com"]);
+        assert!(a.state.make.game && !a.state.make.also[1].game, "each keeps whether it's a game");
+        a.state.make.found = Some(Found { engine: Made::Unity, version: None, clue: String::new(), note: None });
+        a.state.make.builder = Some(Builder::Godot);
+        remove(&mut a, 0);
+        assert_eq!(names(&a), ["notes.exe", "https://example.com"], "the next is the main one");
+        assert!(!a.state.make.game && a.state.make.found.is_none() && a.state.make.builder.is_none(), "nothing is left of the game");
+        remove(&mut a, 1);
+        remove(&mut a, 0);
+        remove(&mut a, 0);
+        assert_eq!(names(&a), Vec::<String>::new());
+    }
+
+    /// Start waits for what's missing and says it, and for nothing when something says what to make.
+    #[test]
+    fn start_says_what_is_missing() {
+        let with = |set: fn(&mut CraftApp)| {
+            let mut a = app();
+            set(&mut a);
+            why_not(&a)
+        };
+        assert!(with(|_| {}).is_some(), "nothing says what to make");
+        assert_eq!(with(|a| a.state.make.request = "a notes app".into()), None);
+        assert_eq!(with(|a| a.state.make.url = "example.com".into()), None, "a site shows what it is by itself");
+        assert_eq!(with(|a| a.state.make.existing = Some(ExistingFiles::Edit)), None, "so do the person's own files");
+        assert!(with(|a| (a.state.make.request, a.state.make.url) = ("a notes app".into(), "two words.com".into())).is_some(), "not an address");
+        assert!(with(|a| (a.state.make.request, a.state.make.folder_files) = ("a notes app".into(), Some((vec!["a.txt".into()], 1)))).is_some());
+        // A program alone: Clean room can't tell what it does, Deep and a look at it running can.
+        assert!(with(|a| a.state.make.target = program("notes.exe")).is_some());
+        for enough in [
+            |a: &mut CraftApp| a.settings.deep_mode = true,
+            |a: &mut CraftApp| a.settings.runtime_study = true,
+            |a: &mut CraftApp| a.state.make.request = "notes with tags".into(),
+            |a: &mut CraftApp| a.state.make.pictures = vec!["shot.png".into()],
+            |a: &mut CraftApp| a.state.make.url = "example.com".into(),
+        ] {
+            let mut a = app();
+            a.state.make.target = program("notes.exe");
+            enough(&mut a);
+            assert_eq!(why_not(&a), None);
+        }
     }
 }

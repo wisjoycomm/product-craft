@@ -369,6 +369,7 @@ fn composer(app: &mut CraftApp, ui: &mut Ui, width: f32, dense: bool) {
                 send: !answering && !disabled,
                 recall: false,
                 history: Some(&history),
+                commands: &[],
                 font_size: if dense { 14.0 } else { 16.0 },
             },
         );

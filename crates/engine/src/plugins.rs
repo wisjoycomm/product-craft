@@ -158,7 +158,7 @@ impl McpPlugin {
 
     /// Where its tool list is cached, under a config folder ([`Session::config_dir`]).
     pub fn cache_path(&self, config: &std::path::Path) -> PathBuf {
-        config.join("plugins").join(format!("{}.tools.json", self.id))
+        cache_path(config, &self.id)
     }
 
     /// The tools cached by the last refresh (none before the first).
@@ -175,6 +175,11 @@ pub struct PluginSettings {
     /// WASM component plugins (`crate::wasm_plugins`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub wasm: Vec<crate::wasm_plugins::WasmPluginConfig>,
+}
+
+/// Where the tools plugin `id` offered at its last refresh are cached.
+pub(crate) fn cache_path(config: &std::path::Path, id: &str) -> PathBuf {
+    config.join("plugins").join(format!("{id}.tools.json"))
 }
 
 /// One proxied tool: which server, and the tool's name there.

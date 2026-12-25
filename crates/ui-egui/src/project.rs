@@ -4,19 +4,24 @@
 //! stays folded away in Simple mode.
 
 use crate::i18n::{tr, trf};
-use crate::make::{self, resolve_target};
+use crate::make;
 use crate::state::{FeedItem, MakeDraft, Modal, PlanStatus, PlanStep, Screen, UserItem};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, Done, chat, icons, prompt_box, widgets};
 use egui::{Color32, RichText, Ui, Vec2};
 use product_craft_ai::AgentEvent;
 use product_craft_ai::rebuild::activity::{Action, ActivityNow};
+use product_craft_ai::rebuild::extras::Extras;
 use product_craft_ai::rebuild::feed::{self, apply};
+use product_craft_ai::rebuild::readiness::{self, Item};
 use product_craft_ai::rebuild::{self, AppKind, KindRegistry, KindWords, Note, RebuildRun, RunEvent, RunOptions, Started, Step, Stopped, TargetKind};
+use product_craft_engine::architecture::ArchitectureStatus;
+use product_craft_engine::design;
+use product_craft_engine::features::{self, FeatureStatus};
 use product_craft_engine::inbox::{Answer, Inbox, Request, RequestKind};
 use product_craft_engine::outputs::CargoEnv;
 use product_craft_engine::tools::project_tools::{BUILD_BUDGET_TOOL, COMMAND_LIMIT_TOOL, USAGE_RESET_TOOL};
-use product_craft_engine::workspace::{CheckResult, Status, TargetRef, Workspace, suggest_name};
+use product_craft_engine::workspace::{CheckResult, Status, StudyAsked, TargetRef, Workspace};
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
@@ -80,7 +85,7 @@ impl CraftApp {
     }
 
     /// The open project is building or waiting its turn.
-    fn running(&self) -> bool {
+    pub(crate) fn running(&self) -> bool {
         self.workspace.as_ref().is_some_and(|ws| self.runs.is_busy(&ws.root))
     }
 
@@ -106,28 +111,30 @@ impl CraftApp {
         self.workspace.as_ref().and_then(|ws| self.runs.position(&ws.root))
     }
 
-    /// Start a new project from the Home prompt.
+    /// Start a new project from the create screen.
     pub fn start_make(&mut self) {
         self.start_draft(self.state.make.clone());
     }
 
-    /// Start a new project from `draft` (Make's, or one that waited for Ghidra).
+    /// Start a new project from `draft` (the create screen's, or one that waited): it's made, then
+    /// studied. Nothing is built before the person approves what the study wrote.
     pub(crate) fn start_draft(&mut self, draft: MakeDraft) {
-        let request = draft.request.trim().to_string();
-        if request.is_empty() {
+        if !make::enough(&draft) {
             return;
         }
         // A study started now would open the site signed out, or find its sign-in busy.
         if self.signing_in.is_some() {
             return self.toast(tr("Finish signing in to the site first."), true);
         }
-        // Who builds and who extracts are read when the build starts: a choice still being
-        // saved goes first, and the build starts once it is (not if it fails).
+        // Who builds is saved with the project: a choice still being saved goes first, and the
+        // project starts once it is (not if it fails).
         if self.roles_saving() {
             self.start_after_roles = Some(draft);
             return;
         }
-        let Some(backend) = self.builder_backend(draft.ai.as_deref()) else { return self.need_builder(true) };
+        if self.builder_backend(draft.ai.as_deref()).is_none() {
+            return self.need_builder(true);
+        }
         // Make's pictures are still being checked: start once they are in.
         if self.pending_make_checks > 0 {
             // Retain this draft. Editing Make while the checks run cancels the deferred Start (the
@@ -135,20 +142,9 @@ impl CraftApp {
             self.start_after_pictures = Some(draft);
             return;
         }
-        // Games are built with an engine, unless the request names another way to build; one that
-        // isn't here yet is got first, then this starts.
-        let game = make::is_game(&self.kinds, &draft);
-        let engine = if game { crate::engine_ui::chosen(&self.kinds, &draft) } else { None };
-        if let Some(b) = engine
-            && !self.game_engines.as_ref().is_some_and(|i| i.ready(b))
-        {
-            self.engine_flow.start_after = true;
-            self.state.modal = Some(Modal::Engine(b));
-            return;
-        }
-        let target = resolve_target(&draft);
         // Deep mode reads a program's code with Ghidra: got first when it isn't here (asked once).
-        if matches!(target, TargetRef::Local { .. }) && !draft.skip_ghidra && self.ghidra_missing() {
+        let program = |o: &TargetRef| o.local().is_some_and(|p| !rebuild::is_android_app(p));
+        if make::originals(&draft).iter().any(program) && !draft.skip_ghidra && self.ghidra_missing() {
             self.ghidra.start_after = Some(Box::new(draft));
             self.state.modal = Some(Modal::Ghidra);
             return;
@@ -156,82 +152,60 @@ impl CraftApp {
         if self.creating.is_some() {
             return;
         }
-        // The person's own project keeps its folder's name; anything else is named for what's made.
-        let own = draft.folder.as_deref().and_then(Path::file_name).filter(|_| draft.mine);
-        let name = own.map_or_else(|| suggest_name(&request, &target), |n| n.to_string_lossy().into_owned());
-        let (projects_dir, budget, generate) = (self.settings.projects_dir(), self.settings.assets.budget(), game && draft.generate_assets);
-        let build_budget = self.settings.build.spending_limit();
+        // Games are built with an engine, unless the request names another way to build.
+        let game = make::is_game(&self.kinds, &draft);
+        let engine = if game { crate::engine_ui::chosen(&self.kinds, &draft) } else { None };
+        let settings = self.settings.clone();
         // The folder, its records and copies of the pictures are written on a worker (a slow or
-        // network drive must not freeze the window); `created` starts the build.
+        // network drive must not freeze the window); `created` starts the study.
         self.creating = Some(self.jobs.spawn(tr("Create the project"), false, move |_| {
+            use product_craft_engine::workspace::Likeness;
+            use rebuild::project::{NewProject, Place};
             let attached = draft.folder.as_deref().is_some_and(rebuild::project::has_project);
-            // A new project starts with the stack, asset budget, build spending limit and builder
-            // from Make, in its first save; a folder that already held one keeps what the person
-            // set there.
-            let fields = rebuild::project::NewProjectFields {
-                stack: engine.map(|b| b.stack()),
-                budget,
-                build_budget,
-                generate_assets: generate,
+            let new = NewProject {
+                originals: make::originals(&draft),
+                likeness: Some(if draft.own_art { Likeness::OwnArt } else { Likeness::Same }),
+                request: &draft.request,
+                place: draft.folder.as_deref().map_or(Place::Projects, |f| Place::At(f, draft.existing)),
+                build_with: engine.map(|b| b.stack()),
+                generate_assets: game && draft.generate_assets,
                 builder: draft.ai.as_deref(),
+                docs_first: true,
             };
-            let fill = |m: &mut product_craft_engine::workspace::Manifest| fields.fill(m);
-            let created = match &draft.folder {
-                Some(folder) if attached => Workspace::open(folder),
-                Some(folder) => Workspace::create_at_with(folder, &name, &request, target, draft.existing, fill),
-                None => Workspace::create_with(&projects_dir, &name, &request, target, fill),
-            };
-            let ws = created.map_err(|e| e.for_people())?;
+            let ws = rebuild::project::new_project(&settings, &new).map_err(|e| e.for_people())?;
             let pictures = ws.add_references(&draft.pictures).err().map(|e| e.message);
-            let feed = if attached { feed::for_display_with(&ws, delivery_notice) } else { Vec::new() };
-            Ok(Done::Created { ws: Box::new(ws), request, backend, pictures, attached, feed })
+            Ok(Done::Created { ws: Box::new(ws), draft: Box::new(draft), pictures, attached })
         }));
     }
 
-    /// A project from [`Self::start_make`] was made: its build starts.
-    pub(crate) fn created(&mut self, ws: Workspace, request: String, backend: String, pictures: Option<String>, attached: bool, saved_feed: Vec<FeedItem>) {
-        self.conversation_jobs.reading = None;
+    /// A project from [`Self::start_make`] was made: it's opened, and its study starts.
+    pub(crate) fn created(&mut self, ws: Workspace, draft: &MakeDraft, pictures: Option<String>, attached: bool) {
         if let Some(e) = pictures {
             self.toast(format!("{} {}", tr("Couldn't add the pictures:"), e), true);
+        }
+        // A draft edited meanwhile stays for the next project.
+        if self.state.make == *draft {
+            self.state.make = MakeDraft::default();
         }
         // A project in a folder of its own stays in the list.
         self.remember_project(&ws.root);
         self.projects.retain(|p| p.root != ws.root);
         self.projects.insert(0, ws.clone());
-        let root = ws.root.clone();
-        let message = rebuild::project::attached_request(attached, &request);
-        // A project already building keeps its live conversation; the request stays in Make for
-        // the person to send later, because a second start can't run beside it.
-        if self.runs.is_running(&root) || self.runs.position(&root).is_some() {
-            self.read_conversation(&ws);
-            self.start_run(ws, Some(backend), message, None, Vec::new());
-            return;
+        self.open_workspace(ws);
+        self.project_tab = crate::features_view::TAB_CONVERSATION;
+        if !attached {
+            return self.study_project();
         }
-        // An attached project uses the builder it saved; a new one uses the one Make was started with.
-        let backend = if attached {
-            let Some(saved) = self.builder_backend(ws.manifest.builder.as_deref()) else { return self.need_builder(false) };
-            saved
-        } else {
-            backend
-        };
-        if attached {
-            // The project already has a conversation: keep it, and append the request. The run
-            // records the request in the feed when it starts; the app only reads the feed.
-            self.state.feed = saved_feed;
-            self.workspace = Some(ws.clone());
-            self.read_conversation(&ws);
-            self.state.feed.push(FeedItem::User(UserItem::Text(request.clone())));
-        } else {
-            self.state.feed = vec![FeedItem::User(UserItem::Text(request.clone()))];
-        }
-        self.start_run(ws, Some(backend), message.clone(), message, Vec::new());
-        // Keep an edited draft; clear it only once this request is running or queued.
-        if self.state.make.request.trim() == request && (self.runs.is_running(&root) || self.runs.position(&root).is_some()) {
-            self.state.make = MakeDraft::default();
+        // The folder held a project already, with a life of its own: what was typed waits in its
+        // message box, for the person to send.
+        if self.state.project_input.trim().is_empty() {
+            self.state.project_input = draft.request.trim().to_string();
         }
     }
 
-    fn run_options(&self, backend: Option<String>, message: Option<String>, shown: Option<String>, pictures: Vec<PathBuf>) -> RunOptions {
+    /// `shown`: the person's message as the feed shows it (already in the app's feed), and the
+    /// pictures attached to it (their copies in the project).
+    pub(crate) fn run_options(&self, backend: Option<String>, message: Option<String>, shown: Option<String>, pictures: Vec<PathBuf>) -> RunOptions {
         let build = &self.settings.build;
         // Each event repaints the window, so a build needs no timer to show its progress.
         let wake = self.jobs.repaint_ctx().cloned().map_or_else(Default::default, |ctx| rebuild::Wake::new(move || ctx.request_repaint()));
@@ -271,14 +245,7 @@ impl CraftApp {
         }
     }
 
-    /// `shown`: the person's message as the feed shows it (already in the app's feed), and the
-    /// pictures attached to it (their copies in the project).
-    fn start_run(&mut self, ws: Workspace, backend: Option<String>, message: Option<String>, shown: Option<String>, pictures: Vec<PathBuf>) {
-        let opts = self.run_options(backend, message, shown, pictures);
-        self.start_run_with(ws, opts);
-    }
-
-    fn start_run_with(&mut self, ws: Workspace, opts: RunOptions) {
+    pub(crate) fn start_run_with(&mut self, ws: Workspace, opts: RunOptions) {
         self.preview = None;
         self.state.screen = Screen::Project;
         let started = self.launch(ws.clone(), opts);
@@ -394,6 +361,10 @@ impl CraftApp {
     pub fn follow_up(&mut self, text: Option<String>) {
         if self.running() {
             return;
+        }
+        // Tried again before its docs are approved, it's the study that goes again: no build may start.
+        if text.is_none() && self.facts.docs_pending && self.workspace.as_ref().is_some_and(|ws| ws.manifest.docs_first) {
+            return self.study_project();
         }
         if let Some(t) = &text {
             self.state.feed.push(FeedItem::User(UserItem::Text(t.clone())));
@@ -720,6 +691,13 @@ impl CraftApp {
             return;
         }
         self.refresh_projects();
+        let ended: Vec<(PathBuf, bool)> = events
+            .iter()
+            .filter_map(|(root, e)| match e {
+                RunEvent::Finished { ok, paused: false, .. } => Some((root.clone(), *ok)),
+                _ => None,
+            })
+            .collect();
         for root in finished {
             // Every note of a finished run was read or goes next: none can be taken back now.
             self.drafts.retain(|_, d| d.root != root);
@@ -752,6 +730,9 @@ impl CraftApp {
                     self.toast(e.message, true);
                 }
             }
+        }
+        for (root, ok) in ended {
+            self.continue_queue(&root, ok);
         }
     }
 
@@ -1145,6 +1126,28 @@ fn checklist(ui: &mut Ui, steps: &[PlanStep], t: &Tokens, began: Option<std::tim
     folded
 }
 
+/// The pictures specs name in one folder: how many there are, and how many named files aren't there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecPictures {
+    pub folder: String,
+    pub found: usize,
+    pub missing: usize,
+}
+
+/// The pictures of these features, each counted once, by folder.
+fn spec_pictures(features: &[features::Feature]) -> Vec<SpecPictures> {
+    let all: std::collections::BTreeMap<&str, &features::RefImage> = features.iter().flat_map(|f| &f.images).map(|i| (i.path.as_str(), i)).collect();
+    let mut by: std::collections::BTreeMap<&str, (usize, usize)> = Default::default();
+    for (path, image) in all {
+        let last = path.trim_end_matches('/');
+        // A picture's folder; a folder is its own.
+        let folder = if last.rsplit('/').next().is_some_and(|n| n.contains('.')) { last.rsplit_once('/').map_or("", |(d, _)| d) } else { last };
+        let count = by.entry(folder).or_default();
+        if image.exists { count.0 += image.files } else { count.1 += 1 }
+    }
+    by.into_iter().map(|(folder, (found, missing))| SpecPictures { folder: folder.into(), found, missing }).collect()
+}
+
 /// What the Project screen shows from the project's files, read on a worker when the project
 /// opens and as its run reports (at most once a second), never while drawing: a slow or offline
 /// drive must not freeze the window.
@@ -1157,31 +1160,53 @@ pub struct Facts {
     pub program: bool,
     /// Pictures of the original to match.
     pub references: usize,
+    /// What it takes after, each with the notes on it once it was looked at.
+    pub originals: Vec<(TargetRef, Option<PathBuf>)>,
+    /// The pictures its specs name, which the AI chose, by folder.
+    pub spec_pictures: Vec<SpecPictures>,
+    /// The skills and MCP servers its AI can use; none until they're read ([`FactsReader`]).
+    pub extras: Option<Extras>,
+    /// What it still needs before a build is worth starting, most needed first; read with them.
+    pub ready: Option<Vec<Item>>,
     /// Generated assets: how many, what they cost.
     pub assets: (usize, f64),
     /// The builder's open questions, most important first.
     pub open_questions: Vec<String>,
-    /// The person's own folder, edited in place, whose docs aren't approved yet: no spec, or one not approved.
+    /// Its docs come before anything is built, and none of its specs is approved yet.
     pub docs_pending: bool,
     /// Folders of a person's repository that start on their own, when the project has no one result.
     pub parts: Vec<String>,
     /// Its own docs, in reading order.
     pub docs: Vec<crate::docs_view::DocRow>,
     /// Its features, from their specs.
-    pub features: Vec<product_craft_engine::features::Feature>,
-    /// It has a design in docs/design that FigCraft opens.
-    pub design: bool,
+    pub features: Vec<features::Feature>,
+    /// Its design in docs/design, which FigCraft opens; the folder when it holds more than one.
+    pub design: Option<PathBuf>,
+    /// How many features' screens are still to be drawn.
+    pub undrawn: usize,
+    /// Where its architecture stands, and the changes to it that builds asked for.
+    pub architecture: product_craft_engine::architecture::Standing,
+    /// Its newest release that was made.
+    pub release: Option<crate::release_view::Newest>,
 }
 
 impl Facts {
     pub fn read(ws: &Workspace, godot: Option<&Path>, cargo: &CargoEnv) -> Facts {
         let dir = ws.app_dir();
         let a = ws.assets();
+        let m = &ws.manifest;
+        // The person's own files that nothing was built on yet are studied first too.
+        let docs_first = m.docs_first || (m.own_project() && m.agent_session.is_none() && m.checks.is_empty());
+        let features = features::list(&dir);
         Facts {
             root: ws.root.clone(),
             site: rebuild::site_dir(&dir).is_some(),
             program: product_craft_engine::outputs::launch_in(&dir, godot, cargo).is_some(),
             references: ws.references().len(),
+            originals: rebuild::notes_on_originals(ws),
+            spec_pictures: spec_pictures(&features),
+            extras: None,
+            ready: None,
             // Summed from +0.0: an empty f64 `sum()` is -0.0, shown as "$-0.00".
             // A failed generation that may have been charged has a cost but no file.
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
@@ -1189,67 +1214,271 @@ impl Facts {
             docs: {
                 // The plan follows the specs, also after a merge brought new ones in.
                 if ws.manifest.app_in_root {
-                    product_craft_engine::features::write_plan(&dir);
+                    features::write_plan(&dir);
                 }
                 crate::docs_view::rows(&dir)
             },
-            features: product_craft_engine::features::list(&dir),
-            design: std::fs::read_dir(dir.join("docs").join("design")).into_iter().flatten().flatten().any(|e| {
-                e.path().extension().is_some_and(|x| ["figcraft", "fig", "penpot", "sketch", "xd"].contains(&x.to_string_lossy().to_lowercase().as_str()))
-            }),
+            architecture: product_craft_engine::architecture::standing(ws),
+            release: crate::release_view::Newest::read(&dir),
+            design: design::file(&dir, None).unwrap_or_else(|_| Some(dir.join("docs").join("design"))),
+            undrawn: design::undrawn(&dir).len(),
             parts: if ws.manifest.target == TargetRef::None { product_craft_engine::outputs::runnable_parts(&dir) } else { Vec::new() },
-            docs_pending: ws.manifest.target == TargetRef::None && ws.manifest.app_in_root && {
-                let specs = product_craft_engine::features::list(&dir);
-                specs.is_empty() || specs.iter().any(|f| !f.status.agreed())
-            },
+            docs_pending: docs_first && !features.iter().any(|f| f.status.agreed()),
+            features,
         }
     }
+}
+
+/// An app that several emulators have (`project_original_try` asks which one to use).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TryWhere {
+    pub root: PathBuf,
+    pub original: String,
+    /// Each one's serial and name.
+    pub emulators: Vec<(String, String)>,
+}
+
+/// The skills and MCP servers that weren't there when they were last read.
+fn new_extras(before: Option<&Extras>, now: Option<&Extras>) -> Vec<String> {
+    let names = |e: &Extras| -> Vec<String> { e.skills.iter().map(|s| format!("/{}", s.name)).chain(e.servers.iter().map(|s| s.name.clone())).collect() };
+    let (Some(before), Some(now)) = (before.map(names), now.map(names)) else { return Vec::new() };
+    now.into_iter().filter(|n| !before.contains(n)).collect()
 }
 
 /// Reading [`Facts`]: whether it's wanted again, the read under way, and when the last began.
 #[derive(Debug, Default)]
 pub struct FactsReader {
     wanted: bool,
+    /// The skills and MCP servers too: not at every step of a run, as it asks each server whether
+    /// it's there.
+    extras: bool,
     job: Option<u64>,
     at: Option<std::time::Instant>,
 }
 
 impl CraftApp {
-    /// Study the open project: its docs written from its code and reviewed (`project_study`).
+    /// Study the open project: what it takes after is looked at, and its docs are written and
+    /// reviewed (`project_study`).
     pub fn study_project(&mut self) {
         self.study_with(None, None);
     }
 
     /// Study the open project with the person's `notes` for the writer. Once at a time per project.
     pub(crate) fn study_with(&mut self, notes: Option<String>, feature: Option<String>) {
+        self.study_as(StudyAsked { notes, feature, architecture: false });
+    }
+
+    /// Have an AI use one thing the open project takes after, to learn how it works
+    /// (`project_original_try`). It counts as studying: neither goes on beside the other.
+    pub fn try_original(&mut self, original: String, device: Option<String>) {
         let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
-        if !self.studying.insert(root.clone()) {
-            return;
+        self.state.try_where = None;
+        if self.studying.insert(root.clone()) {
+            self.act("project_original_try", serde_json::json!({"project": root, "original": original, "device": device}), tr("Try out the original"));
         }
-        let title = if feature.is_some() { tr("Study the feature") } else { tr("Study the project") };
-        self.act("project_study", serde_json::json!({"project": root, "notes": notes, "feature": feature}), title);
+    }
+
+    /// Whether a try stopped because several emulators have the app: then the panel asks which.
+    pub(crate) fn ask_where_to_try(&mut self, params: &serde_json::Value, e: &product_craft_engine::evidence::ToolError) -> bool {
+        let listed = e.details.as_ref().and_then(|d| d["emulators"].as_array());
+        let emulators: Vec<(String, String)> =
+            listed.into_iter().flatten().filter_map(|e| Some((e["serial"].as_str()?.to_string(), e["name"].as_str()?.to_string()))).collect();
+        let (Some(root), Some(original)) = (params["project"].as_str(), params["original"].as_str()) else { return false };
+        if emulators.is_empty() {
+            return false;
+        }
+        self.state.try_where = Some(TryWhere { root: root.into(), original: original.into(), emulators });
+        true
+    }
+
+    /// Have the open project's architecture alone written again (`project_study` with `architecture`).
+    pub fn write_architecture(&mut self) {
+        self.study_as(StudyAsked { architecture: true, ..Default::default() });
+    }
+
+    fn study_as(&mut self, asked: StudyAsked) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else { return };
+        if self.studying.insert(root.clone()) {
+            let StudyAsked { notes, feature, architecture } = asked;
+            let title = match (&feature, architecture) {
+                (_, true) => tr("Write the architecture"),
+                (Some(_), _) => tr("Study the feature"),
+                _ => tr("Study the project"),
+            };
+            let language = crate::i18n::language();
+            let params = serde_json::json!({"project": root, "notes": notes, "feature": feature, "architecture": architecture, "language": language});
+            self.act("project_study", params, title);
+        }
+    }
+
+    /// A study or a drawing ended: show what it said in the conversation, and what is there now.
+    pub(crate) fn study_ended(&mut self, params: &serde_json::Value) {
+        if let Some(root) = params["project"].as_str() {
+            self.studying.remove(std::path::Path::new(root));
+        }
+        if let Some(ws) = self.workspace.as_mut() {
+            let _ = ws.reload();
+            let ws = ws.clone();
+            self.read_conversation(&ws);
+        }
+        self.refresh_side_panel();
     }
 
     /// Build one approved feature of the open project, by the AI that suits it (as
-    /// `project_feature_build` chooses): a follow-up asked to keep to its spec.
+    /// `project_feature_build` chooses): a follow-up asked to keep to its spec. While another one is
+    /// built, it is next in line.
     pub fn build_feature(&mut self, slug: String) {
         let Some(ws) = self.workspace.clone() else { return };
-        let feature = match product_craft_engine::features::find(&ws.app_dir(), &slug) {
+        let feature = match features::find(&ws.app_dir(), &slug) {
             Ok(f) if f.status.agreed() => f,
             Ok(f) => return self.toast(trf("{feature}'s spec isn't approved yet.", &[("feature", &f.title)]), true),
             Err(e) => return self.toast(e.for_people(), true),
         };
-        let wanted = product_craft_ai::rebuild::workers::feature_builder(&self.hub.config(), &feature).or_else(|| ws.manifest.builder.clone());
-        let Some(backend) = self.builder_backend(wanted.as_deref()) else { return self.need_builder(false) };
-        let message = product_craft_ai::rebuild::workers::build_request(&feature);
-        self.project_tab = crate::features_view::TAB_CONVERSATION;
-        self.state.feed.push(FeedItem::User(UserItem::new(message.clone(), Vec::new())));
-        if let Err(e) = product_craft_engine::features::set_status(&feature, product_craft_engine::features::FeatureStatus::Building, false) {
-            log::warn!("{} not marked as building: {}", feature.slug, e.message);
+        if self.architecture_first(&ws) {
+            return;
         }
+        if !self.runs.is_busy(&ws.root) {
+            return self.build_in(ws, &feature);
+        }
+        match features::set_status(&feature, FeatureStatus::Queued, false) {
+            Ok(f) => {
+                self.queue_active.insert(ws.root);
+                self.toast(trf("{feature} is built once the build at work ends.", &[("feature", &f.title)]), false);
+                self.refresh_side_panel();
+            }
+            Err(e) => self.toast(e.for_people(), true),
+        }
+    }
+
+    /// Build `feature` of `ws` by the AI that suits it: in the conversation when that project is
+    /// open, else without moving the person away from the one that is.
+    pub(crate) fn build_in(&mut self, ws: Workspace, feature: &features::Feature) {
+        let open = self.workspace.as_ref().is_some_and(|w| w.root == ws.root);
+        let wanted = rebuild::workers::feature_builder(&self.hub.config(), feature).or_else(|| ws.manifest.builder.clone());
+        let Some(backend) = self.builder_backend(wanted.as_deref()) else {
+            if open {
+                self.need_builder(false);
+            }
+            return;
+        };
         let ws = Workspace::open(&ws.root).unwrap_or(ws);
-        let opts = self.run_options(Some(backend), Some(message.clone()), Some(message), Vec::new());
-        self.start_run_with(ws, opts);
+        if let Some(why) = crate::architecture_view::not_yet(&ws) {
+            return self.toast(why, true);
+        }
+        // A game's engine that isn't here yet is got first, and then this is built.
+        if open
+            && let Some(b) = product_craft_engines::game::Builder::from_stack(&ws.manifest.stack)
+            && !self.game_engines.as_ref().is_some_and(|i| i.ready(b))
+        {
+            self.engine_flow.build_after = Some((ws.root, feature.slug.clone()));
+            self.state.modal = Some(Modal::Engine(b));
+            return;
+        }
+        let message = match rebuild::workers::begin(&ws, feature) {
+            Ok(m) => m,
+            Err(e) => return self.toast(e.for_people(), true),
+        };
+        let root = ws.root.clone();
+        let opts = self.run_options(Some(backend), Some(message.clone()), Some(message.clone()), Vec::new());
+        let started = if open {
+            self.project_tab = crate::features_view::TAB_CONVERSATION;
+            self.state.feed.push(FeedItem::User(UserItem::new(message, Vec::new())));
+            self.start_run_with(ws, opts);
+            !self.start_refused.contains(&root)
+        } else {
+            let started = self.launch(ws, opts);
+            if let Err(e) = &started {
+                self.toast(e.for_people(), true);
+            }
+            started.is_ok()
+        };
+        // One that didn't start isn't being built.
+        if !started && let Err(e) = features::set_status(feature, feature.status, false) {
+            log::warn!("{} is still marked as being built: {}", feature.slug, e.message);
+        }
+    }
+
+    /// The engine `slug`'s build waited for is here: build it, if its project is still the open one.
+    pub(crate) fn build_waiting(&mut self, root: &Path, slug: String) {
+        if self.workspace.as_ref().is_some_and(|w| w.root == root) {
+            self.build_feature(slug);
+        }
+    }
+
+    /// Queue every approved feature, core first, and build the first
+    /// (`project_features_build_all`).
+    pub fn build_all(&mut self) {
+        let Some(ws) = self.workspace.clone() else { return };
+        if self.architecture_first(&ws) {
+            return;
+        }
+        self.queue_failed.remove(&ws.root);
+        self.queue_active.insert(ws.root.clone());
+        match features::queue_all(&ws.app_dir()) {
+            Ok(queued) => {
+                if let Some(first) = queued.first().filter(|_| !self.runs.is_busy(&ws.root)) {
+                    self.build_in(ws, first);
+                }
+                self.refresh_side_panel();
+            }
+            Err(e) => self.toast(e.for_people(), true),
+        }
+    }
+
+    /// Empty the "Build all" queue; the build at work goes on.
+    pub fn stop_build_all(&mut self) {
+        let Some(ws) = self.workspace.clone() else { return };
+        if let Err(e) = features::unqueue(&ws.app_dir()) {
+            self.toast(e.for_people(), true);
+        }
+        self.refresh_side_panel();
+    }
+
+    /// A build ended (not paused): start the next queued feature of its project. One failure
+    /// doesn't hold back the rest, but two in a row stop the queue, as the cause is then likely
+    /// the AI or the computer, and each try is paid.
+    pub(crate) fn continue_queue(&mut self, root: &Path, ok: bool) {
+        if self.runs.is_busy(root) {
+            return;
+        }
+        let Ok(ws) = Workspace::open(root) else { return };
+        let Some(next) = features::next_queued(&ws.app_dir()) else {
+            self.queue_failed.remove(root);
+            if self.queue_active.remove(root) {
+                self.say_how_build_all_ended(&ws);
+            }
+            return;
+        };
+        if ok {
+            self.queue_failed.remove(root);
+        } else if !self.queue_failed.insert(root.to_path_buf()) {
+            self.queue_failed.remove(root);
+            return self.toast(tr("Two builds in a row failed, so the queue stopped. The rest are still waiting."), true);
+        }
+        self.build_in(ws, &next);
+    }
+
+    /// "Build all" has nothing left queued: say how the features stand, in the conversation.
+    fn say_how_build_all_ended(&mut self, ws: &Workspace) {
+        let all = features::list(&ws.app_dir());
+        let count = |s: FeatureStatus| all.iter().filter(|f| f.status == s).count().to_string();
+        let done = all.iter().filter(|f| f.status.tested()).count().to_string();
+        let mut text = trf(
+            "Build all is finished. Done: {done}. Built, still to test: {built}. Failing: {failing}.",
+            &[("done", &done), ("built", &count(FeatureStatus::Built)), ("failing", &count(FeatureStatus::Failing))],
+        );
+        let waiting = count(FeatureStatus::Blocked);
+        if waiting != "0" {
+            text = format!("{text} {}", trf("Waiting for your answer: {n}.", &[("n", &waiting)]));
+        }
+        let item = FeedItem::Agent { text: text.clone(), streaming: false };
+        if let Err(e) = product_craft_engine::feed::append(ws, item.clone()) {
+            log::warn!("the Build all summary wasn't saved: {}", e.message);
+        }
+        if self.workspace.as_ref().is_some_and(|w| w.root == ws.root) {
+            self.state.feed.push(item);
+        }
+        self.toast(text, false);
     }
 
     /// Start one part of the open project (`project_play` with `part`).
@@ -1262,10 +1491,15 @@ impl CraftApp {
         self.workspace.as_ref().is_some_and(|w| self.studying.contains(&w.root))
     }
 
-    /// While a study works, read its feed every two seconds, so each step shows as it comes.
+    /// While a study works, or the CLI or another window builds the open project, read its feed
+    /// every two seconds, so each step shows as it comes.
+    // ponytail: a build started elsewhere while this window stays in front is first seen when the
+    // window is next given focus (that is when the project is read again); watch the lock file if
+    // that wait is ever felt.
     pub(crate) fn follow_study(&mut self, ctx: &egui::Context) {
         const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
-        if !self.studying_open() {
+        let elsewhere = self.workspace.as_ref().is_some_and(|ws| worked_elsewhere(self, ws));
+        if !self.studying_open() && !elsewhere {
             return;
         }
         ctx.request_repaint_after(EVERY);
@@ -1273,6 +1507,9 @@ impl CraftApp {
             return;
         }
         self.study_read = Some(std::time::Instant::now());
+        if elsewhere {
+            self.refresh_side_panel();
+        }
         if let Some(ws) = self.workspace.as_mut() {
             let _ = ws.reload();
             let ws = ws.clone();
@@ -1283,6 +1520,12 @@ impl CraftApp {
     /// Read the open project's [`Facts`] again soon (on a worker).
     pub fn refresh_side_panel(&mut self) {
         self.facts_reader.wanted = true;
+    }
+
+    /// [`Self::refresh_side_panel`], with the skills and MCP servers read again too.
+    pub(crate) fn refresh_extras(&mut self) {
+        self.facts_reader.extras = true;
+        self.refresh_side_panel();
     }
 
     /// Start a wanted read when none is under way and the last began a second ago or more.
@@ -1298,15 +1541,32 @@ impl CraftApp {
         let cargo = self.cargo_env.clone();
         r.wanted = false;
         r.at = Some(std::time::Instant::now());
-        r.job = Some(self.jobs.spawn("Read the project", false, move |_| Ok(Done::Facts(Facts::read(&ws, godot.as_deref(), &cargo)))));
+        // Never without a window: what this computer has would change what tests see.
+        let extras = (std::mem::take(&mut r.extras) || self.facts.extras.is_none()) && !self.headless;
+        let cfg = self.hub.config();
+        r.job = Some(self.jobs.spawn("Read the project", false, move |_| {
+            let mut facts = Facts::read(&ws, godot.as_deref(), &cargo);
+            facts.extras = extras.then(|| rebuild::extras::list(&ws.app_dir()));
+            // It asks the project's editor whether it answers, as the servers above are asked.
+            facts.ready = extras.then(|| readiness::of(&ws, &cfg));
+            Ok(Done::Facts(Box::new(facts)))
+        }));
     }
 
     pub(crate) fn facts_read(&mut self, job: u64, facts: Option<Facts>) {
         if self.facts_reader.job == Some(job) {
             self.facts_reader.job = None;
         }
-        if let Some(f) = facts.filter(|f| self.workspace.as_ref().is_some_and(|w| w.root == f.root)) {
+        if let Some(mut f) = facts.filter(|f| self.workspace.as_ref().is_some_and(|w| w.root == f.root)) {
+            let before = self.facts.extras.take().filter(|_| self.facts.root == f.root);
+            let new = new_extras(before.as_ref(), f.extras.as_ref());
+            if !new.is_empty() {
+                self.toast(trf("New for the AI here: {names}", &[("names", &new.join(", "))]), false);
+            }
+            f.extras = f.extras.or(before);
+            f.ready = f.ready.or_else(|| self.facts.ready.take().filter(|_| self.facts.root == f.root));
             self.facts = f;
+            self.follow_architecture();
         }
     }
 
@@ -1604,6 +1864,9 @@ fn current_step(app: &CraftApp, ws: &Workspace) -> Option<(Step, bool)> {
 
 // ---- screen -----------------------------------------------------------------------------------
 
+/// The least height at which the project's empty tabs are shown.
+const TABS_FROM_HEIGHT: f32 = 600.0;
+
 /// The side panel's width, and the room the screen needs to keep it beside the feed.
 const SIDE_W: f32 = 300.0;
 const SIDE_BESIDE: f32 = 860.0;
@@ -1632,8 +1895,10 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
     }
     let waiting = app.open_run().filter(|r| r.is_running()).map(RebuildRun::waiting).unwrap_or_default();
     egui::CentralPanel::default().frame(egui::Frame::new().fill(t.canvas).inner_margin(chat::PANE_MARGIN)).show(ui, |ui| {
-        // A project with docs of its own has its features and docs in tabs beside the conversation.
-        if !app.facts.docs.is_empty() || app.project_tab != crate::features_view::TAB_CONVERSATION {
+        // Features and docs sit in tabs beside the conversation, from the start: an empty one says
+        // what to press to fill it. Only a very short window leaves empty ones out, as the plan
+        // and the prompt box need the height.
+        if ui.available_height() >= TABS_FROM_HEIGHT || !app.facts.docs.is_empty() || app.project_tab != crate::features_view::TAB_CONVERSATION {
             let picked = widgets::segmented(ui, &["Conversation", "Features", "Docs"], app.project_tab, theme::ControlSize::Small);
             if let Some(i) = picked {
                 app.project_tab = i;
@@ -1682,6 +1947,7 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
                             ui.add_space(chat::MESSAGE_GAP);
                         }
                         feed(app, ui, &ws, &waiting);
+                        crate::features_view::next_steps(app, ui);
                     });
                 });
             })
@@ -1725,11 +1991,10 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
             widgets::pill(ui, label, fg, bg);
         });
     });
-    if !matches!(m.target, TargetRef::None) {
-        ui.add_space(theme::space::MD);
-        widgets::caption(ui, "From");
-        ui.add(egui::Label::new(RichText::new(m.target.label()).color(t.text_dim)).truncate());
-    }
+    ui.add_space(theme::space::MD);
+    ready_card(app, ui);
+    references(app, ui, ws);
+    extras_card(app, ui);
     if !m.stack.is_empty() && !app.beginner() {
         ui.add_space(theme::space::SM);
         widgets::caption(ui, "Built with");
@@ -1784,13 +2049,21 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
             });
             ui.add_space(theme::space::XS);
         }
-        // A project of the person's own: its docs written from the code and reviewed, for them to approve.
-        if m.target == TargetRef::None
-            && !app.running()
+        // What it takes after, for the next study: also for a project that takes after nothing yet.
+        if !app.running()
+            && !app.studying_open()
+            && widgets::action_row(ui, "globe", "What should it be like?", false)
+                .on_hover_text(tr("Add a website, an app or a game for your project to take after, or take one out."))
+                .clicked()
+        {
+            app.ask_takes_after();
+        }
+        // Its docs written and reviewed, for the person to approve.
+        if !app.running()
             && !app.studying_open()
             && widgets::action_row(ui, "book-open", "Study the project", false)
                 .on_hover_text(tr(
-                    "Writes the project's docs and a spec per feature from its code; a second AI checks them against the code. Nothing in the code changes.",
+                    "Writes its docs and a spec per feature from its files, your notes and what it takes after; a second AI checks them. Nothing in the code changes.",
                 ))
                 .clicked()
         {
@@ -1831,6 +2104,177 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
         limits_card(app, ui, ws);
     });
     ui.add_space(theme::space::LG);
+}
+
+/// What the project refers to, and who put it there: what the person had it take after, their
+/// pictures, and the pictures the AI named in its specs.
+fn references(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
+    let t = Tokens::get(ui.ctx());
+    let faint = |ui: &mut Ui, text: String| {
+        ui.add(egui::Label::new(RichText::new(text).color(t.text_faint).size(theme::CAPTION)).wrap());
+    };
+    let (mut open, mut try_out) = (None, None);
+    let try_where = app.state.try_where.clone().filter(|w| w.root == ws.root);
+    let idle = !app.running() && !app.studying_open();
+    widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        widgets::caption(ui, "References");
+        // The manifest's, so one just added shows at once; the notes come with the files read.
+        for original in ws.manifest.originals() {
+            let notes = app.facts.originals.iter().find(|(o, _)| o == original).and_then(|(_, n)| n.clone());
+            let seen = notes.is_some();
+            let playable = matches!(original, TargetRef::Website { .. }) || original.local().is_some_and(rebuild::is_android_app);
+            make::original_line(ui, &crate::state::Also { original: original.clone(), game: false }, |ui, name| {
+                if playable
+                    && idle
+                    && app.settings.deep_mode
+                    && icons::button(ui, "play", theme::ControlSize::Small, false, &trf("Have an AI try out {name}", &[("name", name)])).clicked()
+                {
+                    try_out = Some((original.full_name(), None));
+                }
+                if let Some(notes) = notes
+                    && icons::button(ui, "file", theme::ControlSize::Small, false, &trf("What was seen of {name}", &[("name", name)])).clicked()
+                {
+                    open = Some(notes);
+                }
+            });
+            faint(ui, if seen { tr("Looked at.") } else { tr("Not looked at yet: the next study does.") });
+            if let Some(w) = try_where.as_ref().filter(|w| idle && w.original == original.full_name()) {
+                ui.add(egui::Label::new(tr("More than one emulator has it. Where should the AI use it?")).wrap());
+                for (serial, name) in &w.emulators {
+                    if widgets::secondary(ui, Some("smartphone"), name).clicked() {
+                        try_out = Some((original.full_name(), Some(serial.clone())));
+                    }
+                }
+            }
+        }
+        if app.facts.references > 0 {
+            faint(ui, trf("Your pictures: {n}", &[("n", &app.facts.references.to_string())]));
+        }
+        if !ws.manifest.has_originals() {
+            faint(ui, tr("You haven't added a website, app or game."));
+        }
+        if !app.facts.spec_pictures.is_empty() {
+            ui.add_space(theme::space::SM);
+            widgets::caption(ui, "Pictures the AI chose for its specs");
+            for p in &app.facts.spec_pictures {
+                let count = p.found.to_string();
+                let mut line = trf("{folder}: {n} picture(s)", &[("folder", &p.folder), ("n", &count)]);
+                if p.missing > 0 {
+                    line.push_str(&format!(" · {}", trf("{n} missing", &[("n", &p.missing.to_string())])));
+                }
+                faint(ui, line);
+            }
+        }
+    });
+    if let Some(notes) = open {
+        app.open_log(&notes);
+    }
+    if let Some((original, device)) = try_out {
+        app.try_original(original, device);
+    }
+}
+
+/// What the project still needs before a build is worth starting, most needed first: each with a
+/// mark and a word for how it stands, what was found, and what to do about it.
+fn ready_card(app: &mut CraftApp, ui: &mut Ui) {
+    let Some(items) = app.facts.ready.clone().filter(|i| !i.is_empty()) else { return };
+    let t = Tokens::get(ui.ctx());
+    let missing = items.iter().filter(|i| i.state == readiness::State::Missing).count();
+    widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            widgets::caption(ui, "Before it's built");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::caption_link(ui, "Check again").on_hover_text(tr("Look again at what this project has now.")).clicked() {
+                    app.refresh_extras();
+                }
+            });
+        });
+        let summary = match missing {
+            0 => tr("Nothing is missing."),
+            n => trf("{n} missing: a feature can't pass its test until they're put right, in this order.", &[("n", &n.to_string())]),
+        };
+        ui.add(egui::Label::new(RichText::new(summary).color(if missing == 0 { t.text_dim } else { t.text }).size(theme::SMALL)).wrap());
+        for item in &items {
+            // A mark and a word, so that colour isn't the only sign.
+            let (mark, word, colour) = match item.state {
+                readiness::State::Ready => ("✓", tr("Ready"), t.success),
+                readiness::State::Missing => ("✗", tr("Missing"), t.danger),
+                readiness::State::Note => ("•", tr("To know"), t.text_faint),
+            };
+            // Each looked up by its own words, so that the check of shown strings sees them.
+            let title = match item.id {
+                "compiles" => tr("Its code compiles"),
+                "tester" => tr("An AI that can test"),
+                "plays" => tr("A way to open what was built"),
+                "cases" => tr("Acceptance cases"),
+                "approved" => tr("Approved specs"),
+                "own_tests" => tr("Its own tests"),
+                _ => tr("Pictures of the original"),
+            };
+            ui.add_space(theme::space::XS);
+            ui.add(egui::Label::new(RichText::new(format!("{mark} {title}: {word}")).color(colour).size(theme::SMALL)).wrap());
+            if item.state != readiness::State::Ready {
+                let text = if item.fix.is_empty() { item.found.clone() } else { format!("{} {}", item.found, item.fix) };
+                ui.add(egui::Label::new(RichText::new(text).color(t.text_dim).size(theme::CAPTION)).wrap());
+            } else {
+                ui.add(egui::Label::new(RichText::new(&item.found).color(t.text_faint).size(theme::CAPTION)).wrap());
+            }
+        }
+    });
+    ui.add_space(theme::space::MD);
+}
+
+/// The skills and MCP servers the project's AI can use: whether each server answers and who gets
+/// it, and the project's skills, each put in the prompt box with a click.
+fn extras_card(app: &mut CraftApp, ui: &mut Ui) {
+    let Some(extras) = app.facts.extras.clone().filter(|e| !e.skills.is_empty() || !e.servers.is_empty()) else { return };
+    let t = Tokens::get(ui.ctx());
+    let faint = |ui: &mut Ui, text: String| {
+        ui.add(egui::Label::new(RichText::new(text).color(t.text_faint).size(theme::CAPTION)).wrap());
+    };
+    ui.add_space(theme::space::MD);
+    widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if !extras.servers.is_empty() {
+            widgets::caption(ui, "MCP servers");
+        }
+        for s in &extras.servers {
+            ui.add(egui::Label::new(&s.name).truncate()).on_hover_text(s.address.as_deref().unwrap_or(s.from));
+            let state = match (s.running, &s.address) {
+                (Some(true), _) => tr("Running."),
+                (Some(false), _) => tr("Not running."),
+                (None, Some(_)) => tr("On another computer."),
+                (None, None) => tr("Started when an AI needs it."),
+            };
+            let who = if s.given_to.is_empty() {
+                tr("Builders here don't get it.")
+            } else if s.from == ".mcp.json" && !app.settings.deep_mode {
+                tr("Builders get it in Deep mode only.")
+            } else {
+                let names: Vec<String> = s.given_to.iter().map(|a| product_craft_ai::cli_agents::display_for(a)).collect();
+                trf("For {names}.", &[("names", &names.join(", "))])
+            };
+            faint(ui, format!("{state} {who}"));
+        }
+        if !extras.skills.is_empty() {
+            if !extras.servers.is_empty() {
+                ui.add_space(theme::space::SM);
+            }
+            widgets::caption(ui, "Skills");
+        }
+        for s in extras.skills.iter().filter(|s| s.in_project) {
+            let use_it = trf("Click to use it in your next message. {about}", &[("about", &s.description)]);
+            if widgets::link_text(ui, RichText::new(format!("/{}", s.name)).size(theme::SMALL)).on_hover_text(use_it).clicked() {
+                app.state.project_input = format!("/{} {}", s.name, app.state.project_input.trim_start());
+            }
+        }
+        let own = extras.skills.iter().filter(|s| !s.in_project).count();
+        if own > 0 {
+            faint(ui, trf("{n} of your own. Type / in the prompt box to see them.", &[("n", &own.to_string())]));
+        }
+    });
 }
 
 /// How to see what was made: open the built site, or start the built program.
@@ -2082,6 +2526,11 @@ fn feed(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace, waiting: &[Note]) {
     }
     if can_continue(app, ws) {
         continue_card(app, ui, ws);
+    } else if worked_elsewhere(app, ws) {
+        ui.label(
+            RichText::new(tr("Another Product Craft window or command is working on this project. What it does shows here; stop it where it was started."))
+                .color(t.text_dim),
+        );
     }
     // The finish line: a big, plain prompt to try what was made.
     if !app.running() && matches!(ws.manifest.status, Status::Ready) && outcome(app).is_some() {
@@ -2456,7 +2905,33 @@ fn one_line(text: &str) -> String {
 /// The project's last run stopped part-way without pausing (the app or the computer closed while
 /// it worked): its saved status still says it's working, but nothing is.
 pub fn interrupted(app: &CraftApp, ws: &Workspace) -> bool {
+    works_on_disk(app, ws) && !elsewhere(&ws.root)
+}
+
+/// The saved status says the project is being worked on, and this window isn't the one doing it.
+fn works_on_disk(app: &CraftApp, ws: &Workspace) -> bool {
     !app.runs.is_busy(&ws.root) && !app.studying.contains(&ws.root) && matches!(ws.manifest.status, Status::Inspecting | Status::Building | Status::Checking)
+}
+
+/// The CLI or another window works on the open project now: its saved status says so, and that
+/// process holds the project.
+pub fn worked_elsewhere(app: &CraftApp, ws: &Workspace) -> bool {
+    works_on_disk(app, ws) && elsewhere(&ws.root)
+}
+
+/// [`rebuild::self_check::building_elsewhere`], asked at most once a second for a project: this
+/// is read at every frame, and the answer opens a file.
+fn elsewhere(root: &Path) -> bool {
+    type Asked = (PathBuf, std::time::Instant, bool);
+    static ASKED: product_craft_platform::sync::Mutex<Vec<Asked>> = product_craft_platform::sync::Mutex::new(Vec::new());
+    let mut asked = ASKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    asked.retain(|(_, at, _)| at.elapsed() < std::time::Duration::from_secs(1));
+    if let Some((_, _, yes)) = asked.iter().find(|(p, _, _)| p == root) {
+        return *yes;
+    }
+    let yes = rebuild::self_check::building_elsewhere(root);
+    asked.push((root.to_path_buf(), std::time::Instant::now(), yes));
+    yes
 }
 
 /// The build can carry on where it stopped: it was paused, or interrupted.
@@ -2465,34 +2940,46 @@ pub fn can_continue(app: &CraftApp, ws: &Workspace) -> bool {
 }
 
 /// "Paused" or "This build stopped part-way", with one Continue button: like a question card,
-/// at the end of the feed.
+/// at the end of the feed. A study that was cut off is asked for again as it was.
 fn continue_card(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     let t = Tokens::get(ui.ctx());
-    let (title, body) = if interrupted(app, ws) {
+    let study = ws.manifest.study.clone().filter(|_| interrupted(app, ws));
+    let (title, body) = if study.is_some() {
         (
-            "This build stopped part-way",
-            "Product Craft or the computer closed while it was working. Everything so far is kept; Continue picks up where it stopped.",
+            tr("The study stopped part-way"),
+            tr("Product Craft or the computer closed while it was working. The docs written so far are kept; studying again goes on from them."),
+        )
+    } else if interrupted(app, ws) {
+        (
+            tr("This build stopped part-way"),
+            tr("Product Craft or the computer closed while it was working. Everything so far is kept; Continue picks up where it stopped."),
         )
     } else {
-        ("Paused", "Everything so far is kept. Continue picks up where it stopped.")
+        (tr("Paused"), tr("Everything so far is kept. Continue picks up where it stopped."))
     };
     let mut go = false;
     egui::Frame::new().fill(t.card).stroke(egui::Stroke::new(1.5, t.accent)).corner_radius(t.r_lg()).inner_margin(theme::pad::CARD).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             icons::show(ui, "history", theme::icon::LG, t.accent);
-            ui.add(egui::Label::new(RichText::new(tr(title)).font(theme::semibold(theme::BODY))).wrap());
+            ui.add(egui::Label::new(RichText::new(title).font(theme::semibold(theme::BODY))).wrap());
         });
-        ui.add(egui::Label::new(RichText::new(tr(body)).color(t.text_dim)).wrap());
+        ui.add(egui::Label::new(RichText::new(body).color(t.text_dim)).wrap());
         ui.add_space(theme::space::SM);
         ui.horizontal(|ui| {
-            go = widgets::primary_icon(ui, Some("play"), "Continue", true).clicked();
-            done_button(app, ui, ws);
+            if study.is_some() {
+                go = widgets::primary_icon(ui, Some("book-open"), "Study again", true).clicked();
+            } else {
+                go = widgets::primary_icon(ui, Some("play"), "Continue", true).clicked();
+                done_button(app, ui, ws);
+            }
         });
     });
     ui.add_space(chat::MESSAGE_GAP);
-    if go {
-        app.continue_build();
+    match study {
+        Some(asked) if go => app.study_as(asked),
+        _ if go => app.continue_build(),
+        _ => {}
     }
 }
 
@@ -2815,6 +3302,8 @@ fn composer(app: &mut CraftApp, ui: &mut Ui, width: f32, t: &Tokens, last_waitin
         // Looked up here so the check of shown strings (`cargo xtask i18n-coverage`) sees it;
         // the paperclip button looks it up again, which leaves a translated tooltip as it is.
         let attach_tip = tr("Attach pictures or videos (or drop them here; paste pictures)");
+        let commands = crate::slash::choices(app.facts.extras.as_ref());
+        let named = crate::slash::typing(&app.state.project_input).is_some();
         let out = prompt_box::show(
             ui,
             &mut app.state.project_input,
@@ -2833,9 +3322,14 @@ fn composer(app: &mut CraftApp, ui: &mut Ui, width: f32, t: &Tokens, last_waitin
                 send: true,
                 recall: last_waiting.is_some(),
                 history: Some(&history),
+                commands: &commands,
                 font_size: theme::BODY,
             },
         );
+        // A skill may have been added since: the list is read again as a slash is typed.
+        if !named && crate::slash::typing(&app.state.project_input).is_some() {
+            app.refresh_extras();
+        }
         // Like the x on a note: the last one waiting comes back into the box to be edited.
         if out.recall
             && let Some(note) = last_waiting
@@ -2879,7 +3373,8 @@ fn composer(app: &mut CraftApp, ui: &mut Ui, width: f32, t: &Tokens, last_waitin
 
 /// Send what's in the prompt box: a question (the switch, or /btw) is answered without building.
 fn send_or_ask(app: &mut CraftApp) {
-    match crate::just_ask::question_in(&app.state.project_input, app.state.just_ask) {
+    let choices = crate::slash::choices(app.facts.extras.as_ref());
+    match crate::just_ask::question_in(&app.state.project_input, app.state.just_ask, &choices) {
         Ok(Some(q)) => {
             // It stays in the box: the project's builder can't answer it (#1695).
             if let Some(why) = cannot_answer(app) {
@@ -3174,24 +3669,33 @@ impl CraftApp {
             }
         };
         let message = product_craft_engine::workspace::with_attachments(&text, &files, &ws.root);
-        // A project of the person's own still at Study: the message is a note for its docs, read by
-        // the writer's next round. It never starts a study by itself: a study is paid, so only the
-        // Study button starts one.
-        if !self.running() && (self.studying_open() || self.facts.docs_pending) {
+        // Nothing is built before its docs are approved: until then a message is a note for them,
+        // read by the writer's next round. It never starts a study by itself: a study is paid, so
+        // only Start and the Study button start one.
+        let unapproved = ws.manifest.docs_first && self.facts.architecture.status != ArchitectureStatus::Approved;
+        if !self.running() && (self.studying_open() || self.facts.docs_pending || unapproved) {
             self.state.feed.push(FeedItem::User(UserItem::new(text.clone(), files.clone())));
             let _ = product_craft_engine::feed::append(&ws, FeedItem::User(UserItem::new(text.clone(), files)));
+            // Answered in the conversation, where it was asked: what happened and what to press.
+            let reply = if self.studying_open() {
+                tr("Saved as a note. The writer reads it at its next round.")
+            } else if self.facts.features.is_empty() {
+                tr("Saved as a note for the docs. Nothing is built yet: press Study the project, then approve the specs.")
+            } else if self.facts.docs_pending {
+                tr("Saved as a note for the docs. No spec is approved yet, so nothing can be built: approve one, or all of them.")
+            } else {
+                format!("{} {}", tr("Saved as a note for the docs."), tr("Nothing is built until you approve the architecture."))
+            };
+            let reply = FeedItem::Agent { text: reply, streaming: false };
+            self.state.feed.push(reply.clone());
+            let _ = product_craft_engine::feed::append(&ws, reply);
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_000_000);
             let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let dir = rebuild::notes::notes_dir(&ws.inbox_dir());
-            let kept = if self.studying_open() {
-                tr("The writer reads it at its next round.")
-            } else {
-                tr("Kept for the next study. Press Study the project to run one.")
-            };
-            return match rebuild::notes::hand_over(&dir, id, &message, None) {
-                Ok(()) => self.toast(kept, false),
-                Err(e) => self.toast(format!("{} {}", tr("Couldn't keep your note:"), e.for_people()), true),
-            };
+            if let Err(e) = rebuild::notes::hand_over(&dir, id, &message, None) {
+                self.toast(format!("{} {}", tr("Couldn't keep your note:"), e.for_people()), true);
+            }
+            return;
         }
         let shown = [text.clone(), prompt_box::attached_line(&files)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
         match self.open_run() {
@@ -3298,6 +3802,70 @@ mod tests {
         app.settings.build.parallel = 1;
         app.runs = rebuild::RunSet::new(1).with_starter(runs.starter());
         app
+    }
+
+    /// What a project refers to is shown with who chose it: what the person added, looked at or
+    /// not, apart from the pictures the AI named in its specs.
+    #[test]
+    fn the_side_panel_shows_what_is_referred_to_and_who_chose_it() {
+        use egui_kittest::kittest::Queryable;
+        let image = |path: &str, exists: bool| features::RefImage {
+            path: path.into(),
+            kind: features::RefKind::Original,
+            screen: String::new(),
+            exists,
+            files: usize::from(exists),
+        };
+        let d = tempfile::tempdir().unwrap();
+        let mut f = features::add(d.path(), "Login", None).unwrap();
+        f.images = vec![image("ref/original/login.png", true), image("ref/original/gone.png", false), image("ref/original/login.png", true)];
+        let pictures = spec_pictures(&[f]);
+        assert_eq!(pictures, [SpecPictures { folder: "ref/original".into(), found: 1, missing: 1 }], "each picture once");
+
+        let apk = TargetRef::Local { path: d.path().join("game.apk") };
+        let mut ws = Workspace::create(d.path(), "Game", "Like this", TargetRef::None).unwrap();
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
+        app.facts.spec_pictures = pictures;
+        let panel = |app: CraftApp, ws: Workspace| {
+            let mut initialized = false;
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(SIDE_W, 500.0)).build_ui_state(
+                move |ui, app: &mut CraftApp| {
+                    if initialized {
+                        references(app, ui, &ws);
+                    } else {
+                        CraftApp::setup_context(ui.ctx());
+                        ui.ctx().request_repaint();
+                        initialized = true;
+                    }
+                },
+                app,
+            );
+            h.run();
+            h
+        };
+        let h = panel(app, ws.clone());
+        h.get_by_label_contains("You haven't added");
+        h.get_by_label_contains("ref/original: 1 picture(s) · 1 missing");
+        ws.manifest.other_originals = vec![apk.clone()];
+        let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
+        app.facts.originals = vec![(apk, Some(d.path().join("README.md")))];
+        let h = panel(app, ws);
+        h.get_by_label("Looked at.");
+        h.get_by_label_contains("What was seen of game");
+        assert!(h.query_by_label_contains("You haven't added").is_none());
+    }
+
+    #[test]
+    fn only_what_was_not_there_before_is_new() {
+        let with = |names: &[&str]| Extras {
+            skills: names
+                .iter()
+                .map(|n| rebuild::extras::Skill { name: n.to_string(), description: String::new(), path: n.into(), in_project: true })
+                .collect(),
+            ..Default::default()
+        };
+        assert_eq!(new_extras(Some(&with(&["a", "b"])), Some(&with(&["b", "c"]))), ["/c"]);
+        assert!(new_extras(None, Some(&with(&["a"]))).is_empty(), "the first read isn't news");
     }
 
     /// The side panel keeps to its width: a command time limit taken from Settings is long, and
@@ -3482,7 +4050,9 @@ mod tests {
                 }
                 starter(hub, ws, opts)
             }));
-            app.created(ws.clone(), "Add search".into(), "Agent".into(), None, true, feed::for_display(&ws));
+            app.open_workspace(ws.clone());
+            app.state.project_input = "Add search".into();
+            app.send_message();
             let old_job = app.conversation_jobs.reading.as_ref().unwrap().job.unwrap();
             let old_read = wait_for_job(&mut app, old_job);
             // Exercise the locale-refresh route without changing the process-wide catalog
@@ -3618,13 +4188,16 @@ mod tests {
         }
     }
 
+    /// A picked folder that holds a project already: its conversation shows with every reply saved
+    /// meanwhile, and what was typed for it is sent once.
     #[test]
-    fn attaching_refreshes_replies_saved_after_the_creation_snapshot() {
+    fn an_attached_project_shows_the_replies_saved_before_it_opened() {
         for start in ["running", "queued", "failed"] {
             let d = tempfile::tempdir().unwrap();
             let ws = Workspace::create(d.path(), "Alpha", "Make Alpha", TargetRef::None).unwrap();
             let inbox = Inbox::new(ws.inbox_dir());
             let id = inbox.post(RequestKind::Question, "Which colour?", "", Vec::new(), true, None).unwrap();
+            // The conversation as it was before the reply is what the app read last.
             let stale = feed::for_display(&ws);
             inbox.answer_recorded(&ws, &id, &Answer { text: Some("Blue".into()), ..Default::default() }, "Blue").unwrap();
             let runs = if start == "failed" { rebuild::StandIns::new().failing("Alpha") } else { rebuild::StandIns::new() };
@@ -3633,7 +4206,10 @@ mod tests {
                 let other = Workspace::create(d.path(), "Beta", "Make Beta", TargetRef::None).unwrap();
                 app.runs.start(&app.hub, other, RunOptions::default()).unwrap();
             }
-            app.created(ws.clone(), "Add search".into(), "Agent".into(), None, true, stale);
+            app.state.feed = stale;
+            app.created(ws.clone(), &MakeDraft { request: "Add search".into(), ..Default::default() }, None, true);
+            assert!(app.runs.get(&ws.root).is_none(), "what was typed waits for the person to send it");
+            app.send_message();
             settle_conversation(&mut app);
             assert!(
                 app.state.feed.iter().any(|item| matches!(item, FeedItem::Ask { request, answer: Some(answer), .. }
@@ -4863,7 +5439,7 @@ mod tests {
         let ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
         let mut app = crate::demo::app(crate::demo::engine(product_craft_engine::Mode::Beginner, true));
         assert!(app.projects.is_empty());
-        app.created(ws.clone(), "A notes app".into(), "test-backend".into(), None, false, Vec::new());
+        app.created(ws.clone(), &MakeDraft::default(), None, false);
         assert!(!app.projects.is_empty(), "project is added to app.projects immediately");
         assert_eq!(app.projects[0].root, ws.root);
     }
@@ -4880,8 +5456,84 @@ mod tests {
         assert_eq!(app.projects[0].root, ws.root);
     }
 
-    /// An attached folder keeps its saved settings, and its typed request starts the run as a
-    /// follow-up instead of being dropped.
+    /// A new project is studied as soon as it's made, never built, and only the draft it was made
+    /// from leaves the create screen.
+    #[test]
+    fn a_new_project_is_studied_and_clears_only_its_own_draft() {
+        let d = tempfile::tempdir().unwrap();
+        let runs = rebuild::StandIns::new();
+        let draft = MakeDraft { request: "A notes app".into(), ..Default::default() };
+        for edited in [false, true] {
+            let ws = Workspace::create(d.path(), &format!("Notes {edited}"), "A notes app", TargetRef::None).unwrap();
+            let mut app = app_with_runs(&runs);
+            // No AI at all: the study is asked for, and no program starts.
+            app.hub.save_config(&product_craft_ai::AiConfig::default()).unwrap();
+            app.engine.session().settings.ai = Default::default();
+            app.state.make = MakeDraft { request: if edited { "Something else" } else { "A notes app" }.into(), ..Default::default() };
+            app.created(ws.clone(), &draft, None, false);
+            assert!(app.studying.contains(&ws.root), "its study starts by itself");
+            assert!(runs.started().is_empty(), "nothing is built");
+            assert_eq!(app.state.make.request, if edited { "Something else" } else { "" }, "a draft typed meanwhile stays");
+        }
+    }
+
+    /// A build the CLI is in the middle of isn't "interrupted": Continue would put a second builder
+    /// in the same folder. Once that process ends without finishing, it is.
+    #[test]
+    fn a_project_another_process_builds_is_not_offered_continue() {
+        let d = tempfile::tempdir().unwrap();
+        let runs = rebuild::StandIns::new();
+        let mut ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
+        ws.set_status(Status::Building, "Building").unwrap();
+        let app = app_with_runs(&runs);
+        // The other process: another handle on the lock a build holds.
+        let other = std::fs::File::create(ws.root.join("inbox").join("building.lock")).unwrap();
+        other.try_lock().unwrap();
+        assert!(worked_elsewhere(&app, &ws) && !can_continue(&app, &ws));
+        drop(other);
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        assert!(!worked_elsewhere(&app, &ws) && can_continue(&app, &ws), "that process ended part-way");
+    }
+
+    /// A study that was cut off (the app or the computer closed) offers to study again, not to
+    /// carry on a build that never was.
+    #[test]
+    fn a_study_that_was_cut_off_offers_to_study_again() {
+        use egui_kittest::kittest::Queryable;
+        let d = tempfile::tempdir().unwrap();
+        let runs = rebuild::StandIns::new();
+        let mut ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
+        ws.manifest.study = Some(StudyAsked { notes: Some("Shorter".into()), ..Default::default() });
+        ws.set_status(Status::Inspecting, "Writing the docs").unwrap();
+        let mut app = app_with_runs(&runs);
+        // No AI at all: the study is asked for, and no program starts.
+        app.hub.save_config(&product_craft_ai::AiConfig::default()).unwrap();
+        app.engine.session().settings.ai = Default::default();
+        app.open_workspace(ws.clone());
+        let mut ready = false;
+        let mut h = egui_kittest::Harness::builder().build_ui_state(
+            |ui, app: &mut CraftApp| {
+                if !ready {
+                    CraftApp::setup_context(ui.ctx());
+                    ui.ctx().request_repaint();
+                    ready = true;
+                } else if can_continue(app, &ws) {
+                    continue_card(app, ui, &ws);
+                }
+            },
+            app,
+        );
+        h.run();
+        h.get_by_label("The study stopped part-way");
+        assert!(h.query_by_label("Continue").is_none() && h.query_by_label("It's done").is_none());
+        h.get_by_label("Study again").click();
+        h.run_steps(2);
+        assert!(h.state().studying.contains(&ws.root) && runs.started().is_empty());
+        assert!(h.query_by_label("The study stopped part-way").is_none(), "no card while it works");
+    }
+
+    /// An attached folder keeps its saved settings, and its typed request waits in the message box
+    /// and starts the run as a follow-up instead of being dropped.
     #[test]
     fn an_attached_project_starts_with_the_typed_request() {
         use product_craft_ai::{AiConfig, BackendConfig, BackendEntry, BackendKind};
@@ -4914,7 +5566,10 @@ mod tests {
         cfg.upsert(BackendEntry { config: local, options: Default::default() });
         app.hub.save_config(&cfg).unwrap();
         // "Off" isn't a backend: the attached project must use the builder it saved instead.
-        app.created(ws.clone(), "add a jump".into(), "Off".into(), None, true, feed::for_display(&ws));
+        app.created(ws.clone(), &MakeDraft { request: "add a jump".into(), ai: Some("Off".into()), ..Default::default() }, None, true);
+        settle_conversation(&mut app);
+        assert_eq!(app.state.project_input, "add a jump", "it waits for the person to send it");
+        app.send_message();
         assert!(app.state.feed.iter().any(|i| matches!(i, FeedItem::User(u) if u.text() == "earlier message")), "the saved feed is kept: {:?}", app.state.feed);
         assert!(app.state.feed.iter().any(|i| matches!(i, FeedItem::User(u) if u.text() == "add a jump")), "the new request is appended: {:?}", app.state.feed);
         let saved_feed = product_craft_ai::rebuild::feed::load(&ws);

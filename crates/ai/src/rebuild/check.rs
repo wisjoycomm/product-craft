@@ -40,7 +40,7 @@ pub(super) fn is_unavailable_tool_error(err: &ToolError) -> bool {
     err.code == ErrorCode::NoPermission
         || matches!(
             err.details.as_ref().and_then(|d| d.get("reason")).and_then(serde_json::Value::as_str),
-            Some("not_found" | "path_missing" | "interpreter_missing" | "found_but_not_started")
+            Some("not_found" | "path_missing" | "interpreter_missing" | "found_but_not_started" | "project_open")
         )
 }
 
@@ -118,8 +118,14 @@ fn own_unity_args(app: &Path) -> Vec<String> {
 }
 
 fn own_unity_check(app: &Path, editor: &Path, stop: &CheckStop, env: &[(&str, &OsStr)]) -> Result<(bool, String), ToolError> {
+    // The editor the person has it open in compiles it: a second Unity would only be refused,
+    // after taking its time and memory.
+    if open_editor::find(app).is_some() {
+        return open_editor::compile(app, stop);
+    }
     match run_in(app, editor, &own_unity_args(app), 4 * 60, stop, env) {
         Ok((_, out)) if out.contains(UNITY_NO_LICENCE) => Ok((false, UNITY_LICENCE_FIX.into())),
+        Ok((false, out)) if out.contains(open_editor::OPEN_ELSEWHERE) => open_editor::compile(app, stop),
         Ok((true, _)) => Ok((true, "The Unity project opened and its scripts compiled.".into())),
         Ok((false, out)) => Ok((false, format!("Build failed: {}", error_lines(&out)))),
         Err(e) => step_error("build", e),
@@ -199,7 +205,12 @@ pub(super) fn build_check(
                 return Ok((false, missing(app, place, format!("No Unity project found in {place} yet."))));
             }
             let args = ["-batchmode", "-quit", "-nographics", "-projectPath", &app_s, "-executeMethod", "CraftBuild.Build", "-logFile", "-"].map(String::from);
-            run(ed, &args, 4 * 60).map(|(ok, out)| if out.contains(UNITY_NO_LICENCE) { (false, UNITY_LICENCE_FIX.into()) } else { (ok && built(), out) })
+            run(ed, &args, 4 * 60).and_then(|(ok, out)| match out {
+                out if out.contains(UNITY_NO_LICENCE) => Ok((false, UNITY_LICENCE_FIX.into())),
+                // The open editor could compile it, but this check needs the game it builds.
+                out if !ok && out.contains(open_editor::OPEN_ELSEWHERE) => Err(open_editor::in_the_way()),
+                out => Ok((ok && built(), out)),
+            })
         }
         (Some(game::Builder::Unreal), Some(ed)) => {
             let Some(uproject) = uproject(app) else {

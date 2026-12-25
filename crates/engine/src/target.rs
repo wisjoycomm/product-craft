@@ -343,7 +343,7 @@ fn hash_reader_capped<R: std::io::Read>(reader: &mut R, path: &Path, cap: u64) -
 
 /// Hash a regular file in fixed-size chunks, refusing files larger than `cap` bytes either by
 /// metadata size or by bytes streamed.
-fn hash_file_capped(path: &Path, cap: u64) -> Result<String, ToolError> {
+pub(crate) fn hash_file_capped(path: &Path, cap: u64) -> Result<String, ToolError> {
     let (mut file, metadata) = product_craft_platform::fs::open_regular_file(path)?;
     if metadata.len() > cap {
         return Err(ToolError::new(ErrorCode::OverLimit, format!("{} is {} bytes; the limit is {cap}", path.display(), metadata.len()))

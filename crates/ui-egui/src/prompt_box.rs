@@ -7,6 +7,7 @@
 //! typed. Anywhere else they move the cursor as usual.
 
 use crate::i18n::{tr, trf};
+use crate::slash::{self, Choice};
 use crate::theme::{self, Tokens};
 use crate::{icons, widgets};
 use egui::{Margin, RichText, Ui};
@@ -44,6 +45,8 @@ pub struct PromptBox<'a> {
     pub recall: bool,
     /// Earlier prompts, oldest first, for Up and Down; read only when a key asks for them.
     pub history: Option<&'a dyn Fn() -> Vec<Prompt>>,
+    /// What can be typed after a slash here, listed while its name is being typed.
+    pub commands: &'a [Choice],
     pub font_size: f32,
 }
 
@@ -225,6 +228,8 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
             if ui.data_mut(|d| d.remove_temp::<bool>(to_end)).is_some() {
                 cursor_to_end(ui.ctx(), id, text);
             }
+            // The list of commands takes Up, Down, Enter and Tab first, while it's open.
+            let mut menu = CommandMenu::keys(ui, id, text, b.commands, focused);
             if b.recall && focused && at_start(ui.ctx(), id, text) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)) {
                 out.recall = true;
                 ui.data_mut(|d| d.insert_temp(to_end, true));
@@ -234,7 +239,7 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
             // What Tab would complete to, when the box starts with a partial command name. egui
             // decides keyboard navigation at the start of the pass, so the field keeps Tab only
             // while there is something to complete; anywhere else Tab moves focus as usual.
-            let completing = completed_command(text);
+            let completing = completed_command(text, b.commands);
             if focused
                 && let Some(completed) = &completing
                 && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
@@ -261,7 +266,7 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
                         // Enter sends; Shift+Enter starts a new line.
                         .return_key(Some(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter)))
                         .event_filter(egui::EventFilter {
-                            tab: completing.is_some(),
+                            tab: completing.is_some() || menu.is_some(),
                             horizontal_arrows: true,
                             vertical_arrows: true,
                             ..egui::EventFilter::default()
@@ -272,7 +277,11 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
                 if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift) && !text.trim().is_empty() {
                     out.send = true;
                 }
+                r
             });
+            if let Some(menu) = &mut menu {
+                menu.show(&viewport.inner, id, text);
+            }
             // egui returns the viewport before auto-shrink applies the content height.
             out.text_height = viewport.content_size.y.min(viewport.inner_rect.height());
             // A paste of a picture never reaches the text field: it's attached instead, when the box
@@ -281,10 +290,7 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
             if pasted && (focused || ui.memory(|m| m.focused().is_none())) {
                 out.paste = true;
             }
-            // Hint: available slash commands when typing one.
-            if text.trim_start().starts_with('/') && !text.trim().contains(' ') {
-                ui.label(RichText::new(format!("{} {}", tr("Commands:"), crate::slash::names())).size(theme::CAPTION).color(t.text_faint));
-            }
+
             ui.add_space(theme::space::XS);
             ui.horizontal(|ui| {
                 if let Some(tip) = b.attach
@@ -312,6 +318,112 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
         })
     });
     out
+}
+
+/// The list over the box while a name is typed after a slash.
+struct CommandMenu<'a> {
+    found: Vec<&'a Choice>,
+    selected: usize,
+    /// A key moved the selection: the list scrolls to it.
+    follow: bool,
+}
+
+/// How tall the list gets before it scrolls.
+const MENU_HEIGHT: f32 = 260.0;
+
+impl<'a> CommandMenu<'a> {
+    fn popup(id: egui::Id) -> egui::Id {
+        id.with("commands")
+    }
+
+    /// The list, when there is one to show, after it took its keys. The text field never sees them.
+    fn keys(ui: &mut Ui, id: egui::Id, text: &mut String, commands: &'a [Choice], focused: bool) -> Option<Self> {
+        let key = id.with("command-selected");
+        // What was typed when the selection was made, and the selection: typing starts it again.
+        let kept = ui.data_mut(|d| d.get_temp::<(String, usize)>(key));
+        // A press in the list takes the focus from the box before the click arrives.
+        let in_list =
+            kept.is_some() && ui.memory(|m| m.area_rect(Self::popup(id))).zip(ui.ctx().pointer_latest_pos()).is_some_and(|(rect, at)| rect.contains(at));
+        let found = if focused || in_list { slash::matching(text, commands) } else { Vec::new() };
+        if found.is_empty() {
+            ui.data_mut(|d| d.remove_temp::<(String, usize)>(key));
+            return None;
+        }
+        let mut selected = kept.filter(|(typed, _)| typed == text).map_or(0, |(_, i)| i).min(found.len() - 1);
+        let mut follow = false;
+        if focused {
+            let plain = egui::Modifiers::NONE;
+            let (down, up) = ui.input_mut(|i| (i.consume_key(plain, egui::Key::ArrowDown), i.consume_key(plain, egui::Key::ArrowUp)));
+            follow = down || up;
+            selected = if down { (selected + 1) % found.len() } else { selected };
+            selected = if up { selected.checked_sub(1).unwrap_or(found.len() - 1) } else { selected };
+            let name = &found[selected].name;
+            // A name typed in full is sent by Enter, like any message.
+            if slash::typing(text) != Some(name.as_str()) && ui.input_mut(|i| i.consume_key(plain, egui::Key::Enter) || i.consume_key(plain, egui::Key::Tab)) {
+                pick(ui.ctx(), id, text, name);
+                return None;
+            }
+        }
+        ui.data_mut(|d| d.insert_temp(key, (text.clone(), selected)));
+        Some(CommandMenu { found, selected, follow })
+    }
+
+    fn show(&mut self, field: &egui::Response, id: egui::Id, text: &mut String) {
+        let popup = egui::Popup::from_response(field).id(Self::popup(id)).open(true).align(egui::RectAlign::TOP_START).gap(theme::space::LG);
+        let width = field.rect.width().min(560.0);
+        let mut picked = None;
+        popup.close_behavior(egui::PopupCloseBehavior::IgnoreClicks).show(|ui| {
+            ui.set_width(width);
+            egui::ScrollArea::vertical().max_height(MENU_HEIGHT).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (i, c) in self.found.iter().enumerate() {
+                    if command_row(ui, c, i == self.selected, self.follow).clicked() {
+                        picked = Some(c.name.clone());
+                    }
+                }
+            });
+            let t = Tokens::get(ui.ctx());
+            ui.label(RichText::new(tr("↑↓ to choose · Enter or Tab to use it · Esc to close")).size(theme::CAPTION).color(t.text_dim));
+        });
+        if let Some(name) = picked {
+            pick(&field.ctx, id, text, &name);
+            field.request_focus();
+        }
+    }
+}
+
+/// Put the name in the box, ready for what follows it.
+fn pick(ctx: &egui::Context, id: egui::Id, text: &mut String, name: &str) {
+    *text = format!("/{name} ");
+    cursor_to_end(ctx, id, text);
+}
+
+/// One command in the list: its name, and what it's for on the rest of the line.
+fn command_row(ui: &mut Ui, c: &Choice, on: bool, follow: bool) -> egui::Response {
+    let t = Tokens::get(ui.ctx());
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::ControlSize::Medium.height()), egui::Sense::click());
+    if on || r.hovered() {
+        ui.painter().rect_filled(rect, t.radius_sm, if on { t.accent_soft } else { t.hover });
+    }
+    if on && follow {
+        r.scroll_to_me(None);
+    }
+    let name = widgets::label_galley(ui, &format!("/{}", c.name), theme::SMALL, t.text);
+    let mut job = egui::text::LayoutJob::simple_singleline(c.what.clone(), egui::FontId::proportional(theme::CAPTION), t.text_dim);
+    let left = rect.left() + theme::space::SM;
+    let what_at = left + name.size().x + theme::space::SM;
+    job.wrap = egui::text::TextWrapping::truncate_at_width((rect.right() - theme::space::SM - what_at).max(0.0));
+    let what = ui.painter().layout_job(job);
+    let y = |g: &egui::Galley| rect.center().y - g.size().y / 2.0;
+    let (name_y, what_y) = (y(&name), y(&what));
+    ui.painter().galley(egui::pos2(left, name_y), name, t.text);
+    ui.painter().galley(egui::pos2(what_at, what_y), what, t.text_dim);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("/{} {}", c.name, c.what)));
+    if on {
+        // The focus stays in the box, so a screen reader is told which one is chosen.
+        ui.ctx().accesskit_node_builder(r.id, |node| node.set_live(egui::accesskit::Live::Polite));
+    }
+    if c.what.is_empty() { r } else { r.on_hover_text(&c.what) }
 }
 
 /// An attachment's tile (points, square), and the box its whole picture fits in on hover.
@@ -353,14 +465,11 @@ fn tallest_text(line: f32, rows: usize, pane_height: f32) -> f32 {
 
 /// What Tab would complete the box to, when it starts with a partial command name. Only the
 /// name is replaced, so a question after it is kept; `None` when there is nothing to complete.
-fn completed_command(text: &str) -> Option<String> {
+fn completed_command(text: &str, commands: &[Choice]) -> Option<String> {
     let trimmed = text.trim_start();
     let rest = trimmed.strip_prefix('/')?;
     let name = rest.split_whitespace().next().unwrap_or(rest);
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return None;
-    }
-    let full = crate::slash::complete(name)?;
+    let full = slash::complete(name, commands)?;
     if name.eq_ignore_ascii_case(full) {
         return None;
     }
@@ -480,6 +589,7 @@ mod tests {
                             send: true,
                             recall: false,
                             history: None,
+                            commands: &[],
                             font_size: 14.0,
                         },
                     )
@@ -552,6 +662,7 @@ mod tests {
                     send: true,
                     recall: false,
                     history: None,
+                    commands: &[],
                     font_size: 14.0,
                 };
                 show(ui, text, &files, b);
@@ -586,6 +697,7 @@ mod tests {
                         send: true,
                         recall: false,
                         history: None,
+                        commands: &[],
                         font_size: 14.0,
                     };
                     show(ui, text, &files, b);
@@ -670,6 +782,7 @@ mod tests {
                         send: true,
                         recall: false,
                         history: None,
+                        commands: &[],
                         font_size: 14.0,
                     };
                     if show(ui, &mut String::new(), &[], b).stop {
