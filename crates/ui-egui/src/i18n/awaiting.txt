@@ -412,7 +412,6 @@ Your pictures: {n}
 You haven't added a website, app or game.
 Pictures the AI chose for its specs
 {folder}: {n} picture(s)
-{n} missing
 Have an AI try out {name}
 Try out the original
 It was tried out. Study the project to bring its docs up to date with what was learned.
@@ -425,8 +424,6 @@ Copying it. A big game takes a few minutes…
 No game is open in an emulator. Open it in TapTap, LDPlayer or another emulator, leave it open and try again.
 More than one emulator has it. Where should the AI use it?
 Apps open in emulators
-Ask about the build. Nothing changes.
-Choose what the builder may do without asking you.
 MCP server
 ↑↓ to choose · Enter or Tab to use it · Esc to close
 MCP servers
@@ -441,4 +438,3 @@ Skills
 Click to use it in your next message. {about}
 {n} of your own. Type / in the prompt box to see them.
 New for the AI here: {names}
-List a project's skills and MCP servers
