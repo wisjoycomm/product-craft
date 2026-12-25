@@ -1194,6 +1194,35 @@ fn tab_completes_a_slash_command_and_keeps_focus() {
     assert!(h.get_by_label("Ask for a change").is_focused(), "the box keeps focus");
 }
 
+/// The project page says what is missing before a build, in words and not by colour alone, and
+/// reads it again when asked.
+#[test]
+fn the_project_page_lists_what_it_needs_before_a_build() {
+    use product_craft_ai::rebuild::readiness::{Item, State};
+    use product_craft_engine::workspace::{TargetRef, Workspace};
+    let d = tempfile::tempdir().unwrap();
+    let ws = Workspace::create(d.path(), "Game", "A game", TargetRef::None).unwrap();
+    let item = |id, state, found: &str, fix: &str| Item { id, state, found: found.into(), fix: fix.into() };
+    let ready = vec![
+        item("tester", State::Ready, "An AI tester runs the cases.", ""),
+        item("plays", State::Missing, "Nothing a tester can open.", "Open it in Unity."),
+    ];
+    let mut h = harness(move || {
+        let mut a = demo::app(demo::engine(Mode::Beginner, true));
+        a.facts = product_craft_ui_egui::project::Facts { root: ws.root.clone(), ready: Some(ready), ..Default::default() };
+        a.workspace = Some(ws);
+        a.state.screen = Screen::Project;
+        a
+    });
+    h.run_steps(3);
+    h.get_by_label_contains("1 missing");
+    h.get_by_label("✗ A way to open what was built: Missing");
+    h.get_by_label("Nothing a tester can open. Open it in Unity.");
+    h.get_by_label("✓ An AI that can test: Ready");
+    h.get_by_label("Check again").click();
+    h.run_steps(2);
+}
+
 /// A slash lists what can be used, the project's skills too; the arrows choose and Enter takes it
 /// without sending. The side panel names them as well, and who gets a server.
 #[test]

@@ -243,6 +243,11 @@ fn material(ws: &Workspace, feature: &Feature, changes: &changes::Changes, earli
     Ok(s)
 }
 
+/// How many times a feature's build has been read, by its newest report's number.
+pub(super) fn readings(report: &str) -> u32 {
+    report.strip_suffix(".md").and_then(|r| r.rsplit('-').next()).and_then(|n| n.parse().ok()).unwrap_or(1)
+}
+
 /// Keep the report under `docs/reviews/`, numbered on from the feature's earlier ones.
 fn keep(ws: &Workspace, feature: &Feature, by: &str, files: &[String], text: &str) -> Result<String, ToolError> {
     let app = ws.app_dir();
@@ -402,6 +407,7 @@ pub(super) mod tests {
         std::fs::write(ws.app_dir().join("cart.ts"), "export const total = 0;\n").unwrap();
         let first = read(None).unwrap();
         assert_eq!((first.blocking, first.report.as_str()), (1, "docs/reviews/cart-build-1.md"));
+        assert_eq!(readings(&first.report), 1);
         assert!(first.feature.review_open() && fix(&first).contains("adds nothing up"));
         let asked = says.1.lock().unwrap()[0].clone();
         assert!(["Adds up what was picked", "I built the cart.", "+     1 | export const total = 0;"].iter().all(|s| asked.contains(s)), "{asked}");

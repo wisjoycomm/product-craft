@@ -694,7 +694,9 @@ pub(crate) fn released(app: &Path, slugs: &[String], name: &str) -> Result<(), T
 
 /// The items under a spec's `Acceptance cases` heading: its bullets and numbered lines.
 pub fn acceptance_cases(feature: &Feature) -> Vec<String> {
-    items_under(feature, |heading| heading.starts_with("acceptance"))
+    // ponytail: "nghiệm thu" reads the Vietnamese specs written before the writer was told to keep
+    // this heading as it is; drop it once those are headed "Acceptance cases".
+    items_under(feature, |heading| heading.starts_with("acceptance") || heading.contains("nghiệm thu"))
 }
 
 /// The operations under a spec's `API` heading, each with what it says of it: `GET /api/cart: …`.
@@ -959,6 +961,9 @@ mod tests {
             "\n## Acceptance cases\n- A1: send a message, it shows\n  - a detail, not a case\n2. A2: empty input is refused\n\n## Open points\n- not a case\n";
         std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
         assert_eq!(acceptance_cases(&f), ["A1: send a message, it shows", "A2: empty input is refused"]);
+        let translated = std::fs::read_to_string(&f.path).unwrap().replace("## Acceptance cases", "## Ca nghiệm thu");
+        std::fs::write(&f.path, translated).unwrap();
+        assert_eq!(acceptance_cases(&f).len(), 2, "a spec written with the heading in Vietnamese still has its cases");
     }
 
     #[test]

@@ -268,7 +268,15 @@ impl Player<'_> {
     ) -> Result<Played, ToolError> {
         let ids = || Project::open(&self.ws.investigation_dir()).map(|p| p.evidence_files()).unwrap_or_default();
         let before: HashSet<String> = ids().into_iter().map(|f| f.id).collect();
-        let held = Held { name: "player", preamble: PLAYER, tools, deep: true, limit: PLAYING, allows: &|tool, detail| allows(tool, &asked(detail)) };
+        let held = Held {
+            name: "player",
+            preamble: PLAYER,
+            tools,
+            deep: true,
+            limit: PLAYING,
+            allows: &|tool, detail| allows(tool, &asked(detail)),
+            agent_args: Vec::new(),
+        };
         let told = driver.converse(self.ws, prompt, &held, self.stop);
         self.stop.check()?;
         let mut new: Vec<_> = ids().into_iter().filter(|f| !before.contains(&f.id)).collect();

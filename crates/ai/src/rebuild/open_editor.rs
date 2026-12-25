@@ -23,6 +23,24 @@ pub(super) const OPEN_ELSEWHERE: &str = "another Unity instance is running with 
 /// Tools that run any code they're given, past every approval rule: never approved for a builder.
 const RUNS_ANY_CODE: [&str; 3] = ["execute_code", "execute_code_file", "batch_execute"];
 
+/// What a tester does in the editor: play what was built, look at it and click in it. Nothing that
+/// changes the project, reads its files or runs code.
+/// ponytail: no keyboard, as KitWright has no tool for one: a case that needs keys isn't measured.
+const TESTER_TOOLS: [&str; 12] = [
+    "enter_play_mode",
+    "exit_play_mode",
+    "get_editor_state",
+    "capture_game_view",
+    "simulate_mouse_click",
+    "raycast_at_point",
+    "get_console_logs",
+    "clear_console",
+    "get_hierarchy",
+    "find_game_objects",
+    "get_game_object_info",
+    "get_component_properties",
+];
+
 /// The editor that has a project open.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct OpenEditor {
@@ -160,6 +178,45 @@ pub(super) fn agent_args(agent: &str, editor: &OpenEditor, freely: bool) -> Vec<
         _ => {}
     }
     args
+}
+
+/// The editor that has `app` open, with the arguments that give it to a tester (Claude Code) held
+/// to [`TESTER_TOOLS`]. None with no such editor, or when it doesn't say what tools it has.
+pub(super) fn for_tester(app: &Path) -> Option<(OpenEditor, Vec<String>)> {
+    let (editor, mut client) = connect(app)?;
+    let has: Vec<String> = client.list_tools(Duration::from_secs(20)).ok()?.into_iter().map(|t| t.name).collect();
+    let args = tester_args(&editor, &has);
+    Some((editor, args))
+}
+
+/// A tester's arguments for an editor that `has` these tools: [`TESTER_TOOLS`] are allowed, and
+/// every other one is refused by name, so that no setting of the person's own Claude Code opens it.
+/// ponytail: a tool the editor gains after this (a wider KitWright profile) is only not allowed;
+/// refuse the whole server but these once Claude Code can say that.
+fn tester_args(editor: &OpenEditor, has: &[String]) -> Vec<String> {
+    let OpenEditor { name, url } = editor;
+    let full = |t: &str| format!("mcp__{name}__{t}");
+    let mut args = vec!["--mcp-config".to_string(), json!({"mcpServers": {name: {"type": "http", "url": url}}}).to_string(), "--allowedTools".to_string()];
+    args.extend(TESTER_TOOLS.iter().map(|t| full(t)));
+    args.push("--disallowedTools".into());
+    let others = has.iter().map(String::as_str).filter(|t| !TESTER_TOOLS.contains(t));
+    args.extend(RUNS_ANY_CODE.iter().copied().chain(others).map(full));
+    args
+}
+
+/// What a tester is told about the open editor: `shots` is where its pictures go.
+pub(super) fn tester_note(editor: &OpenEditor, shots: &Path) -> String {
+    format!(
+        "The person has this project open in the Unity editor, and that is where you test it: there is no built game to start, so project_play isn't for the game. \
+         Use the {name} tools (load them with ToolSearch). enter_play_mode starts the game: ask get_editor_state until it is playing. \
+         capture_game_view shows it; with save_to_file true and output_path {shots} the picture is kept, and that is your evidence. \
+         get_hierarchy, find_game_objects, get_game_object_info and get_component_properties say what is on screen, where, and with what words and numbers; raycast_at_point says what a click would hit. \
+         simulate_mouse_click clicks, with 0,0 at the bottom left of the game's picture. clear_console, then get_console_logs with log_type error, shows what went wrong. \
+         There is no keyboard, and you can't set the game's state: a case that needs keys, a phone, a server that isn't running or a state you can't reach by clicking is unmeasured, with that reason. \
+         Call exit_play_mode before you end: scripts can't compile while it plays. Never close the editor.",
+        name = editor.name,
+        shots = shots.join("<case id>-<n>.png").display()
+    )
 }
 
 /// Stands between Codex and the editor's server for as long as it's kept. KitWright answers a
@@ -312,6 +369,24 @@ mod tests {
         assert!(may_use_freely(&m, true) && !may_use_freely(&m, false));
         m.approvals.insert(ActionKind::OtherTools, Approval::Refuse);
         assert!(!may_use_freely(&m, true), "the person's own refusal holds");
+    }
+
+    /// Whatever the editor offers, a tester is allowed only what plays and looks.
+    #[test]
+    fn a_tester_plays_and_looks_and_every_other_tool_is_refused() {
+        let e = OpenEditor { name: "kitwright".into(), url: "http://127.0.0.1:9/p/".into() };
+        let has: Vec<String> = ["enter_play_mode", "capture_game_view", "set_transform", "read_file", "execute_menu_item", "set_tool_profile", "execute_code"]
+            .map(String::from)
+            .to_vec();
+        let args = tester_args(&e, &has);
+        let refused_from = args.iter().position(|a| a == "--disallowedTools").unwrap();
+        let (allowed, refused) = args.split_at(refused_from);
+        for tool in &has {
+            let full = format!("mcp__kitwright__{tool}");
+            let (plays, is_allowed, is_refused) = (TESTER_TOOLS.contains(&tool.as_str()), allowed.contains(&full), refused.contains(&full));
+            assert!(is_allowed == plays && is_refused != plays, "{tool}: allowed {is_allowed}, refused {is_refused}");
+        }
+        assert!(RUNS_ANY_CODE.iter().all(|t| refused.contains(&format!("mcp__kitwright__{t}"))), "refused even when the editor doesn't list them");
     }
 
     /// Codex drops a server that answers a notification with a body; everything else is passed on.

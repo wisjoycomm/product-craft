@@ -165,7 +165,7 @@ impl Source<'_> {
         });
         let _ = write!(
             s,
-            "), reference images, acceptance cases (steps, expected result, how it's checked), and open points.\n\n{REFERENCE_IMAGES}\n\n{SERVER}{}",
+            "), reference images, acceptance cases (steps, expected result, how it's checked), and open points. Head the acceptance cases exactly \"## Acceptance cases\", in whatever language the spec is written, one numbered line a case: the tester takes its cases from under that heading, and a spec with none there is never tested.\n\n{REFERENCE_IMAGES}\n\n{SERVER}{}",
             if originals { SERVER_SEEN } else { "" }
         );
         if m.own_art() {

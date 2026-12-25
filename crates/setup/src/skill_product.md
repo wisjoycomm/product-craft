@@ -133,6 +133,26 @@ for them.
 
 Nothing is uploaded or published. Giving a release to people is the user's step, never yours.
 
+## Without the app: from a terminal or another agent
+
+Everything above is a tool, so it works with no window, as a command (`product-craft-cli <tool>
+--project <folder>`, add `--format text` to read it) or over `product-craft-cli mcp`:
+
+1. `project-readiness-check` first. It lists what a build depends on, most needed first; put each
+   `missing` item right, in order, before spending anything on a build.
+2. `project-features-list` says where each feature stands; `project-study` writes and reviews specs.
+   Only the user approves a spec or the architecture.
+3. `rebuild - - --continue-in <folder> --feature <name>` builds one approved feature and stays
+   until it is built, read by another AI and tested. `--unattended` answers questions with the
+   first choice and refuses approvals. A build lives in the process that starts it, so the
+   single commands `rebuild-start`, `project-feature-build` and `project-features-build-all` are
+   refused there; over `mcp`, which stays open, they work.
+4. `project-feature-test` tests a feature again, `project-feature-review` reads its build again.
+   Then read `docs/tests/runs/…/report.md` and `docs/reviews/`.
+
+A Unity project the user has open is compiled, played and tested in that editor, through the MCP
+server its `.mcp.json` names. Never start a second Unity on it, and don't build a player to test.
+
 ## Building on a project
 
 - **Edit in place** (a project already under way): work on the user's files, keep what works, change

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// Folder name under each skills directory.
 pub const SKILL_DIR: &str = "product-craft";
 /// Bumped whenever the skill text changes.
-pub const SKILL_VERSION: &str = "5";
+pub const SKILL_VERSION: &str = "6";
 /// How an installed SKILL.md identifies itself as ours.
 pub const SKILL_PREFIX: &str = "---\nname: product-craft\n";
 const REFERENCE_MARKER: &str = "<!-- product-craft skill reference -->";
@@ -142,9 +142,79 @@ pub fn uninstall(skills_dir: &Path) -> Vec<PathBuf> {
     removed
 }
 
+/// What a project's `AGENTS.md` tells an agent that works in its folder (a terminal, a worktree),
+/// kept between our two marks.
+pub const AGENTS_MD: &str = include_str!("agents_project.md");
+const BLOCK_BEGIN: &str = "<!-- product-craft:begin";
+const BLOCK_END: &str = "<!-- product-craft:end -->";
+
+/// `text` with our block holding `body`: replaced where it is, else added at the end. Every other
+/// line is kept as it was. None when a block begins and never ends: cutting from there could take
+/// the person's own lines with it.
+fn with_block(text: &str, body: &str) -> Option<String> {
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let body = body.replace("\r\n", "\n");
+    let block =
+        format!("{BLOCK_BEGIN} (written by `product-craft-cli init`; edit outside these two marks) -->\n{}\n{BLOCK_END}", body.trim()).replace('\n', nl);
+    let Some(start) = text.find(BLOCK_BEGIN) else {
+        let gap = if text.trim().is_empty() { String::new() } else { format!("{}{nl}{nl}", text.trim_end()) };
+        return Some(format!("{gap}{block}{nl}"));
+    };
+    let end = start + text[start..].find(BLOCK_END)? + BLOCK_END.len();
+    Some(format!("{}{block}{}", &text[..start], &text[end..]))
+}
+
+/// Put our instructions in `<project>/AGENTS.md`, and have `CLAUDE.md` read that file (Claude Code
+/// reads only its own) unless it already does. Only our block changes. Returns the files written.
+pub fn write_agents(project: &Path) -> Result<Vec<PathBuf>, ToolError> {
+    let mut written = Vec::new();
+    for (name, body) in [("AGENTS.md", AGENTS_MD), ("CLAUDE.md", "@AGENTS.md")] {
+        let path = project.join(name);
+        let old = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(ToolError::io(path.display(), e)),
+        };
+        if name == "CLAUDE.md" && !old.contains(BLOCK_BEGIN) && old.contains("@AGENTS.md") {
+            continue;
+        }
+        let new = with_block(&old, body).ok_or_else(|| {
+            ToolError::new(product_craft_evidence::ErrorCode::FileError, format!("{} has a Product Craft block that never ends.", path.display()))
+                .with_remediation(format!("Put the line {BLOCK_END} where the block should end, or delete the block, and run this again. Nothing was changed."))
+        })?;
+        if new != old {
+            product_craft_platform::write_atomic(&path, new.as_bytes())?;
+            written.push(path);
+        }
+    }
+    Ok(written)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_projects_agents_file_gets_one_block_and_keeps_the_persons_lines() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("AGENTS.md"), "# Mine\r\n\r\nKeep this.\r\n").unwrap();
+        assert_eq!(write_agents(d.path()).unwrap().len(), 2, "AGENTS.md, and a CLAUDE.md that reads it");
+        // Written again over an older block, with the person's lines on both sides of it.
+        let agents = d.path().join("AGENTS.md");
+        let first = std::fs::read_to_string(&agents).unwrap();
+        std::fs::write(&agents, first.replace("project-readiness-check", "an-older-command") + "After.\r\n").unwrap();
+        assert_eq!(write_agents(d.path()).unwrap(), std::slice::from_ref(&agents), "CLAUDE.md already reads it");
+        let text = std::fs::read_to_string(&agents).unwrap();
+        assert!(text.starts_with("# Mine\r\n\r\nKeep this.\r\n") && text.ends_with("After.\r\n"), "{text}");
+        assert!(text.matches(BLOCK_BEGIN).count() == 1 && text.contains("project-readiness-check") && !text.contains("an-older-command"));
+        assert!(!text.replace("\r\n", "").contains('\n'), "the file's own line ends are kept");
+        assert!(write_agents(d.path()).unwrap().is_empty(), "nothing to write the second time");
+        // A block that never ends is refused, and the file is left as it is.
+        let cut = text.replace(BLOCK_END, "");
+        std::fs::write(&agents, &cut).unwrap();
+        assert!(write_agents(d.path()).is_err());
+        assert_eq!(std::fs::read_to_string(&agents).unwrap(), cut);
+    }
 
     #[test]
     fn content_is_ours_and_teaches_the_loop() {

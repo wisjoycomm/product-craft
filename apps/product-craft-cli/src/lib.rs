@@ -20,7 +20,7 @@ pub use io::Io;
 use output::Format;
 use product_craft_engine::project::{Project, Purpose};
 use product_craft_engine::{CallOptions, Caller, CancelToken, Consent, Engine, Requires, Session, Settings, ToolOutput};
-use product_craft_evidence::ToolError;
+use product_craft_evidence::{ErrorCode, ToolError};
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::io::Write;
@@ -133,6 +133,8 @@ pub enum Command {
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
     },
+    /// Guided setup: your agent apps, the skill, and a project's AGENTS.md, one step at a time.
+    Init(setup_cmd::InitArgs),
     /// Connect Product Craft to your coding-agent apps.
     Setup(setup_cmd::SetupArgs),
     /// Check the install, registrations, engines, AI backends and the MCP server.
@@ -665,6 +667,21 @@ fn run_args(io: &mut Io<'_>, args: &[OsString], context: Context) -> i32 {
 #[cfg(test)]
 mod tests;
 
+/// What to run in place of a tool that starts a build, which a command that ends at once can't keep
+/// going; none for every other tool.
+fn starts_a_build(tool: &str) -> Option<&'static str> {
+    match tool {
+        "rebuild_start" => Some("Use `product-craft-cli rebuild`, which stays until the build ends: with --continue-in <project> for one that exists."),
+        "project_feature_build" => {
+            Some("Use `product-craft-cli rebuild - - --continue-in <project> --feature <name>`, which stays until the feature is built, read and tested.")
+        }
+        "project_features_build_all" => Some(
+            "Build them one at a time with `product-craft-cli rebuild - - --continue-in <project> --feature <name>` (project-features-list names them, most needed first), or call this tool over `product-craft-cli mcp` or in the app, which stay open.",
+        ),
+        _ => None,
+    }
+}
+
 fn dispatch(io: &mut Io<'_>, cli: Cli) -> i32 {
     let f = cli.format();
     match &cli.command {
@@ -724,6 +741,7 @@ fn dispatch(io: &mut Io<'_>, cli: Cli) -> i32 {
                 }
             }
         }
+        Command::Init(a) => setup_cmd::init(io, &cli.context, a),
         Command::Setup(a) => setup_cmd::setup(io, &cli.context, a, f),
         Command::Doctor(a) => setup_cmd::doctor(io, &cli.context, a, f),
         Command::Uninstall(a) => setup_cmd::uninstall(io, &cli.context, a, f),
@@ -984,6 +1002,14 @@ fn tool(io: &mut Io<'_>, cli: &Cli, args: &[String], f: Format) -> i32 {
             Ok(e) => e,
             Err(e) => return fail(io, &e, f),
         };
+    }
+    // A build lives in the process that starts it, and this one ends with the command: it would
+    // say "started" and cut the build off, leaving the feature marked as being built.
+    if let Some(instead) = starts_a_build(spec.id).filter(|_| !inv.params.get("stop").and_then(Value::as_bool).unwrap_or(false)) {
+        let e =
+            ToolError::new(ErrorCode::FeatureMissing, format!("{} can't run as a single command: the build would end when the command does.", spec.cli_name()))
+                .with_remediation(instead);
+        return fail(io, &e, f);
     }
     let cli = &cli;
     let cancel = interrupt_token(io, &cli.context);

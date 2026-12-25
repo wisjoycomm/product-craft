@@ -2680,6 +2680,15 @@ impl CraftApp {
         if !self.headless && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
             self.refresh_projects();
             self.refresh_extras();
+            // And the CLI or another window may have built in the open one: show what it wrote.
+            if !self.running()
+                && !self.studying_open()
+                && let Some(ws) = self.workspace.as_mut()
+            {
+                let _ = ws.reload();
+                let ws = ws.clone();
+                self.read_conversation(&ws);
+            }
         }
         // Another project shown (or none read yet): read its files.
         if let Some(root) = self.workspace.as_ref().map(|w| &w.root).filter(|r| **r != self.facts.root) {

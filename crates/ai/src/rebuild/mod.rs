@@ -61,6 +61,7 @@ pub mod play;
 pub mod project;
 pub mod question;
 mod queued_request;
+pub mod readiness;
 pub mod release;
 mod review;
 pub mod runs;
@@ -359,7 +360,11 @@ impl RebuildRun {
     /// Start a run on a worker thread. Fails fast (before any work) when no coding agent is set up.
     pub fn start(hub: &AiHub, ws: Workspace, mut opts: RunOptions) -> Result<RebuildRun, ToolError> {
         // The CLI and one-off callers come straight here, without a RunSet. Clear before any
-        // refusal, so a start that can't begin doesn't show the last run's line.
+        // refusal, so a start that can't begin doesn't show the last run's line. But not the line
+        // of a run another process is in the middle of.
+        if self_check::building_elsewhere(&ws.root) {
+            return Err(self_check::busy_elsewhere());
+        }
         clear_last_run(&ws.root)?;
         // The project as it is now. A run that waited in the queue, or one started as the project's
         // last run was ending, holds a copy from before that run's last saves (its session), and
@@ -374,6 +379,9 @@ impl RebuildRun {
     /// Start the snapshot already prepared by `RunSet`, which owns its queued-request cleanup.
     /// Reading the saved request again here could retire a newer request than the one starting.
     fn start_prepared(hub: &AiHub, mut ws: Workspace, opts: RunOptions) -> Result<RebuildRun, ToolError> {
+        if self_check::building_elsewhere(&ws.root) {
+            return Err(self_check::busy_elsewhere());
+        }
         architecture::docs_come_first(&ws)?;
         let cfg = hub.config();
         let entry = builder_backend(&cfg, opts.backend.as_deref().or_else(|| project_builder(&cfg, &ws)))?;
@@ -1305,6 +1313,14 @@ impl Worker {
             }
         }
         let building = self.goes_on_with(ws, &entry.config.name, &mut progress, opts)?;
+        // What a feature still can't get to done without is said before anything is spent on it.
+        let cfg = self.engine.try_session().map(|s| crate::AiConfig::from_settings(&s.settings));
+        if let Some(cfg) = cfg.filter(|_| !building.is_empty()) {
+            let tester = tester::Driver::pick(&cfg, &self.keys, ws, None).is_some();
+            for text in readiness::missing(&readiness::list(ws, tester)) {
+                self.emit(RunEvent::Agent(AgentEvent::Status { text }));
+            }
+        }
         // A coding agent resumes its own session; our loop resumes its kept transcript.
         let resumable = api.as_ref().is_none_or(crate::agent::ApiConversation::resumed);
         let api_loop = api.is_some();
@@ -1788,7 +1804,16 @@ impl Worker {
                 ErrorCode::ProgramFailed,
                 format!("It runs, but it isn't ready: {} still finds {} thing(s) to fix in \"{}\".", first.by, first.blocking, first.feature.title),
             )
-            .with_remediation(format!("{} says what. Press Try again to have it fixed, or say in the box below what to do.", first.report)));
+            // More readings than one run makes: trying again didn't end it before, so it isn't offered first.
+            .with_remediation(if review::readings(&first.report) > review::FIX_ROUNDS + 1 {
+                format!(
+                    "Its build has been read {} times and something still has to be fixed, so trying again alone may not end it. Read {}: where it asks you to decide, say what you decide in the box below, or change the spec.",
+                    review::readings(&first.report),
+                    first.report
+                )
+            } else {
+                format!("{} says what. Press Try again to have it fixed, or say in the box below what to do.", first.report)
+            }));
         }
         earlier.fixes += 1;
         Ok(Some(found.iter().map(review::fix).collect::<Vec<_>>().join("\n\n")))

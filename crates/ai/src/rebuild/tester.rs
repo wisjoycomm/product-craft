@@ -8,11 +8,14 @@
 //!   our art nearly so, our layout in where things are;
 //! - each acceptance case, run by an AI tester from outside, as a person would: it starts and
 //!   opens what was built, clicks through it and takes pictures, with only the tools that do that
-//!   (it can't read the code or change a file). A case it passes without evidence that's there
+//!   (it can't read the code or change a file). A Unity project the person has open is played in
+//!   that editor, as it has no built program. A case it passes without evidence that's there
 //!   isn't counted as passed. With no such AI, the cases are reported as not checked.
 //!
 //! Passed only when every case was checked and passed (the feature is done); failed when one
 //! failed (it's failing, to build again); otherwise unmeasured, saying what couldn't be checked.
+//! A project whose own tests can't run here (it has none, or we know no way to run them) has that
+//! case skipped: said in the report, and counted neither way.
 //!
 //! That is the test in development ([`Place`]). What passed it goes in a release, which is tested
 //! again as people get it: its acceptance cases, on this computer. For a phone, or whatever no AI
@@ -64,6 +67,9 @@ pub enum CaseStatus {
     Failed,
     /// It couldn't be checked: `actual` says why.
     Unmeasured,
+    /// There was nothing to check (a project with no tests of its own that can run here): `actual`
+    /// says so. It counts neither for nor against the feature.
+    Skipped,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -91,7 +97,7 @@ pub struct TestRun {
 
 /// How alike a picture of ours must look to a reference, out of 100, by what the reference is.
 /// ponytail: one fixed bar per kind; let a spec set its own when a screen needs it.
-fn bar(kind: RefKind) -> f64 {
+pub(super) fn bar(kind: RefKind) -> f64 {
     match kind {
         RefKind::Original => 90.0,
         RefKind::Art => 85.0,
@@ -264,7 +270,7 @@ fn own_tests(ws: &Workspace, dir: &Path, stop: &CancelToken) -> Result<Vec<Case>
         let status = match outcome {
             OwnTestsOutcome::Passed => CaseStatus::Passed,
             OwnTestsOutcome::Failed => CaseStatus::Failed,
-            OwnTestsOutcome::Skipped => CaseStatus::Unmeasured,
+            OwnTestsOutcome::Skipped => CaseStatus::Skipped,
         };
         cases.push(Case {
             id: format!("T{}", i + 1),
@@ -385,18 +391,25 @@ fn acceptance(ws: &Workspace, feature: &Feature, place: Place<'_>, driver: Optio
 }
 
 /// Write the report of a run that ended and keep its result in the feature's spec.
+/// Failed when a case failed; passed when every other case was checked and passed. A skipped case
+/// counts neither way, and nothing passes on skipped cases alone: something has to be checked.
+fn verdict(cases: &[Case]) -> TestVerdict {
+    let count = |s: CaseStatus| cases.iter().filter(|c| c.status == s).count();
+    if count(CaseStatus::Failed) > 0 {
+        TestVerdict::Failed
+    } else if count(CaseStatus::Unmeasured) > 0 || count(CaseStatus::Passed) == 0 {
+        TestVerdict::Unmeasured
+    } else {
+        TestVerdict::Passed
+    }
+}
+
 fn keep(ws: &Workspace, feature: &Feature, place: Place<'_>, on: &str, cases: Vec<Case>, dir_rel: String) -> Result<TestRun, ToolError> {
     let app = ws.app_dir();
     let count = |s: CaseStatus| cases.iter().filter(|c| c.status == s).count();
     let (passed, failed, unmeasured) = (count(CaseStatus::Passed), count(CaseStatus::Failed), count(CaseStatus::Unmeasured));
-    let verdict = if failed > 0 {
-        TestVerdict::Failed
-    } else if unmeasured > 0 || cases.is_empty() {
-        TestVerdict::Unmeasured
-    } else {
-        TestVerdict::Passed
-    };
-    let summary = format!("{passed} passed, {failed} failed, {unmeasured} not checked of {}", cases.len());
+    let verdict = verdict(&cases);
+    let summary = format!("{passed} passed, {failed} failed, {unmeasured} not checked of {}", passed + failed + unmeasured);
     let report = report(&app, feature, place, on, &cases, verdict, &summary);
     product_craft_platform::write_atomic(&in_app(&app, &dir_rel).join("report.md"), report.as_bytes())?;
     let result = format!("{verdict:?}").to_lowercase();
@@ -555,6 +568,12 @@ impl Driver {
                 format!("What you test: the release {}, as people get it, not the project's own build: {how}", r.name)
             }
         };
+        // A Unity project the person has open has no program to start: the tester plays it there.
+        let editor = matches!(place, Place::Development).then(|| open_editor::for_tester(&app)).flatten();
+        let tested = match &editor {
+            Some((open, _)) => format!("{tested}\n{}", open_editor::tester_note(open, &dir.join("shots"))),
+            None => tested,
+        };
         let spec = std::fs::read_to_string(&feature.path).unwrap_or_default();
         let list: String = cases.iter().enumerate().map(|(i, c)| format!("A{}. {c}\n", i + 1)).collect();
         let prompt = format!(
@@ -572,6 +591,7 @@ impl Driver {
             deep: !ws.manifest.has_originals(),
             limit: TESTING,
             allows: &|tool, detail| may_test(place, tool, detail),
+            agent_args: editor.map(|(_, args)| args).unwrap_or_default(),
         };
         let text = self.converse(ws, &prompt, &held, stop)?;
         results(&text).ok_or_else(|| {
@@ -591,6 +611,8 @@ pub(super) struct Held<'a> {
     pub limit: Duration,
     /// Whether a call of one of its tools that waits for an approval gets it, by what is asked.
     pub allows: &'a (dyn Fn(&str, &str) -> bool + Sync),
+    /// More arguments for the agent itself: another server it's given, and which of its tools.
+    pub agent_args: Vec<String>,
 }
 
 impl Driver {
@@ -598,13 +620,15 @@ impl Driver {
     pub(super) fn converse(&self, ws: &Workspace, prompt: &str, held: &Held<'_>, stop: &CancelToken) -> Result<String, ToolError> {
         let inbox = ws.inbox_dir().join(held.name);
         std::fs::create_dir_all(&inbox).map_err(|e| ToolError::io(inbox.display(), e))?;
+        let mut options = self.entry.options.clone();
+        options.args.extend(held.agent_args.iter().cloned());
         let spec = CliSpec {
             deep: held.deep,
             logs: self.logs.clone(),
             key: self.key.clone(),
             preamble: Some(held.preamble.into()),
             mcp_args: vec!["--all-tools".into(), "--inbox".into(), inbox.display().to_string(), "--only".into(), held.tools.join(",")],
-            ..CliSpec::new(self.entry.config.clone(), self.entry.options.clone(), false, Some(ws.investigation_dir()))
+            ..CliSpec::new(self.entry.config.clone(), options, false, Some(ws.investigation_dir()))
         };
         let done = AtomicBool::new(false);
         let said = std::thread::scope(|s| {
@@ -777,7 +801,7 @@ mod tests {
         };
         let place = Place::Release(&release);
         let allows = |tool: &str, detail: &str| may_test(place, tool, detail);
-        let held = Held { name: "tester", preamble: "", tools: tools_at(place), deep: false, limit: TESTING, allows: &allows };
+        let held = Held { name: "tester", preamble: "", tools: tools_at(place), deep: false, limit: TESTING, allows: &allows, agent_args: Vec::new() };
         std::thread::scope(|s| {
             s.spawn(|| answer_approvals(&inbox, &held, &done));
             assert_eq!(allowed("project_play", json!({"project": "shop", "release": true})), Some(true));
@@ -822,5 +846,12 @@ mod tests {
         assert!(a2.evidence.is_empty());
         assert_eq!(a3.status, CaseStatus::Failed);
         assert!(results("no results here").is_none());
+        // A project with no tests that can run here isn't kept from done by that, nor passed by it.
+        let with = |statuses: &[CaseStatus]| verdict(&statuses.iter().map(|s| Case { status: *s, ..case("x") }).collect::<Vec<_>>());
+        use CaseStatus::{Failed, Passed, Skipped, Unmeasured};
+        assert_eq!(with(&[Skipped, Passed]), TestVerdict::Passed);
+        assert_eq!(with(&[Skipped]), TestVerdict::Unmeasured);
+        assert_eq!(with(&[Skipped, Passed, Unmeasured]), TestVerdict::Unmeasured);
+        assert_eq!(with(&[Skipped, Passed, Failed]), TestVerdict::Failed);
     }
 }

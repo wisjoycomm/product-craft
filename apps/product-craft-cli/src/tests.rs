@@ -729,6 +729,32 @@ fn setup_applies_what_the_given_input_confirms() {
 }
 
 #[test]
+fn init_asks_at_each_step_and_writes_only_what_was_confirmed() {
+    let (dir, cx) = sandbox();
+    // Claude Code is on this computer, and a project has an AGENTS.md of the person's own.
+    std::fs::create_dir_all(dir.path().join("home/.claude")).unwrap();
+    let claude = dir.path().join("home/.claude.json");
+    let project = dir.path().join("game");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("AGENTS.md"), "# Mine\n").unwrap();
+    let folder = project.display().to_string();
+    // No to the agent apps, yes to the project.
+    let r = invoke_in(&with_input(&cx, "n\ny\n"), &["init", &folder]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(!claude.exists(), "declined: {}", r.out);
+    let agents = std::fs::read_to_string(project.join("AGENTS.md")).unwrap();
+    assert!(agents.starts_with("# Mine\n") && agents.contains("project-readiness-check"), "{agents}");
+    assert!(std::fs::read_to_string(project.join("CLAUDE.md")).unwrap().contains("@AGENTS.md"));
+    // Nobody to ask: nothing more is written. --yes applies what is left.
+    let unasked = invoke_in(&with_input(&cx, ""), &["init", &folder]);
+    assert!(unasked.code == 0 && !claude.exists(), "{}", unasked.out);
+    let all = invoke_in(&cx, &["init", &folder, "--yes"]);
+    assert_eq!(all.code, 0, "{}{}", all.out, all.err);
+    assert!(claude.is_file() && all.out.contains("Already current"), "{}", all.out);
+    assert_eq!(std::fs::read_to_string(project.join("AGENTS.md")).unwrap(), agents, "written once");
+}
+
+#[test]
 fn a_rebuild_asks_the_person_through_the_given_input() {
     let (_dir, cx) = sandbox();
     // An approval names its action, so "always for this project" is offered.
@@ -759,4 +785,17 @@ fn a_rebuild_asks_the_person_through_the_given_input() {
     assert_eq!(refused.allow, Some(false));
     let said = String::from_utf8(out).unwrap();
     assert!(said.contains("? Pick one") && said.contains("  some\n  context") && said.contains("1) red") && said.contains("Allow? [y]es"), "{said}");
+}
+
+/// A build would be cut off when a single command ends: it's refused, with what to run instead.
+/// What only empties the queue starts nothing, and is let through.
+#[test]
+fn a_tool_that_starts_a_build_is_refused_as_a_single_command_and_says_what_to_run() {
+    let d = tempfile::tempdir().unwrap();
+    let project = d.path().to_str().unwrap();
+    let r = invoke(&["--allow-run", "project-feature-build", "--project", project, "--feature", "x"]);
+    assert_eq!(r.code, 1, "{}", r.out);
+    assert!(r.out.contains("rebuild - - --continue-in") && r.out.contains("--feature"), "{}", r.out);
+    let stop = invoke(&["--allow-run", "project-features-build-all", "--project", project, "--stop"]);
+    assert!(!stop.out.contains("single command"), "{}", stop.out);
 }

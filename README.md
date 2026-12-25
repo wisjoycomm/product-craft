@@ -213,6 +213,18 @@ cargo install --path apps/product-craft-cli         # the CLI, as `product-craft
 product-craft-cli doctor                            # checks the install, coding agents and engines
 ```
 
+Or straight from git, with no checkout, then the guided setup (the same line updates it later):
+
+```sh
+cargo install --locked --git https://github.com/wisjoycomm/product-craft product-craft-cli product-craft
+product-craft-cli init <your project folder>
+```
+
+`init` goes one step at a time and asks before each: it registers the tool server and the skill
+with the coding agents on this computer, and writes a marked block into the project's `AGENTS.md`
+(and a line in `CLAUDE.md` that reads it) that tells an agent working in that folder how to check,
+build and test with Product Craft. Your own lines in those files stay.
+
 Building needs a coding agent signed in on your computer (see [AI](#ai)); `doctor` says what's
 missing. Rebuild from the command line (questions are asked in the terminal):
 

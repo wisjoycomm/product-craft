@@ -118,6 +118,11 @@ fn own_unity_args(app: &Path) -> Vec<String> {
 }
 
 fn own_unity_check(app: &Path, editor: &Path, stop: &CheckStop, env: &[(&str, &OsStr)]) -> Result<(bool, String), ToolError> {
+    // The editor the person has it open in compiles it: a second Unity would only be refused,
+    // after taking its time and memory.
+    if open_editor::find(app).is_some() {
+        return open_editor::compile(app, stop);
+    }
     match run_in(app, editor, &own_unity_args(app), 4 * 60, stop, env) {
         Ok((_, out)) if out.contains(UNITY_NO_LICENCE) => Ok((false, UNITY_LICENCE_FIX.into())),
         Ok((false, out)) if out.contains(open_editor::OPEN_ELSEWHERE) => open_editor::compile(app, stop),

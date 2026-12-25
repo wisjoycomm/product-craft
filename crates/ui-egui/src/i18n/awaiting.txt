@@ -438,3 +438,16 @@ Skills
 Click to use it in your next message. {about}
 {n} of your own. Type / in the prompt box to see them.
 New for the AI here: {names}
+Before it's built
+Look again at what this project has now.
+Nothing is missing.
+{n} missing: a feature can't pass its test until they're put right, in this order.
+Missing
+To know
+Its code compiles
+An AI that can test
+A way to open what was built
+Acceptance cases
+Approved specs
+Its own tests
+Another Product Craft window or command is working on this project. What it does shows here; stop it where it was started.

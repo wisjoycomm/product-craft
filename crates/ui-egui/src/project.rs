@@ -13,6 +13,7 @@ use product_craft_ai::AgentEvent;
 use product_craft_ai::rebuild::activity::{Action, ActivityNow};
 use product_craft_ai::rebuild::extras::Extras;
 use product_craft_ai::rebuild::feed::{self, apply};
+use product_craft_ai::rebuild::readiness::{self, Item};
 use product_craft_ai::rebuild::{self, AppKind, KindRegistry, KindWords, Note, RebuildRun, RunEvent, RunOptions, Started, Step, Stopped, TargetKind};
 use product_craft_engine::architecture::ArchitectureStatus;
 use product_craft_engine::design;
@@ -1165,6 +1166,8 @@ pub struct Facts {
     pub spec_pictures: Vec<SpecPictures>,
     /// The skills and MCP servers its AI can use; none until they're read ([`FactsReader`]).
     pub extras: Option<Extras>,
+    /// What it still needs before a build is worth starting, most needed first; read with them.
+    pub ready: Option<Vec<Item>>,
     /// Generated assets: how many, what they cost.
     pub assets: (usize, f64),
     /// The builder's open questions, most important first.
@@ -1203,6 +1206,7 @@ impl Facts {
             originals: rebuild::notes_on_originals(ws),
             spec_pictures: spec_pictures(&features),
             extras: None,
+            ready: None,
             // Summed from +0.0: an empty f64 `sum()` is -0.0, shown as "$-0.00".
             // A failed generation that may have been charged has a cost but no file.
             assets: (a.iter().filter(|x| !x.file.is_empty()).count(), a.iter().fold(0.0, |s, x| s + x.cost_usd)),
@@ -1487,10 +1491,15 @@ impl CraftApp {
         self.workspace.as_ref().is_some_and(|w| self.studying.contains(&w.root))
     }
 
-    /// While a study works, read its feed every two seconds, so each step shows as it comes.
+    /// While a study works, or the CLI or another window builds the open project, read its feed
+    /// every two seconds, so each step shows as it comes.
+    // ponytail: a build started elsewhere while this window stays in front is first seen when the
+    // window is next given focus (that is when the project is read again); watch the lock file if
+    // that wait is ever felt.
     pub(crate) fn follow_study(&mut self, ctx: &egui::Context) {
         const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
-        if !self.studying_open() {
+        let elsewhere = self.workspace.as_ref().is_some_and(|ws| worked_elsewhere(self, ws));
+        if !self.studying_open() && !elsewhere {
             return;
         }
         ctx.request_repaint_after(EVERY);
@@ -1498,6 +1507,9 @@ impl CraftApp {
             return;
         }
         self.study_read = Some(std::time::Instant::now());
+        if elsewhere {
+            self.refresh_side_panel();
+        }
         if let Some(ws) = self.workspace.as_mut() {
             let _ = ws.reload();
             let ws = ws.clone();
@@ -1531,9 +1543,12 @@ impl CraftApp {
         r.at = Some(std::time::Instant::now());
         // Never without a window: what this computer has would change what tests see.
         let extras = (std::mem::take(&mut r.extras) || self.facts.extras.is_none()) && !self.headless;
+        let cfg = self.hub.config();
         r.job = Some(self.jobs.spawn("Read the project", false, move |_| {
             let mut facts = Facts::read(&ws, godot.as_deref(), &cargo);
             facts.extras = extras.then(|| rebuild::extras::list(&ws.app_dir()));
+            // It asks the project's editor whether it answers, as the servers above are asked.
+            facts.ready = extras.then(|| readiness::of(&ws, &cfg));
             Ok(Done::Facts(Box::new(facts)))
         }));
     }
@@ -1549,6 +1564,7 @@ impl CraftApp {
                 self.toast(trf("New for the AI here: {names}", &[("names", &new.join(", "))]), false);
             }
             f.extras = f.extras.or(before);
+            f.ready = f.ready.or_else(|| self.facts.ready.take().filter(|_| self.facts.root == f.root));
             self.facts = f;
             self.follow_architecture();
         }
@@ -1976,6 +1992,7 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
         });
     });
     ui.add_space(theme::space::MD);
+    ready_card(app, ui);
     references(app, ui, ws);
     extras_card(app, ui);
     if !m.stack.is_empty() && !app.beginner() {
@@ -2156,6 +2173,57 @@ fn references(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
     if let Some((original, device)) = try_out {
         app.try_original(original, device);
     }
+}
+
+/// What the project still needs before a build is worth starting, most needed first: each with a
+/// mark and a word for how it stands, what was found, and what to do about it.
+fn ready_card(app: &mut CraftApp, ui: &mut Ui) {
+    let Some(items) = app.facts.ready.clone().filter(|i| !i.is_empty()) else { return };
+    let t = Tokens::get(ui.ctx());
+    let missing = items.iter().filter(|i| i.state == readiness::State::Missing).count();
+    widgets::card(&t).inner_margin(theme::pad::ROW).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            widgets::caption(ui, "Before it's built");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::caption_link(ui, "Check again").on_hover_text(tr("Look again at what this project has now.")).clicked() {
+                    app.refresh_extras();
+                }
+            });
+        });
+        let summary = match missing {
+            0 => tr("Nothing is missing."),
+            n => trf("{n} missing: a feature can't pass its test until they're put right, in this order.", &[("n", &n.to_string())]),
+        };
+        ui.add(egui::Label::new(RichText::new(summary).color(if missing == 0 { t.text_dim } else { t.text }).size(theme::SMALL)).wrap());
+        for item in &items {
+            // A mark and a word, so that colour isn't the only sign.
+            let (mark, word, colour) = match item.state {
+                readiness::State::Ready => ("✓", tr("Ready"), t.success),
+                readiness::State::Missing => ("✗", tr("Missing"), t.danger),
+                readiness::State::Note => ("•", tr("To know"), t.text_faint),
+            };
+            // Each looked up by its own words, so that the check of shown strings sees them.
+            let title = match item.id {
+                "compiles" => tr("Its code compiles"),
+                "tester" => tr("An AI that can test"),
+                "plays" => tr("A way to open what was built"),
+                "cases" => tr("Acceptance cases"),
+                "approved" => tr("Approved specs"),
+                "own_tests" => tr("Its own tests"),
+                _ => tr("Pictures of the original"),
+            };
+            ui.add_space(theme::space::XS);
+            ui.add(egui::Label::new(RichText::new(format!("{mark} {title}: {word}")).color(colour).size(theme::SMALL)).wrap());
+            if item.state != readiness::State::Ready {
+                let text = if item.fix.is_empty() { item.found.clone() } else { format!("{} {}", item.found, item.fix) };
+                ui.add(egui::Label::new(RichText::new(text).color(t.text_dim).size(theme::CAPTION)).wrap());
+            } else {
+                ui.add(egui::Label::new(RichText::new(&item.found).color(t.text_faint).size(theme::CAPTION)).wrap());
+            }
+        }
+    });
+    ui.add_space(theme::space::MD);
 }
 
 /// The skills and MCP servers the project's AI can use: whether each server answers and who gets
@@ -2458,6 +2526,11 @@ fn feed(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace, waiting: &[Note]) {
     }
     if can_continue(app, ws) {
         continue_card(app, ui, ws);
+    } else if worked_elsewhere(app, ws) {
+        ui.label(
+            RichText::new(tr("Another Product Craft window or command is working on this project. What it does shows here; stop it where it was started."))
+                .color(t.text_dim),
+        );
     }
     // The finish line: a big, plain prompt to try what was made.
     if !app.running() && matches!(ws.manifest.status, Status::Ready) && outcome(app).is_some() {
@@ -2832,7 +2905,33 @@ fn one_line(text: &str) -> String {
 /// The project's last run stopped part-way without pausing (the app or the computer closed while
 /// it worked): its saved status still says it's working, but nothing is.
 pub fn interrupted(app: &CraftApp, ws: &Workspace) -> bool {
+    works_on_disk(app, ws) && !elsewhere(&ws.root)
+}
+
+/// The saved status says the project is being worked on, and this window isn't the one doing it.
+fn works_on_disk(app: &CraftApp, ws: &Workspace) -> bool {
     !app.runs.is_busy(&ws.root) && !app.studying.contains(&ws.root) && matches!(ws.manifest.status, Status::Inspecting | Status::Building | Status::Checking)
+}
+
+/// The CLI or another window works on the open project now: its saved status says so, and that
+/// process holds the project.
+pub fn worked_elsewhere(app: &CraftApp, ws: &Workspace) -> bool {
+    works_on_disk(app, ws) && elsewhere(&ws.root)
+}
+
+/// [`rebuild::self_check::building_elsewhere`], asked at most once a second for a project: this
+/// is read at every frame, and the answer opens a file.
+fn elsewhere(root: &Path) -> bool {
+    type Asked = (PathBuf, std::time::Instant, bool);
+    static ASKED: product_craft_platform::sync::Mutex<Vec<Asked>> = product_craft_platform::sync::Mutex::new(Vec::new());
+    let mut asked = ASKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    asked.retain(|(_, at, _)| at.elapsed() < std::time::Duration::from_secs(1));
+    if let Some((_, _, yes)) = asked.iter().find(|(p, _, _)| p == root) {
+        return *yes;
+    }
+    let yes = rebuild::self_check::building_elsewhere(root);
+    asked.push((root.to_path_buf(), std::time::Instant::now(), yes));
+    yes
 }
 
 /// The build can carry on where it stopped: it was paused, or interrupted.
@@ -5376,6 +5475,24 @@ mod tests {
             assert!(runs.started().is_empty(), "nothing is built");
             assert_eq!(app.state.make.request, if edited { "Something else" } else { "" }, "a draft typed meanwhile stays");
         }
+    }
+
+    /// A build the CLI is in the middle of isn't "interrupted": Continue would put a second builder
+    /// in the same folder. Once that process ends without finishing, it is.
+    #[test]
+    fn a_project_another_process_builds_is_not_offered_continue() {
+        let d = tempfile::tempdir().unwrap();
+        let runs = rebuild::StandIns::new();
+        let mut ws = Workspace::create(d.path(), "Notes", "A notes app", TargetRef::None).unwrap();
+        ws.set_status(Status::Building, "Building").unwrap();
+        let app = app_with_runs(&runs);
+        // The other process: another handle on the lock a build holds.
+        let other = std::fs::File::create(ws.root.join("inbox").join("building.lock")).unwrap();
+        other.try_lock().unwrap();
+        assert!(worked_elsewhere(&app, &ws) && !can_continue(&app, &ws));
+        drop(other);
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        assert!(!worked_elsewhere(&app, &ws) && can_continue(&app, &ws), "that process ended part-way");
     }
 
     /// A study that was cut off (the app or the computer closed) offers to study again, not to

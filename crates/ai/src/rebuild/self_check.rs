@@ -32,20 +32,48 @@ pub fn taken_mark(project: &Path, id: &str) -> Option<PathBuf> {
 /// tools with the engine locked, so its `rebuild_check` could never be answered by this run.
 static BUILDING_HERE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+/// The lock file a process holds while it builds or studies a project, so the app and the CLI
+/// see each other. An OS lock: the system lets go of it when the process ends, however it ends.
+const BUILD_LOCK: &str = "inbox/building.lock";
+
+/// Hold the project for this process until the result is dropped. None when the lock can't be
+/// taken (no inbox folder yet, or another holder): the work goes on all the same.
+// ponytail: a start asks [`building_elsewhere`] and then takes this, so two that start in the
+// same instant both begin; make the start take the lock itself if that is ever seen.
+pub(super) fn hold(root: &Path) -> Option<product_craft_platform::fs::HeldLock> {
+    product_craft_platform::fs::lock_exclusive(&root.join(BUILD_LOCK), Duration::ZERO, None).ok()
+}
+
+/// Another process (the app, the CLI or a tool server) builds or studies the project now.
+pub fn building_elsewhere(root: &Path) -> bool {
+    !building_here(root)
+        && product_craft_platform::fs::lock_exclusive(&root.join(BUILD_LOCK), Duration::ZERO, None).is_err_and(|e| e.code == ErrorCode::TimedOut)
+}
+
+/// What a start is refused with while another process has the project.
+pub(super) fn busy_elsewhere() -> ToolError {
+    ToolError::new(ErrorCode::BadInput, "This project is being built or studied by another Product Craft window or command.")
+        .with_remediation("Wait for it to end, or stop it where it was started. Nothing was changed here.")
+}
+
 /// Marks a project as building in this process until dropped.
-pub(super) struct BuildingHere(PathBuf);
+pub(super) struct BuildingHere {
+    root: PathBuf,
+    /// Held for the other processes; None when another holder has it.
+    _held: Option<product_craft_platform::fs::HeldLock>,
+}
 
 impl BuildingHere {
     pub(super) fn new(root: &Path) -> BuildingHere {
         BUILDING_HERE.lock().unwrap_or_else(PoisonError::into_inner).push(root.to_path_buf());
-        BuildingHere(root.to_path_buf())
+        BuildingHere { root: root.to_path_buf(), _held: hold(root) }
     }
 }
 
 impl Drop for BuildingHere {
     fn drop(&mut self) {
         let mut v = BUILDING_HERE.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(i) = v.iter().position(|p| *p == self.0) {
+        if let Some(i) = v.iter().position(|p| *p == self.root) {
             v.remove(i);
         }
     }
@@ -368,5 +396,31 @@ mod tests {
         assert!(building_here(&root));
         drop(mark);
         assert!(!building_here(&root));
+    }
+
+    #[test]
+    fn a_project_another_holder_builds_is_seen_until_it_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("inbox")).unwrap();
+        assert!(!building_elsewhere(dir.path()));
+        // Another process is another handle on the lock file.
+        let other = hold(dir.path()).expect("the lock is free");
+        assert!(building_elsewhere(dir.path()));
+        // And a build can't start here meanwhile: two builders would write the same folder.
+        let ws = Workspace::create(dir.path(), "x", "y", product_craft_engine::workspace::TargetRef::None).unwrap();
+        let other_ws = hold(&ws.root).expect("the lock is free");
+        let hub = AiHub::with_stores(
+            Arc::new(Engine::new(product_craft_engine::testing::session())),
+            dir.path().join("settings.toml"),
+            crate::KeyStore::file_only(dir.path().join("keys.toml")),
+        );
+        let refused = RebuildRun::start(&hub, ws, RunOptions::default()).err().map(|e| e.message).unwrap_or_default();
+        assert!(refused.contains("another Product Craft"), "{refused}");
+        drop(other_ws);
+        assert!(BuildingHere::new(dir.path())._held.is_none(), "a second holder does not take it");
+        drop(other);
+        assert!(!building_elsewhere(dir.path()), "let go when the holder ends");
+        let here = BuildingHere::new(dir.path());
+        assert!(here._held.is_some() && !building_elsewhere(dir.path()), "this process's own build isn't elsewhere");
     }
 }

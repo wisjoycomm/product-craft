@@ -172,7 +172,7 @@ pub(super) fn unity_server(app: &Path) -> Option<String> {
     open_editor::servers(app).into_iter().next().filter(|_| is_unity(app)).map(|s| s.name)
 }
 
-fn is_unity(app: &Path) -> bool {
+pub(super) fn is_unity(app: &Path) -> bool {
     app.join("ProjectSettings/ProjectVersion.txt").is_file()
 }
 

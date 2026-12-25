@@ -137,6 +137,29 @@ Claude Code and Codex reach a company gateway through their own settings
 `config.toml`). Claude Code on a gateway is billed to its key, so the project's spending limit
 holds it.
 
+## Before a build, and without the app
+
+A project's page lists what a build depends on under **Before it's built**: that its code compiles,
+an AI that can test, a way to open what was built, acceptance cases, approved specs, its own tests
+and its pictures. Put the missing ones right first, in that order. A Unity project you have open is
+compiled, played and tested in that editor, so nothing has to be built to test it.
+
+`product-craft-cli init <folder>` sets this up for agents: the tool server and the skill for the
+coding agents on this computer, and a block in the project's `AGENTS.md` with the steps below.
+
+The same from a terminal, or from an agent in another tool:
+
+```
+product-craft-cli --format text project-readiness-check --project <folder>
+product-craft-cli --format text project-features-list --project <folder>
+product-craft-cli rebuild - - --continue-in <folder> --feature <name>
+product-craft-cli --allow-run project-feature-test --project <folder> --feature <name>
+```
+
+`rebuild` stays until the feature is built, read by another AI and tested. The single commands that
+only start a build are refused, since the build would end with them; over `product-craft-cli mcp`
+they work.
+
 ## Testing like a tester
 
 Each spec case has steps, an expected result and a way to check it. These tools already do the

@@ -271,6 +271,17 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_extras_list,
         },
         ToolSpec {
+            id: "project_readiness_check",
+            title: "Check a project is ready to build",
+            summary: "What a project needs before a build is worth starting, most needed first, as `items`: each with an `id` (compiles, tester, plays, cases, approved, own_tests, pictures), a `state` (ready; missing: no feature's test passes without it; note: worth knowing), what was `found` and how to `fix` it. It asks a Unity project's open editor whether it answers, reads the specs for acceptance cases and approvals, and looks for an AI that can test. `missing` counts the missing ones: put those right first, in order. Nothing is changed.",
+            beginner: "Checks what is still needed before the AI builds this project.",
+            toolset: Toolset::Projects,
+            effects: Effects::READ_ONLY,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<ProjectParams>,
+            run: project_readiness_check,
+        },
+        ToolSpec {
             id: "rebuild_check",
             title: "Check my build",
             summary: "For the builder: test the project's current build against the original now, with the same checks Product Craft runs after each turn (a website's likeness at each width with the padding, colour, font and layout differences; an app's or game's picture against the original's; whether it builds; the mechanics sheet; credits). The project's running build answers it, so the builder can fix what it lists and check again before replying. Not counted as a round. project defaults to the project this tool server works for.",
@@ -453,6 +464,9 @@ fn not_building(ctx: &mut Ctx<'_>, root: &Path) -> Result<(), ToolError> {
     if set.is_busy(root) || super::self_check::building_here(root) {
         return Err(ToolError::new(ErrorCode::BadInput, "This project is already building.")
             .with_remediation("Add to it with rebuild_note, or stop it with rebuild_stop."));
+    }
+    if super::self_check::building_elsewhere(root) {
+        return Err(super::self_check::busy_elsewhere());
     }
     Ok(())
 }
@@ -787,6 +801,7 @@ fn project_study(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErr
     })?;
     let mut ws = open(&p.project)?;
     not_building(ctx, &ws.root)?;
+    let _held = super::self_check::hold(&ws.root);
     let cfg = crate::AiConfig::from_settings(&ctx.session.settings);
     // The planner writes the docs when there is one; else the project's builder.
     let writer = match super::workers::worker(&cfg, "planner") {
@@ -1239,6 +1254,15 @@ fn project_feature_assign(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput
 fn project_extras_list(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: ProjectParams = parse_params(params)?;
     Ok(ToolOutput::Value(json!(super::extras::list(&open(&p.project)?.app_dir()))))
+}
+
+fn project_readiness_check(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: ProjectParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let cfg = crate::AiConfig::from_settings(&ctx.session.settings);
+    let items = super::readiness::of(&ws, &cfg);
+    let missing = items.iter().filter(|i| i.state == super::readiness::State::Missing).count();
+    Ok(ToolOutput::Value(json!({"project": ws.root, "missing": missing, "items": items})))
 }
 
 fn rebuild_questions_list(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
