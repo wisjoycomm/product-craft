@@ -106,9 +106,9 @@ pub fn begin(ws: &Workspace, feature: &Feature) -> Result<String, ToolError> {
 /// What the builder is asked when one feature is built.
 fn build_request(feature: &Feature) -> String {
     let mut request = format!(
-        "Build the feature \"{}\" as its approved spec docs/specs/{}.md says, inside the approved architecture {}. Read both first, change only what this feature needs, and make each of its acceptance cases pass; say which pass and which don't. Where the spec has an API or a Data section, build that side for real: a server that keeps its data in a database and does each operation with its rules and errors, never a recorded or made-up answer, and a test for each operation.",
+        "Build the feature \"{}\" as its approved spec {} says, inside the approved architecture {}. Read both first, change only what this feature needs, and make each of its acceptance cases pass; say which pass and which don't. Where the spec has an API or a Data section, build that side for real: a server that keeps its data in a database and does each operation with its rules and errors, never a recorded or made-up answer, and a test for each operation.",
         feature.title,
-        feature.slug,
+        product_craft_engine::features::spec_paths(feature),
         architecture::FILE
     );
     let wrong = feature.found_wrong();

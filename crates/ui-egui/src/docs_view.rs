@@ -49,7 +49,12 @@ pub fn rows(app_dir: &Path) -> Vec<DocRow> {
         _ => 3,
     });
     let mut out: Vec<DocRow> = top.into_iter().map(plain).collect();
-    out.extend(features::list(app_dir).into_iter().map(|f| DocRow { path: f.path, title: f.title, feature: Some((f.slug, f.status)) }));
+    for f in features::list(app_dir) {
+        let mut cases = features::case_files(&f);
+        cases.extend(features::art_file(&f));
+        out.push(DocRow { path: f.path, title: f.title, feature: Some((f.slug, f.status)) });
+        out.extend(cases.into_iter().map(plain));
+    }
     let mut reviews = md_in(&docs.join("reviews"));
     reviews.reverse();
     out.extend(reviews.into_iter().map(plain));

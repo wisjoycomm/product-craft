@@ -15,7 +15,9 @@ Everything about the product lives in the project folder, so it moves with git a
 
 | Path | Holds |
 |---|---|
-| `docs/specs/<feature>.md` | One feature per file: what it does, where it came from, how faithful it must be, acceptance cases |
+| `docs/specs/<feature>.md` | One feature per file: what it does, where it came from, how faithful it must be |
+| `docs/specs/<feature>/*.md` | Its acceptance cases, one numbered line each, a file a group (buttons, rules, errors) |
+| `docs/art/<feature>.md` | Its art, animation and sound, apart from the spec: read and changed only for work on what is seen or heard |
 | `docs/architecture.md` | How the project is put together: its parts, which part may use which, and its libraries. The user approves it before any feature is built |
 | `docs/architecture-changes/<feature>.md` | A change to it that a feature's build asked for |
 | `docs/PLAN.md` | Where each feature stands (draft, needs_approval, approved, queued, building, blocked, built, failing, done, released), its last build, review and tests. Written from the specs' front matter: read it, change the specs, never edit it by hand. A failing feature is built again until it passes |
@@ -177,3 +179,19 @@ server its `.mcp.json` names. Never start a second Unity on it, and don't build 
   share.
 - Before handing over, write the handoff (`core_handoff_write`) and commit the specs, designs and
   tests that changed.
+
+## Inside Orca
+
+When `ORCA_TERMINAL_HANDLE` is set, run every study, build and test in a tab the person can watch,
+not in your own shell. The builder, reviewer and tester run inside that one command, and what each
+does is printed there.
+
+1. `orca terminal create --worktree active --title "Build: <feature>" --command "product-craft-cli rebuild - - --continue-in . --feature <name>; echo PC-DONE" --json`
+   (`Study: …` and `Test: …` for those). Keep the handle it returns.
+2. `orca worktree set --worktree active --comment "<feature>: building" --json`, and again when the
+   stage changes and with the result at the end.
+3. Every few minutes, `orca terminal read --terminal <handle> --cursor <nextCursor> --json`. It has
+   ended when a line is just `PC-DONE`. Leave the tab open for the person.
+
+Use the Orca executable the `orca-cli` skill names. When Orca can't be reached, run the command
+yourself as usual.

@@ -199,6 +199,10 @@ screen (saved by the build in `docs/tests/shots/<feature>/`), with a bar by kind
 85%, layout 70%. A built feature is `done` only when every case was checked and passed, and its review
 passed.
 
+A feature's acceptance cases are in its own folder beside its spec, `docs/specs/<feature>/*.md`,
+one numbered line each, in as many files as suit it (a spec's own `Acceptance cases` heading is still
+read). A tester is given twelve at a time, and only those.
+
 Each acceptance case is run by an AI tester (the **tester** work under Who does what; Claude Code
 only), from outside as a person would: it starts or opens what was built, clicks through it and
 takes pictures, with only the tools that do that (it can't read the code or change a file). It

@@ -214,7 +214,11 @@ fn read(ws: &Workspace, feature: &Feature, asking: &Asking<'_>, used: &mut Optio
 
 /// What a reviewer is given to read.
 fn material(ws: &Workspace, feature: &Feature, changes: &changes::Changes, earlier: Option<&Earlier<'_>>) -> Result<String, ToolError> {
-    let spec = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    let mut spec = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
+    for file in features::case_files(feature) {
+        let cases = std::fs::read_to_string(&file).map_err(|e| ToolError::io(file.display(), e))?;
+        spec.push_str(&format!("\n\n## docs/specs/{}/{}\n\n{}", feature.slug, file.file_name().unwrap_or_default().to_string_lossy(), cases.trim()));
+    }
     let mut s = format!("# The spec, docs/specs/{}.md\n\n{}\n\n# How the project is put together\n\n", feature.slug, spec.trim());
     match architecture::approved_text(ws) {
         Some(text) => s.push_str(text.trim()),

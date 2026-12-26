@@ -1556,6 +1556,9 @@ mod tests {
         assert_eq!(decide(Some(&ws), "Edit", &edit), Decision::Allow);
         crate::features::set_status(&cart, crate::features::FeatureStatus::Building, false).unwrap();
         assert!(matches!(decide(Some(&ws), "Edit", &edit), Decision::Deny(why) if why.contains("docs/specs/cart.md")));
+        // Its case files are part of what was approved.
+        let cases = json!({"file_path": ws.app_dir().join("docs/specs/cart/buttons.md").display().to_string()});
+        assert!(matches!(decide(Some(&ws), "Write", &cases), Decision::Deny(_)));
         // Nor does it write the pictures its screens are compared with.
         let picture = json!({"file_path": ws.app_dir().join("docs/design/cart/Basket.png").display().to_string()});
         assert_eq!(decide(Some(&ws), "Write", &picture), Decision::Allow);

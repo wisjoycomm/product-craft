@@ -495,7 +495,7 @@ pub fn approved_spec(ws: &Workspace, p: &Path) -> Option<Feature> {
     if p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("md")) {
         return None;
     }
-    features::list(&ws.app_dir()).into_iter().find(|f| f.status.agreed() && is_file(&f.path, p))
+    features::list(&ws.app_dir()).into_iter().find(|f| f.status.agreed() && (is_file(&f.path, p) || is_file(&f.path.with_extension(""), p)))
 }
 
 /// The agreed feature that is compared with the picture `p`, or with those in the folder `p` is in: a

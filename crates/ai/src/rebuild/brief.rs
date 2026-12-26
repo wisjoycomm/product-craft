@@ -380,7 +380,7 @@ pub(super) fn specs_note(ws: &Workspace) -> Option<String> {
     if all.is_empty() {
         return None;
     }
-    let name = |f: &features::Feature| format!("{} (docs/specs/{}.md)", f.title, f.slug);
+    let name = |f: &features::Feature| format!("{} ({})", f.title, features::spec_paths(f));
     let (approved, waiting): (Vec<_>, Vec<_>) = all.iter().partition(|f| f.status.agreed());
     let mut s = String::from(
         "The person approved these feature specs: build what they say, keep to them, and make each acceptance case pass. Read a spec before you change its feature. ",
