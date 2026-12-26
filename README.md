@@ -1,469 +1,165 @@
-<p align="center">
-  <a href="https://getartcraft.com/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/brand/artcraft-logo-white.svg">
-      <img alt="ArtCraft" src="docs/brand/artcraft-logo.svg" width="200">
-    </picture>
-  </a>
-</p>
+# Product Craft
 
-<p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/com.wisjoycomm.product-craft.png" width="128" height="128" alt="Product Craft icon: an engraved raven on a blue tile">
-</p>
+Point it at an app, game or website. It works out how it behaves, writes specs and test cases, has
+an AI build your own version, has another AI review it, and tests it by using it like a person.
 
-<h1 align="center">Product Craft</h1>
-
-<p align="center">
-  <b>English</b> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-hant.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.it.md">Italiano</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.pt.md">Português</a> · <a href="README.th.md">ไทย</a> · <a href="README.tr.md">Türkçe</a>
-</p>
-
-<p align="center">
-  <b>See how any website, app or game works, then have AI build your own version; an open-source, clean-room engine in pure Rust.</b><br>
-  Point it at a target, say what you want, and it studies the original with real inspection tools,<br>
-  has a coding agent build a new project, checks the result against the original and refines it.
-</p>
-
-<p align="center">
-  <img alt="100% Rust" src="https://img.shields.io/badge/100%25-Rust-b7410e?style=flat-square&logo=rust">
-  <img alt="macOS · Windows · Linux · FreeBSD · Web" src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20FreeBSD%20%C2%B7%20Web-native-2d81ff?style=flat-square">
-  <img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-3a3a3a?style=flat-square">
-  <img alt="Status: early alpha" src="https://img.shields.io/badge/status-early%20alpha-d69e2e?style=flat-square">
-  <br>
-  <a href="https://sonarcloud.io/project/overview?id=storytold_craft-anything"><img alt="Scanned by SonarCloud" src="https://img.shields.io/badge/Scanned_by-SonarCloud-4b9fd5?style=flat-square&logo=sonarqubecloud&logoColor=white"></a>
-  <a href="https://coderabbit.ai"><img alt="Reviewed by CodeRabbit" src="https://img.shields.io/coderabbit/prs/github/storytold/craft-anything?style=flat-square&label=Reviewed%20by%20CodeRabbit&logo=coderabbit"></a>
-</p>
-
-<p align="center">
-  <a href="https://discord.gg/artcraft"><img alt="Join the ArtCraft community on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
-</p>
-
-<p align="center">
-  <a href="#downloads"><b>Download Product Craft</b></a> ·
-  <a href="https://getartcraft.com/">ArtCraft</a> ·
-  <a href="https://getartcraft.com/apps">All Crafting Apps</a>
-</p>
-
-<br>
-
-<p align="center">
-  <img src="docs/images/project-website.png" alt="A website project in Product Craft: the check lists what doesn't match yet and how alike each page is, the builder says its version is ready, an approval card asks before running a command, and the plan shows two of four steps done" width="100%">
-  <br>
-  <sub>A website project: each check says how alike the build is, you approve anything outside the rules, and the plan shows what's left.</sub>
-</p>
-
-> [!NOTE]
-> **ArtCraft is a community of artists from all walks of life.** Painters, photographers,
-> filmmakers, illustrators, designers, animators, hobbyists, and people who picked up a pencil
-> last week. If you make things, you're one of us. **[Come say hi on Discord](https://discord.gg/artcraft).**
-
-<p align="center">
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#two-ways-to-use-it">Two ways to use it</a> ·
-  <a href="#ai">AI</a> ·
-  <a href="#built-for-agents">Agents</a> ·
-  <a href="#under-the-hood">Under the hood</a> ·
-  <a href="#get-started">Get started</a> ·
-  <a href="#status">Status</a> ·
-  <a href="#downloads">Downloads</a> ·
-  <a href="https://discord.gg/artcraft">Discord</a>
-</p>
-
-<br>
-
-<table>
-  <tr>
-    <td width="25%" valign="top">
-      <h3>🔍 Study anything</h3>
-      Websites, desktop apps, phone apps, games and files: real inspection tools find out how they're built and what they do, with the evidence behind every answer.
-    </td>
-    <td width="25%" valign="top">
-      <h3>🛠️ Build your own</h3>
-      Say what you want ("Recreate this website", "Recreate this game's gameplay in Rust") and a coding agent builds a new project in the stack you ask for.
-    </td>
-    <td width="25%" valign="top">
-      <h3>✅ Checked, not guessed</h3>
-      Every build is compared with the original (pages at three screen widths, a game's own self-test, an app's runs) and refined until it's close.
-    </td>
-    <td width="25%" valign="top">
-      <h3>🤖 Agent-ready</h3>
-      320 tools, each one a CLI command and an MCP tool, so any agent can drive the same engine the app uses. No AI is needed to inspect.
-    </td>
-  </tr>
-</table>
-
-<br>
-
-## How it works
-
-Point Product Craft at a target, say what you want, and press Start. It works in four steps,
-asking you in plain words when a decision is yours:
-
-1. **Study:** inspect the original: its pages at every width, its code, its files, how it runs.
-2. **Build:** a coding agent builds a new project, in the language, framework or engine your
-   request names (or a sensible default).
-3. **Check:** compare the build with the original and list what doesn't match yet.
-4. **Ready:** open, play or preview the result, or ask for changes and it refines it.
-
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/make.png" alt="The Make screen: pick a website, an app or a game to recreate, type the address, choose Clean room or Deep, say what you want and press Start" width="100%"><br>
-      <sub><b>Make:</b> pick what to recreate, say what you want, press Start.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/project-game.png" alt="A finished snake game project with its steps all done and a Play the game button" width="100%"><br>
-      <sub><b>Ready:</b> play the game, or ask for changes below.</sub>
-    </td>
-  </tr>
-</table>
-
-## Two ways to use it
-
-- **Simple** (default): "What do you want to make?" Pick a website, app or game, describe it,
-  press Start. A project page shows the four steps (Study → Build → Check → Ready), what the
-  agent is doing in plain words, question and approval cards, how alike the result is, and
-  buttons to open the result or its folder. Ask for changes in the box at the bottom.
-  "Just look inside" opens a target for questions without building anything (in Deep mode).
-- **Advanced**: the full workbench: every tool (Ctrl/Cmd+K), functions, strings, pseudo-C,
-  disassembly, hex, call graphs, evidence, unknowns, jobs, logs and the agent console.
-
-Both modes drive the same engine.
-
-## Clean room or Deep
-
-- **Clean room** (the default): nothing inside the original is read, not its code, files or page
-  source. Product Craft works from what you can see: pictures you add, the website as a visitor
-  sees it (screenshots, visible text, measured layout, colours, fonts and spacing, menus opened)
-  and, when you allow it, a picture of the app's window. Tools that would look inside are refused
-  and say how to turn on Deep mode.
-- **Deep**: every tool is used, for your private use. A program's code and files are read with the
-  built-in engines (and Ghidra when it's installed), a website's JavaScript is read and its start
-  page watched, and the builder may use all of them.
-
-Clean room is a rule about what Product Craft offers and refuses. It is not an operating-system
-sandbox: it doesn't isolate your computer. A coding agent you run still acts as you, and what it can
-read, write or run depends on its own permissions. Which of an agent's own tools Product Craft can
-refuse differs by agent; for Claude Code's tools in chats and questions, see
-[`docs/claude-code.md`](docs/claude-code.md).
-
-Switch in the title bar or Settings, with `settings_set deep_mode true`, or for one CLI run with
-`--deep` (or `--clean-room`).
-
-<p align="center">
-  <img src="docs/images/workbench.png" alt="The Advanced workbench: a function list, pseudo-C of the selected function, the agent answering a question with a tool call, and the evidence ledger" width="100%">
-  <br>
-  <sub><b>Advanced:</b> functions, pseudo-C, the agent and the evidence behind every answer.</sub>
-</p>
-
-## AI
-
-Building needs a coding agent on your computer. **Claude Code** is supported first: Craft
-Anything runs your own, unmodified `claude` program, which uses your own sign-in; Product Craft
-never sees or handles your account. Your use of it falls under your own agreement with
-Anthropic. See [docs/claude-code.md](docs/claude-code.md) for how and why. A Codex adapter
-exists but hasn't been verified on a real install yet. **GitHub Copilot** can use your installed
-Copilot CLI through ACP: sign in separately with `copilot login`. **Grok Build** can use your
-installed `grok` program through ACP (`grok agent stdio`): sign in separately with `grok login`.
-See [docs/grok.md](docs/grok.md). **Kimi Code CLI** can use your installed `kimi` program through
-ACP (`kimi acp`): sign in separately with `kimi login`; it hasn't been run live yet. Other agents that speak ACP (Gemini CLI,
-Qwen Code, opencode, goose, Hermes, Maki, Devin) can be switched to it per backend; of those, Maki
-and Devin have been run live (Devin authenticates with the backend's stored key — its own CLI
-sign-in doesn't count over ACP). Anthropic, OpenAI, OpenRouter, xAI (Grok, when `XAI_API_KEY` is
-set) and local OpenAI-compatible servers are available for questions and analysis (Settings → AI).
-
-## Built for agents
-
-Every tool is also a CLI subcommand and an MCP tool, so an agent can study a target or run a
-whole rebuild without the app:
-
-```sh
-product-craft-cli commands                                   # every tool, by toolset
-product-craft-cli mcp                                        # serve them to any MCP client
-product-craft-cli rebuild https://example.com "Recreate this website"
-```
-
-Results are evidence records with their confidence, coverage and limitations; big ones come back
-as a summary first and are paged with `core_evidence_browse`. `product-craft-cli setup`
-connects Product Craft to coding-agent apps.
-
-## Under the hood
-
-A pure-Rust reverse-engineering engine with 320 tools (300 in the engine, the rest from the AI and
-setup layers) for native programs, .NET, Java, Android, Apple, Electron/JavaScript, websites,
-firmware, packet captures, databases and game files. Its own decoders, disassembler and
-decompiler work without any outside program; Deep mode uses them all, and Ghidra when it's
-installed. It powers the desktop app (egui), the CLI and the MCP server, and parts of it run in
-the browser as WebAssembly. The full list is in [docs/tools.md](docs/tools.md).
-
-## Get started
-
-Requires Rust **1.97 or newer** (a dependency needs it; `rustup update`). On Debian or Ubuntu,
-the desktop app also needs:
-
-```sh
-sudo apt-get install build-essential libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
-```
-
-Then:
-
-```sh
-git clone https://github.com/wisjoycomm/product-craft && cd product-craft
-cargo run --release -p product-craft                # the desktop app
-cargo install --path apps/product-craft-cli         # the CLI, as `product-craft-cli`
-product-craft-cli doctor                            # checks the install, coding agents and engines
-```
-
-Or straight from git, with no checkout, then the guided setup (the same line updates it later):
-
-```sh
-cargo install --locked --git https://github.com/wisjoycomm/product-craft product-craft-cli product-craft
-product-craft-cli init <your project folder>
-```
-
-`init` goes one step at a time and asks before each: it registers the tool server and the skill
-with the coding agents on this computer, and writes a marked block into the project's `AGENTS.md`
-(and a line in `CLAUDE.md` that reads it) that tells an agent working in that folder how to check,
-build and test with Product Craft. Your own lines in those files stay.
-
-Building needs a coding agent signed in on your computer (see [AI](#ai)); `doctor` says what's
-missing. Rebuild from the command line (questions are asked in the terminal):
-
-```sh
-product-craft-cli rebuild https://example.com "Recreate this website"
-product-craft-cli rebuild - "A snake game in Rust" --rounds 1
-product-craft-cli rebuild https://example.com "Make the header blue" --continue-in "<project folder>"
-product-craft-cli rebuild - "Add a contact form" --project-folder "<your folder>" --existing edit
-```
-
-New projects go in `Documents/Product Craft` (change it in Settings → General). Each project
-folder holds `craft.json` (the request, target, status and history), `capture/` (what was
-recorded from the target), `app/` (the generated project), `checks/` (each comparison against
-the original), `investigation.cany/` (evidence) and `inbox/` (open questions).
-
-A project can also start in a folder you pick (Choose a folder… under Start, or `--project-folder`).
-If it already has files, you say what they are: the app itself, which the builder edits in place,
-or material to start from, with the app built in `app/` beside them (Settings → General can
-remember the answer). Settings → General also lists projects from more folders; removing one
-only takes it off the list.
+This README is the working guide.
 
 ## Status
 
-> [!IMPORTANT]
-> **Status:** Product Craft is in early alpha. What works today, what is partial and what's next:
->
-> - **Works today:** the desktop app (Simple and Advanced), the CLI and the MCP server; the
->   Study → Build → Check → Ready workflow for websites, apps and games with Claude Code as the
->   builder; website checks at three screen widths; game rebuilds in Unity, Unreal or Godot; Deep
->   mode with Ghidra; generated pictures and 3D models (opt-in, your own fal.ai key); plugins (MCP
->   servers, and WASM components in builds with the `wasm-plugins` option).
-> - **Partly there:** building with API keys and other coding agents (built, not yet run live),
->   behaviour checks for apps and games, a few engine tools tested only against stand-ins.
-> - **Released:** public releases with installers for Windows, macOS, Linux and FreeBSD are
->   published on the [Releases page](https://github.com/wisjoycomm/product-craft/releases); they are
->   still alpha.
->
-> [docs/STATUS.md](docs/STATUS.md) has the detail and how each part was checked,
-> [docs/tool-status.md](docs/tool-status.md) the tool-by-tool checklist, and
-> [docs/ROADMAP.md](docs/ROADMAP.md) the plan, item by item. Please file issues, or tell us what
-> broke on [Discord](https://discord.gg/artcraft).
+Early. Each step has automated tests, but the whole loop (study → build → review → test → done)
+has not yet been proven on a real feature. Start with a small one.
 
-**Responsible use.** Use Product Craft on software you own or are allowed to examine. It never
-bypasses DRM, logins or anti-cheat. Rebuilds recreate layout, style and behaviour from evidence;
-the agent is told not to copy logos, photos or text unless you confirm you own them or have
-permission.
+## Install
 
-**Installing dependencies runs code.** When a builder installs a project's dependencies, the commands
-run on your computer, and the packages can run code while they install. npm runs each package's
-install scripts by default, and Rust build scripts and Python source packages run their own setup
-code. Product Craft asks before a command of a kind it hasn't seen in this project (`npm`, `cargo`…).
-Choosing "always allow" for `npm` lets every later npm command run without asking, so only do that
-for a project whose dependencies you trust. To install npm packages without their install scripts,
-run `npm install --ignore-scripts`.
+Needs Rust 1.97 or later and [Claude Code](https://claude.com/claude-code) (the tester runs only
+on it).
 
-## Downloads
+```
+git clone https://github.com/wisjoycomm/product-craft
+cd product-craft
+cargo install --locked --path apps/product-craft-cli
+cargo install --locked --path apps/product-craft        # desktop app, optional
+product-craft-cli init <your project folder>
+```
 
-On GitHub, the [latest release](https://github.com/wisjoycomm/product-craft/releases/latest) has every build listed below, and [all releases](https://github.com/wisjoycomm/product-craft/releases) has earlier versions and their notes. `<ver>` in the file names is the version number, and `SHA256SUMS.txt` lists a checksum for every file.
+`init` asks before each step: it registers the MCP server and skill with your coding agents and
+adds a Product Craft block to the project's `AGENTS.md`. Commit `AGENTS.md` and `CLAUDE.md`, so
+new worktrees have them. Run it again after updating.
 
-### Windows
+## What a project holds
 
-| Build | Installer | Portable |
+| Path | Holds | Who changes it |
 |---|---|---|
-| x64 (64-bit Intel/AMD) | `product-craft-<ver>-windows-x64.msi` | `product-craft-<ver>-windows-x64-portable.zip` |
-| arm64 (Snapdragon and other ARM PCs) | `product-craft-<ver>-windows-arm64.msi` | `product-craft-<ver>-windows-arm64-portable.zip` |
+| `docs/overview.md`, `docs/architecture.md`, `docs/PLAN.md` | the product, its parts, where features stand | study; you approve the architecture |
+| `docs/specs/<feature>.md` | what a feature does | study; you approve |
+| `docs/specs/<feature>/*.md` | its test cases | study or you; locked once approved |
+| `docs/art/<feature>.md` | its art, animation and sound | study, and the builder for what it makes or uses |
+| `docs/reviews/` | what the reviewing AI found | the reviewer |
+| `docs/tests/runs/<date>-<feature>/` | test report, screenshots, logs | the tester |
+| `reference/` | your pictures of the original | you |
 
-Installers and executables are code-signed. The portable zip keeps its settings next to the app.
+## Workflow
 
-### macOS
+Run these in the project folder.
 
-Choose `aarch64` for Apple silicon or `x86_64` for Intel wherever the filename uses `<arch>`. The `universal` download runs on either Mac.
+**0. Once per project.** If your version uses its own art, say so. Screens are then compared by
+layout, not pixel for pixel.
 
-| Build | File | Notes |
-|---|---|---|
-| App, Apple silicon or Intel | `product-craft-<ver>-macos-<arch>.dmg` | Signed and notarized |
-| Command-line tool, Apple silicon or Intel | `product-craft-cli-<ver>-macos-<arch>.zip` | Signed and notarized; needs an online check, so prefer the copy inside the app (below) |
-
-Versions after 0.2.0 include the command-line tool in the app, so builds don't need the separate
-zip. To use the command line, link to the copy inside the app. It is covered by the app's own
-notarization, so macOS opens it without an online check:
-
-```sh
-mkdir -p ~/.local/bin
-ln -sf "/Applications/Product Craft.app/Contents/MacOS/product-craft-cli" ~/.local/bin/product-craft-cli
-~/.local/bin/product-craft-cli --version
+```
+product-craft-cli project-originals --project . --likeness own_art
 ```
 
-This expects the app in `/Applications`; if yours is somewhere else, put that path in
-the command (write your home folder as `$HOME`, as in `"$HOME/Applications/Product Craft.app/…"`:
-`~` isn't expanded inside quotes). `ln -sf` replaces a `product-craft-cli` already at `~/.local/bin`, such as one from the
-zip. The link stops working if you move or rename the app; run the command again with the new
-place.
+**1. Capture the original.** Put screenshots in `reference/<feature>/`: every screen and state
+(empty, full, error, popup). For animations, record video and save frames as pictures.
 
-You only need the separate zip to use the command line without the app. A browser download of the
-zip can stop with "Apple could not verify product-craft-cli" (a lone program can't carry its
-notarization with it, so macOS has to look it up online). A download from the terminal isn't
-checked this way, so use this instead:
+**2. Study.** Writes the spec, the cases and the art file; a second AI checks them. Costs AI
+budget.
 
-```sh
-ver=0.2.0   # release version
-arch=universal   # for a split release use aarch64 (Apple silicon) or x86_64 (Intel)
-curl -fLO "https://github.com/wisjoycomm/product-craft/releases/download/v$ver/product-craft-cli-$ver-macos-$arch.zip"
-ditto -x -k "product-craft-cli-$ver-macos-$arch.zip" .
-mkdir -p ~/.local/bin
-mv "product-craft-cli-$ver-macos-$arch/product-craft-cli" ~/.local/bin/
-~/.local/bin/product-craft-cli --version
+```
+product-craft-cli --allow-run project-study --project . --feature <feature> --notes "Write in English"
 ```
 
-To run it as just `product-craft-cli`, add `~/.local/bin` to your `PATH`.
+Leave out `--feature` to study the whole project.
 
-If you already have the blocked copy, press Done (not Move to Bin), then run
-`xattr -d com.apple.quarantine <path to product-craft-cli>`, or allow it in System Settings →
-Privacy & Security → Open Anyway.
+**3. Approve.** Only you. Read the docs first.
 
-#### Checking that a Mac download is signed and notarized
-
-Each Mac release is signed with a Developer ID certificate and notarized by Apple. To check a download
-yourself, run these in Terminal (replace `<ver>` with the version and the paths with yours):
-
-```sh
-# The disk image: "accepted" and "source=Notarized Developer ID" mean it passed
-spctl --assess --type open --context context:primary-signature -v "product-craft-<ver>-macos-<arch>.dmg"
-# The notarization ticket is attached: prints "The validate action worked!"
-xcrun stapler validate "product-craft-<ver>-macos-<arch>.dmg"
-
-# The app, after you open the disk image: the signature must verify
-codesign --verify --deep --strict --verbose=2 "/Volumes/<disk image name>/Product Craft.app"
-spctl --assess --type execute --verbose "/Volumes/<disk image name>/Product Craft.app"
-
-# The command-line tool: a bare program can't carry a ticket, so macOS checks it online
-codesign --verify --strict --verbose=2 ~/.local/bin/product-craft-cli
-codesign -dv --verbose=4 ~/.local/bin/product-craft-cli 2>&1 | grep Authority
+```
+product-craft-cli project-architecture-approve --project .
+product-craft-cli project-feature-approve --project . --feature <feature>
 ```
 
-The `Authority` lines should name a "Developer ID Application" certificate. If a check fails, don't
-run the file; report it with the output and the release tag.
+**4. Check what's missing.** Free.
 
-### Linux
+```
+product-craft-cli --format text project-readiness-check --project .
+```
 
-| Format | x86_64 | aarch64 (ARM64) | Notes |
-|---|---|---|---|
-| AppImage | `product-craft-<ver>-linux-x86_64.AppImage` | `product-craft-<ver>-linux-aarch64.AppImage` | Runs anywhere; updates itself with [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) (`.zsync` files) |
-| Flatpak | `product-craft-<ver>-linux-x86_64.flatpak` | `product-craft-<ver>-linux-aarch64.flatpak` | Sandboxed, so it can't start a browser on your computer, which studying websites needs, or use your computer's compilers and toolchains (Rust, a C compiler, Unity or Unreal), which building needs: use another package for those; `flatpak install --user <file>` |
-| Debian/Ubuntu | `product-craft-<ver>-linux-x86_64.deb` | `product-craft-<ver>-linux-aarch64.deb` | |
-| Fedora/RHEL/openSUSE | `product-craft-<ver>-linux-x86_64.rpm` | `product-craft-<ver>-linux-aarch64.rpm` | |
-| Tarball | `product-craft-<ver>-linux-x86_64.tar.gz` | `product-craft-<ver>-linux-aarch64.tar.gz` | Unpack anywhere |
+**5. Build, review, test.** For Unity, open the project in the editor with its MCP server on; it
+is compiled and played there.
 
-RISC-V (riscv64) builds are available as `product-craft-<ver>-linux-riscv64.tar.gz`, `product-craft-<ver>-linux-riscv64.deb`, and `product-craft-<ver>-linux-riscv64.rpm`.
+```
+product-craft-cli rebuild - - --continue-in . --feature <feature>
+```
 
-The AppImage carries the CLI too: run `<AppImage> --cli <command>` (for example
-`<AppImage> --cli mcp` for an MCP client), or make a link to the AppImage named
-`product-craft-cli` and run that.
+**6. Read the report** in `docs/tests/runs/`.
 
-### FreeBSD
-
-The current minimum supported FreeBSD version is 15.1. Current prebuilt archives
-are built against FreeBSD 15.1-STABLE; older FreeBSD versions are not supported.
-
-| Build | File |
+| Result | Next |
 |---|---|
-| x86_64 | `product-craft-<ver>-freebsd-x86_64.tar.gz` |
-| aarch64 (ARM64) | `product-craft-<ver>-freebsd-aarch64.tar.gz` |
+| all passed | the feature is `done` |
+| something failed | run step 5 again; the builder is told what was found |
+| unmeasured | try it yourself, then press **I tried it** in the app |
+| you fixed code yourself | `product-craft-cli --allow-run project-feature-test --project . --feature <feature>` |
 
-### Web (WebAssembly)
+## Test cases
 
-| Build | File | Notes |
-|---|---|---|
-| Browser viewer | `product-craft-web-<ver>.zip` | Says what a file is, in the browser (the file never leaves it); host the folder on any static web server ([packaging/web/README.md](packaging/web/README.md)) |
+One numbered line per case in `docs/specs/<feature>/*.md`, in as many files as suit you
+(`1-buttons.md`, `2-rules.md`, `visuals.md`):
 
-<br>
+```
+## Buy button
+1. Tap Buy with exactly the price in the wallet: the item is bought and the balance is 0. Check: Play Mode.
+2. Tap Buy twice very quickly: it is charged once. Check: Play Mode.
+```
 
-<p align="center">
-  <a href="https://discord.gg/artcraft"><img alt="Join the ArtCraft community on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
-</p>
+- Write one per button, rule, limit, error, empty and full state, and double tap.
+- Each case stands on its own: no "same as above". The tester gets 12 at a time.
+- Headings group cases. Indented lines are ignored. Every list line in these files is a case.
 
-<h3 align="center">Come make things with us</h3>
+## Small tasks
 
-<p align="center">
-  Our Discord is where artists of every kind hang out: people who paint, shoot, draw, cut film,
-  set type, and people still figuring out what they like to make. Share what you're working on,
-  ask for help, tell us what's broken, or tell us what you wish these tools could do.
-  Whatever your medium and however long you've been at it, you're welcome here.
-</p>
+```
+product-craft-cli rebuild - "the bag's close button is off-centre" --continue-in .
+```
 
-<p align="center">
-  <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
-  <a href="https://getartcraft.com/">getartcraft.com</a> ·
-  <a href="https://getartcraft.com/apps">The Crafting Apps</a> ·
-  <a href="https://github.com/wisjoycomm/product-craft">Product Craft</a>
-</p>
+This builds and checks, but runs no test cases.
 
----
+## In Orca
 
-## The Craft App Suite
+Agents there run studies, builds and tests in a visible tab (`Study:`, `Build:`, `Test:`) and put
+the stage on the workspace. The builder, reviewer and tester run inside that one command, so they
+don't appear as separate agents.
 
-| | App | What it's for | Code | Learn more |
-|:-:|---|---|---|---|
-| <img src="https://raw.githubusercontent.com/storytold/photocraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.photocraft.png" alt="" width="32" height="32"> | **PhotoCraft** | Image editing: layers, masks, type and real PSD files | [GitHub](https://github.com/storytold/photocraft) | [Website](https://getartcraft.com/apps/photocraft) |
-| <img src="https://raw.githubusercontent.com/storytold/vectorcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.vectorcraft.png" alt="" width="32" height="32"> | **VectorCraft** | Vector illustration | [GitHub](https://github.com/storytold/vectorcraft) | [Website](https://getartcraft.com/apps/vectorcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/filmcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.filmcraft.png" alt="" width="32" height="32"> | **FilmCraft** | Video editing, color and sound | [GitHub](https://github.com/storytold/filmcraft) | [Website](https://getartcraft.com/apps/filmcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/lightcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.lightcraft.png" alt="" width="32" height="32"> | **LightCraft** | Photo library and raw development | [GitHub](https://github.com/storytold/lightcraft) | [Website](https://getartcraft.com/apps/lightcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/pdfcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.pdfcraft.png" alt="" width="32" height="32"> | **PdfCraft** | Reading, organizing and protecting PDFs | [GitHub](https://github.com/storytold/pdfcraft) | [Website](https://getartcraft.com/apps/pdfcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/effectcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.effectcraft.png" alt="" width="32" height="32"> | **EffectCraft** | Motion graphics and visual effects | [GitHub](https://github.com/storytold/effectcraft) | [Website](https://getartcraft.com/apps/effectcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/designcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.designcraft.png" alt="" width="32" height="32"> | **DesignCraft** | Page layout and publishing | [GitHub](https://github.com/storytold/designcraft) | [Website](https://getartcraft.com/apps/designcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/figcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.figcraft.png" alt="" width="32" height="32"> | **FigCraft** | Interface design and prototyping | [GitHub](https://github.com/storytold/figcraft) | [Website](https://getartcraft.com/apps/figcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/wordcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.wordcraft.png" alt="" width="32" height="32"> | **WordCraft** | Word processing and documents | [GitHub](https://github.com/storytold/wordcraft) | [Website](https://getartcraft.com/apps/wordcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/soundcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.soundcraft.png" alt="" width="32" height="32"> | **SoundCraft** | Audio recording and editing | [GitHub](https://github.com/storytold/soundcraft) | [Website](https://getartcraft.com/apps/soundcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/deckcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.deckcraft.png" alt="" width="32" height="32"> | **DeckCraft** | Presentations and slide decks | [GitHub](https://github.com/storytold/deckcraft) | [Website](https://getartcraft.com/apps/deckcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/cadcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.cadcraft.png" alt="" width="32" height="32"> | **CADCraft** | Computer-aided design | [GitHub](https://github.com/storytold/cadcraft) | [Website](https://getartcraft.com/apps/cadcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | Spreadsheets and data | [GitHub](https://github.com/storytold/gridcraft) | [Website](https://getartcraft.com/apps/gridcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | 3D texture painting | [GitHub](https://github.com/storytold/texturecraft) | [Website](https://getartcraft.com/apps/texturecraft) |
-| <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | Node-based procedural materials | [GitHub](https://github.com/storytold/materialcraft) | [Website](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/wisjoycomm/product-craft/main/assets/app-icon/hicolor/64x64/apps/com.wisjoycomm.product-craft.png" alt="" width="32" height="32"> | **Product Craft** | See how any software works, then build your own | [GitHub](https://github.com/wisjoycomm/product-craft) | [Website](https://getartcraft.com/apps/craft-anything) |
-| <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | Parametric 3D CAD by Tangency Labs (community app) | [GitHub](https://github.com/tangency-labs/solidcraft) | |
-| <img src="https://raw.githubusercontent.com/storytold/anicraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.anicraft.png" alt="" width="32" height="32"> | **AniCraft** | 2D vector animation | [GitHub: AniCraft](https://github.com/storytold/anicraft) | [Website](https://getartcraft.com/apps/anicraft) |
-|  | **ArtCraft** | AI-assisted image and video creation | [GitHub: ArtCraft](https://github.com/storytold/artcraft) | [Website](https://getartcraft.com/) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-launcher/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.artcraft-launcher.png" alt="" width="32" height="32"> | **ArtCraft Launcher** | Discover and install Craft apps | [GitHub: ArtCraft Launcher](https://github.com/storytold/craft-launcher) | [Releases](https://github.com/storytold/craft-launcher/releases) |
-| <img src="https://raw.githubusercontent.com/storytold/fontcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.fontcraft.png" alt="" width="32" height="32"> | **FontCraft** | Browse, compare and manage fonts | [GitHub: FontCraft](https://github.com/storytold/fontcraft) |  |
-| <img src="https://raw.githubusercontent.com/storytold/loopcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.loopcraft.png" alt="" width="32" height="32"> | **LoopCraft** | Beats, patterns and songs | [GitHub: LoopCraft](https://github.com/storytold/loopcraft) |  |
-| <img src="https://raw.githubusercontent.com/storytold/stencilcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.stencilcraft.png" alt="" width="32" height="32"> | **StencilCraft** | Stencil design and cutting preparation | [GitHub: StencilCraft](https://github.com/storytold/stencilcraft) |  |
+## Clean room and Deep
 
+**Clean room** (the default for a new install) works only from what can be seen. **Deep** may also
+read code, files and page source: add `--deep` to one command, or
+`product-craft-cli settings-set --key deep_mode --value true`.
+
+## Limits
+
+- The tester looks and clicks. Cases that need typing, a slow network, a test server or a
+  hard-to-reach game state come out **unmeasured**, and block `done`.
+- It judges screenshots, so animation timing and smoothness are yours to check.
+- 98 cases are nine tester turns of up to 30 minutes each.
+- Protected game bundles can't be opened. Don't ship the original's art, sound or models: make
+  your own.
+
+## More
+
+- [How the product workflow works](docs/product/README.md)
+- [Command line](docs/cli.md) and [all tools](docs/tools.md)
+- [Claude Code](docs/claude-code.md), [Codex](docs/codex.md), [Copilot](docs/copilot.md),
+  [OpenCode](docs/opencode.md), [Grok](docs/grok.md)
+- [Adding to the code](docs/extending.md); rules for agents in [AGENTS.md](AGENTS.md)
+
+## Developing
+
+```
+cargo xtask fmt
+cargo test -p <crates>
+cargo clippy -p <crates> --all-targets -- -D warnings
+```
+
+`cargo xtask layers`, `locks`, `secrets`, `wasm` and `tools` check the rest; see `AGENTS.md`.
 
 ## License and credits
 
-Product Craft is dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
-Copyright (c) 2026 ArtCraft Team and the Product Craft contributors ([CONTRIBUTORS.md](CONTRIBUTORS.md)). Required notices are in [NOTICE](NOTICE).
+Product Craft is a fork of the [ArtCraft](https://getartcraft.com/) team's craft-anything.
 
-Bundled fonts, icons, images and other assets keep their own open licenses; each one is listed
-with its author, source and license in [ATTRIBUTION.md](ATTRIBUTION.md).
-
-The screenshots show sample projects made for them: example.com, a snake game and a small
-calculator program.
-
-The ArtCraft name, wordmark and logos in [`docs/brand/`](docs/brand/) are trademarks of the
-ArtCraft Team and are not covered by this license. They may be used only unmodified, and only as
-part of this repository and Product Craft, under [`docs/brand/LICENSE-brand.txt`](docs/brand/LICENSE-brand.txt).
-Forks and modified versions must remove them.
-
-<p align="center">
-  <a href="https://getartcraft.com/"><img alt="ArtCraft" src="docs/brand/artcraft-mark.svg" width="28"></a><br>
-  <sub>Made by the <a href="https://getartcraft.com/">ArtCraft</a> team and community.</sub>
-</p>
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+Copyright (c) 2026 ArtCraft Team and the Product Craft contributors
+([CONTRIBUTORS.md](CONTRIBUTORS.md)). Required notices are in [NOTICE](NOTICE). Bundled fonts,
+icons, images and other assets keep their own open licenses; each is listed in
+[ATTRIBUTION.md](ATTRIBUTION.md). The ArtCraft name and logos in `docs/brand/` are their
+trademarks and aren't covered ([terms](docs/brand/LICENSE-brand.txt)).

@@ -106,7 +106,7 @@ pub fn list(ws: &Workspace, tester: bool) -> Vec<Item> {
                 specs.len(),
                 if without.len() > 3 { "…" } else { "" }
             ),
-            "A spec lists them as numbered lines under a heading \"## Acceptance cases\". Add the heading, or study those features again.",
+            "List them as numbered lines in docs/specs/<feature>/*.md (or under a spec's \"## Acceptance cases\" heading), or study those features again.",
         );
     }
 

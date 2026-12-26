@@ -22,6 +22,14 @@ Rules:
 
 - A build, a study and a test spend the user's AI budget. Say so before starting one they didn't
   ask for.
+- Test cases are the numbered lines in `docs/specs/<feature>/*.md` (or under an older spec's
+  acceptance-cases heading): one for each button, rule and error, each with one result to see and
+  none leaning on another. Indented lines aren't read. Once a spec is approved only the user changes
+  its cases: tell them which you'd add.
+- Inside Orca (`ORCA_TERMINAL_HANDLE` is set), run a study, build or test in a tab the user can
+  watch, never hidden in your own shell: see "Inside Orca" in the skill's `references/product.md`.
+- A feature's art, animation and sound are in `docs/art/<feature>.md`. Open it only for work on what
+  is seen or heard, and change only the lines of what you make or use.
 - A feature is done when its test report says every counted case passed. Never set a spec's
   status by hand, and say plainly which cases failed or weren't measured, and why.
 - The same finding in two reviews running is the user's to decide: stop and ask, don't build again.

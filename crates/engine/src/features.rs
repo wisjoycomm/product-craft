@@ -692,11 +692,80 @@ pub(crate) fn released(app: &Path, slugs: &[String], name: &str) -> Result<(), T
     Ok(())
 }
 
-/// The items under a spec's `Acceptance cases` heading: its bullets and numbered lines.
+/// A feature's acceptance cases: the bullets and numbered lines under its spec's `Acceptance cases`
+/// heading (sub-headings included), then every one in its case files.
 pub fn acceptance_cases(feature: &Feature) -> Vec<String> {
+    case_lines(feature).into_iter().filter_map(|(_, what)| if let Line::Item(item) = what { Some(item) } else { None }).collect()
+}
+
+fn cases_heading(heading: &str) -> bool {
     // ponytail: "nghiệm thu" reads the Vietnamese specs written before the writer was told to keep
     // this heading as it is; drop it once those are headed "Acceptance cases".
-    items_under(feature, |heading| heading.starts_with("acceptance") || heading.contains("nghiệm thu"))
+    heading.starts_with("acceptance") || heading.contains("nghiệm thu")
+}
+
+/// A feature's case files, `docs/specs/<slug>/*.md` in the folder beside its spec, by name.
+pub fn case_files(feature: &Feature) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(feature.path.with_extension("")) else { return Vec::new() };
+    let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md") && p.is_file()).collect();
+    files.sort();
+    files
+}
+
+/// A feature's art and motion list, `docs/art/<slug>.md`: apart from its spec, so it's read and
+/// changed only for work on what is seen or heard.
+pub fn art_file(feature: &Feature) -> Option<PathBuf> {
+    let docs = feature.path.parent()?.parent()?;
+    Some(docs.join("art").join(feature.path.file_name()?)).filter(|p| p.is_file())
+}
+
+/// Where a feature's spec, cases and art list are, as an AI that builds it is told.
+pub fn spec_paths(feature: &Feature) -> String {
+    let slug = &feature.slug;
+    let cases = if case_files(feature).is_empty() { String::new() } else { format!(" and its cases in {SPECS_DIR}/{slug}/") };
+    let art = if art_file(feature).is_some() {
+        format!(" (its art and motion are in docs/art/{slug}.md: read it for what is seen or heard, and change only the lines of what you make or use)")
+    } else {
+        String::new()
+    };
+    format!("{SPECS_DIR}/{slug}.md{cases}{art}")
+}
+
+/// The spec's text and its case files with only the acceptance cases in `keep`, counted as
+/// [`acceptance_cases`] gives them, so a tester of a few cases isn't handed all of them.
+pub fn spec_with_cases(feature: &Feature, keep: std::ops::Range<usize>) -> String {
+    let (mut n, mut kept, mut out) = (0, true, String::new());
+    for (line, what) in case_lines(feature) {
+        match what {
+            Line::Item(_) => {
+                kept = keep.contains(&n);
+                n += 1;
+            }
+            Line::Detail => {}
+            Line::Other => kept = true,
+        }
+        if kept {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn body_of(path: &Path) -> String {
+    std::fs::read_to_string(path).map(|t| parse(&t).body).unwrap_or_default()
+}
+
+/// The lines of the spec and then of each case file, under a line naming it.
+fn case_lines(feature: &Feature) -> Vec<(String, Line)> {
+    let mut all = lines_under(&body_of(&feature.path), 0, cases_heading);
+    for file in case_files(feature) {
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        all.push((format!("\n## {SPECS_DIR}/{}/{name}", feature.slug), Line::Other));
+        // A case file is all cases, under a heading or not.
+        all.extend(lines_under(&body_of(&file), 1, |_| true));
+    }
+    all
 }
 
 /// The operations under a spec's `API` heading, each with what it says of it: `GET /api/cart: …`.
@@ -708,26 +777,43 @@ pub fn api_operations(feature: &Feature) -> Vec<String> {
 }
 
 fn items_under(feature: &Feature, wanted: impl Fn(&str) -> bool) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(&feature.path) else { return Vec::new() };
-    let mut inside = false;
-    let mut out = Vec::new();
-    for line in parse(&text).body.lines() {
+    lines_under(&body_of(&feature.path), 0, wanted).into_iter().filter_map(|(_, what)| if let Line::Item(item) = what { Some(item) } else { None }).collect()
+}
+
+/// What a line of a spec is to the list under a wanted heading.
+enum Line {
+    Item(String),
+    /// An indented or empty line under the heading: it goes with the item above it.
+    Detail,
+    Other,
+}
+
+/// Each line of `body` with what it is. `section` is the wanted heading's level while inside its
+/// section (0: outside); a deeper heading only groups its items.
+fn lines_under(body: &str, mut section: usize, wanted: impl Fn(&str) -> bool) -> Vec<(String, Line)> {
+    let what = |line: &str| {
         let t = line.trim();
         if t.starts_with('#') {
-            inside = wanted(&t.trim_start_matches('#').trim().to_lowercase());
-            continue;
+            let name = t.trim_start_matches('#');
+            let level = t.len() - name.len();
+            if section == 0 || level <= section {
+                section = if wanted(&name.trim().to_lowercase()) { level } else { 0 };
+            }
+            return (line.to_string(), Line::Other);
         }
-        if !inside || line.starts_with("  ") || line.starts_with('\t') {
-            continue;
+        if section == 0 {
+            return (line.to_string(), Line::Other);
         }
-        let numbered = t.split_once(['.', ')']).is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
-        if let Some(item) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
-            out.push(item.trim().to_string());
-        } else if numbered {
-            out.push(t.split_once(['.', ')']).map(|(_, r)| r.trim().to_string()).unwrap_or_default());
+        if t.is_empty() || line.starts_with("  ") || line.starts_with('\t') {
+            return (line.to_string(), Line::Detail);
         }
-    }
-    out
+        let numbered = t.split_once(['.', ')']).filter(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).map(|(_, r)| r);
+        match t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).or(numbered) {
+            Some(item) => (line.to_string(), Line::Item(item.trim().to_string())),
+            None => (line.to_string(), Line::Other),
+        }
+    };
+    body.lines().map(what).collect()
 }
 
 /// A feature's pictures for the plan: how many, and how many of them are missing.
@@ -964,6 +1050,18 @@ mod tests {
         let translated = std::fs::read_to_string(&f.path).unwrap().replace("## Acceptance cases", "## Ca nghiệm thu");
         std::fs::write(&f.path, translated).unwrap();
         assert_eq!(acceptance_cases(&f).len(), 2, "a spec written with the heading in Vietnamese still has its cases");
+        let grouped = std::fs::read_to_string(&f.path).unwrap().replace("2. A2:", "### Refused\n2. A2:");
+        std::fs::write(&f.path, grouped).unwrap();
+        assert_eq!(acceptance_cases(&f).len(), 2, "a sub-heading groups cases, it doesn't end them");
+        let second = spec_with_cases(&f, 1..2);
+        assert!(second.contains("A2:") && !second.contains("A1:") && !second.contains("a detail") && second.contains("not a case"), "{second}");
+        let folder = f.path.with_extension("");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("buttons.md"), "# Buttons\n1. A3: Buy takes the price once\n- A4: Buy twice takes it once\n").unwrap();
+        assert_eq!(acceptance_cases(&f)[2..], ["A3: Buy takes the price once", "A4: Buy twice takes it once"]);
+        let last = spec_with_cases(&f, 3..4);
+        assert!(last.contains("A4:") && !last.contains("A3:") && !last.contains("A2:") && last.contains("buttons.md"), "{last}");
+        assert_eq!(list(d.path()).len(), 1, "a case file isn't a feature");
     }
 
     #[test]

@@ -358,13 +358,18 @@ fn acceptance(ws: &Workspace, feature: &Feature, place: Place<'_>, driver: Optio
             steps: Vec::new(),
         }];
     }
-    let found = match (place, driver) {
-        (Place::Release(r), _) if r.site().is_none() && r.program().is_none() => {
-            Err("not checked: nothing in the release opens on this computer: try it where it's for, then say how it went".to_string())
-        }
-        (_, None) => Err("not checked: no AI can test here (a Claude Code tester, set under Who does what)".to_string()),
-        (_, Some(d)) => d.run(ws, feature, &wanted, place, dir, stop).map_err(|e| format!("not checked: the tester stopped: {}", e.message)),
-    };
+    let found: Vec<Result<Vec<Found>, String>> = wanted
+        .chunks(BATCH)
+        .enumerate()
+        .map(|(n, batch)| match (place, driver) {
+            (Place::Release(r), _) if r.site().is_none() && r.program().is_none() => {
+                Err("not checked: nothing in the release opens on this computer: try it where it's for, then say how it went".to_string())
+            }
+            (_, None) => Err("not checked: no AI can test here (a Claude Code tester, set under Who does what)".to_string()),
+            (_, Some(_)) if stop.is_cancelled() => Err("not checked: the test was stopped".to_string()),
+            (_, Some(d)) => d.run(ws, feature, (n * BATCH, batch), place, dir, stop).map_err(|e| format!("not checked: the tester stopped: {}", e.message)),
+        })
+        .collect();
     let inv = Project::open(&ws.investigation_dir()).ok();
     let mut cases = Vec::new();
     for (i, what) in wanted.into_iter().enumerate() {
@@ -378,7 +383,7 @@ fn acceptance(ws: &Workspace, feature: &Feature, place: Place<'_>, driver: Optio
             evidence: Vec::new(),
             steps: Vec::new(),
         };
-        match &found {
+        match &found[i / BATCH] {
             Err(why) => case.actual.clone_from(why),
             Ok(found) => match found.iter().find(|f| f.id.eq_ignore_ascii_case(&case.id)) {
                 None => case.actual = "not checked: the tester gave no result for it".into(),
@@ -498,6 +503,9 @@ pub const TESTER_TOOLS: &[&str] = &[
 
 /// How long the tester may take over one feature.
 const TESTING: Duration = Duration::from_secs(30 * 60);
+/// Cases one tester takes on. A detailed spec gets several testers in turn, so a long list doesn't
+/// run out of time and one that fails loses only its own cases.
+const BATCH: usize = 12;
 
 const TESTER: &str = "You're the tester of one feature of a project, in Product Craft's test step. Test it from outside, as a person would: start or open what was built, look at it, click and type through it, and judge what you see against the spec. Product Craft's tools are all you have for that (load them with ToolSearch): project_play starts a part of the project (`part`: its folder) or its built program, project_preview serves a built website, web_site_open and the web_page and web_walkthrough tools open, look at and click through pages, native_window_capture, runtime_ui_read and runtime_ui_walkthrough_record take pictures of, read and press through an app's window, adb_app_launch and adb_screen_use open, use and show an app on a phone, project_api_call asks the project's own server (start its part first; project_play says where it listens), web_pixels_compare compares two pictures. You can't read the project's code or change its files: don't try to.";
 
@@ -548,7 +556,16 @@ impl Driver {
     }
 
     /// Run `cases` of `feature` at `place` and say what was found, saving pictures to `dir`'s shots.
-    fn run(&self, ws: &Workspace, feature: &Feature, cases: &[String], place: Place<'_>, dir: &Path, stop: &CancelToken) -> Result<Vec<Found>, ToolError> {
+    /// They're numbered on from the `first` of the feature's cases.
+    fn run(
+        &self,
+        ws: &Workspace,
+        feature: &Feature,
+        (first, cases): (usize, &[String]),
+        place: Place<'_>,
+        dir: &Path,
+        stop: &CancelToken,
+    ) -> Result<Vec<Found>, ToolError> {
         let app = ws.app_dir();
         // Served until the tester is done.
         let mut served = None;
@@ -574,10 +591,10 @@ impl Driver {
             Some((open, _)) => format!("{tested}\n{}", open_editor::tester_note(open, &dir.join("shots"))),
             None => tested,
         };
-        let spec = std::fs::read_to_string(&feature.path).unwrap_or_default();
-        let list: String = cases.iter().enumerate().map(|(i, c)| format!("A{}. {c}\n", i + 1)).collect();
+        let spec = features::spec_with_cases(feature, first..first + cases.len());
+        let list: String = cases.iter().enumerate().map(|(i, c)| format!("A{}. {c}\n", first + i + 1)).collect();
         let prompt = format!(
-            "Project folder: {}\n{tested}\nFeature: {}\nSave each picture you take to {} as <case id>-<n>.png (native_window_capture's `output`); other tools keep theirs as evidence ids (ev_…).\n\nThe acceptance cases:\n{list}\nThe spec:\n{spec}\n\nFor each case: do its steps, watch what happens, and judge it. Passed only when you saw it work and have evidence of it; failed when what you saw differs; unmeasured, with the reason, when you couldn't run or see it. A case about the server: call that operation once as it should be called, and once with something wrong where the spec says what is refused; compare the status and the fields of the answer with the spec, and see that what was changed is still there when it's asked for again. Close what you opened before you end. Write steps and what you saw in the spec's language.\n\nEnd your answer with the results, one entry per case, exactly like this:\n=== RESULTS\n[{{\"id\":\"A1\",\"status\":\"passed|failed|unmeasured\",\"steps\":[\"…\"],\"actual\":\"what you saw\",\"evidence\":[\"ev_…\",\"<path of a picture you saved>\"]}}]\n=== END",
+            "Project folder: {}\n{tested}\nFeature: {}\nSave each picture you take to {} as <case id>-<n>.png (native_window_capture's `output`); other tools keep theirs as evidence ids (ev_…).\n\nThe acceptance cases:\n{list}\nThe spec:\n{spec}\n\nThe spec here holds only these cases; the feature's others are tested apart. For each case: do its steps, watch what happens, and judge it. Passed only when you saw it work and have evidence of it; failed when what you saw differs; unmeasured, with the reason, when you couldn't run or see it. A case about the server: call that operation once as it should be called, and once with something wrong where the spec says what is refused; compare the status and the fields of the answer with the spec, and see that what was changed is still there when it's asked for again. Close what you opened before you end. Write steps and what you saw in the spec's language.\n\nEnd your answer with the results, one entry per case, exactly like this:\n=== RESULTS\n[{{\"id\":\"A1\",\"status\":\"passed|failed|unmeasured\",\"steps\":[\"…\"],\"actual\":\"what you saw\",\"evidence\":[\"ev_…\",\"<path of a picture you saved>\"]}}]\n=== END",
             app.display(),
             feature.title,
             dir.join("shots").display(),
