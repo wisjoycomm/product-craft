@@ -42,10 +42,10 @@ impl Check for ArchitectureCheck {
 /// was read: what no program reads isn't said to be right.
 fn judge(status: ArchitectureStatus, held: Option<&Held>) -> (Vec<Claim>, String) {
     let Some(held) = held else {
-        let gone = "The text you approved isn't kept with the project any more, so the code wasn't held to it. Approve docs/architecture.md again.";
+        let gone = "The text you approved isn't kept with the project any more, so the code wasn't held to it. Approve .docs/architecture.md again.";
         return (vec![Claim::new(AS_APPROVED, false, gone)], gone.to_string());
     };
-    let changed = "docs/architecture.md changed after you approved it. Approve it as it is now, or put the approved one back.";
+    let changed = ".docs/architecture.md changed after you approved it. Approve it as it is now, or put the approved one back.";
     let mut claims = vec![Claim::new(AS_APPROVED, status == ArchitectureStatus::Approved, changed)];
     let mut claim = |kind: DepartureKind, title: &str, all_read: bool| {
         let outside: Vec<String> = held.departures.iter().filter(|d| d.kind == kind).map(|d| d.text.clone()).collect();
@@ -56,7 +56,7 @@ fn judge(status: ArchitectureStatus, held: Option<&Held>) -> (Vec<Claim>, String
     claim(DepartureKind::NoPart, "Every source file is in a part of the architecture", true);
     claim(DepartureKind::Library, "It ships only with the libraries the architecture lists", held.libraries_not_read.is_empty());
     claim(DepartureKind::Uses, "Each part uses only the parts it may", held.uses_not_read.is_empty());
-    let mut note = format!("{} source file(s) held to the approved docs/architecture.md.", held.files);
+    let mut note = format!("{} source file(s) held to the approved .docs/architecture.md.", held.files);
     if !held.accepted.is_empty() {
         note.push_str(&format!(" {} thing(s) outside it that you accepted with it are still there.", held.accepted.len()));
     }
@@ -77,7 +77,7 @@ pub(crate) fn refine(ws: &Workspace) -> Option<String> {
     }
     (!outside.is_empty()).then(|| {
         format!(
-            "The person approved how this project is put together (docs/architecture.md), and this is outside it:{list}\n\nMake it fit without losing what works, build again until it succeeds, and reply with 1-2 plain sentences on what you changed. {}",
+            "The person approved how this project is put together (.docs/architecture.md), and this is outside it:{list}\n\nMake it fit without losing what works, build again until it succeeds, and reply with 1-2 plain sentences on what you changed. {}",
             architecture::how_to_ask(None)
         )
     })

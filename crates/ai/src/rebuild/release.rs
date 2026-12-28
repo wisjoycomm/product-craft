@@ -36,7 +36,7 @@ fn request(release: &Release) -> String {
     format!(
         "Make a release of this project: what a person who isn't a developer is given to install or open. Put it in {folder}/{name}/ (empty now), and nothing anywhere else.\n\
          - Build it from the code as it is, in its release configuration: optimised, without debug tools, test data or anything that only runs on a developer's computer. Change code only where the release needs it, inside the approved architecture.\n\
-         - Make one for each platform docs/overview.md names that this computer can build for, and say which it can't build and why. Give each what that platform installs or opens: an installer or a zip for a desktop, an APK for Android phones, the built pages (index.html right in the folder) for a website.\n\
+         - Make one for each platform .docs/overview.md names that this computer can build for, and say which it can't build and why. Give each what that platform installs or opens: an installer or a zip for a desktop, an APK for Android phones, the built pages (index.html right in the folder) for a website.\n\
          - Leave out every key, password and .env file, and every file of an original (app/Original/): those are loaded from the person's own copy when it runs. Sign it only with a key the person gave; without one, sign it for testing and say so.\n\
          - Then start or open it from that folder, not from the project, and fix what only fails there: a file it can't find, an address of this computer, a missing permission.\n\
          - Write {folder}/{name}/README.md for the person: how to install and start each file.",

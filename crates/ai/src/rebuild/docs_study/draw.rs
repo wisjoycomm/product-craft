@@ -20,7 +20,7 @@ const NO_SCREENS: &str = "NO SCREENS";
 #[derive(Debug, Clone, Serialize)]
 pub struct DrawnFeature {
     pub feature: String,
-    /// The pictures in `docs/design/<feature>/`.
+    /// The pictures in `.docs/design/<feature>/`.
     pub screens: Vec<String>,
     /// What is still wrong with them, for the person to put right in FigCraft or have drawn again.
     pub wrong: Vec<String>,
@@ -132,7 +132,7 @@ fn source<'a>(ws: &'a Workspace, hub: &AiHub, plan: &'a StudyPlan<'_>) -> Source
 
 /// The look every screen keeps to, written with the first ones.
 fn look_file(app: &Path) -> PathBuf {
-    app.join("docs").join("design").join("style.md")
+    app.join(".docs").join("design").join("style.md")
 }
 
 fn task(ws: &Workspace, f: &features::Feature, notes: Option<&str>, way: Way<'_>) -> String {
@@ -141,9 +141,9 @@ fn task(ws: &Workspace, f: &features::Feature, notes: Option<&str>, way: Way<'_>
     let mut s = format!(
         "You're drawing the screens of one feature, \"{title}\", of a person's product: what is where, how big, in which words. The person looks at the drawing before anything is built, and each build is then compared with it. Only read: don't create or change any file and don't run anything. Answer with text.
 
-Draw every screen, and every state of one that looks different, that its spec (docs/specs/{slug}.md) names; other features' screens are drawn on their own. A screen the project already has stays as its code makes it, except where the spec says otherwise. Return each exactly like this, the file named by the screen in the spec's own words:
+Draw every screen, and every state of one that looks different, that its spec (.docs/specs/{slug}.md) names; other features' screens are drawn on their own. A screen the project already has stays as its code makes it, except where the spec says otherwise. Return each exactly like this, the file named by the screen in the spec's own words:
 
-=== FILE: docs/design/{slug}/<Screen>.svg
+=== FILE: .docs/design/{slug}/<Screen>.svg
 <the whole SVG>
 === END
 
@@ -159,7 +159,7 @@ Then say where each thing that is pressed on these screens leads, one line each,
 If this feature has no screen of its own, answer with one line: {NO_SCREENS}"
     );
     match inline(&look_file(&app)) {
-        look if look.trim().is_empty() => s.push_str("\n\nThese are the first screens drawn, so also return docs/design/style.md the same way: the colours, text sizes, distances and parts they use, with their numbers. Every screen drawn later keeps to it."),
+        look if look.trim().is_empty() => s.push_str("\n\nThese are the first screens drawn, so also return .docs/design/style.md the same way: the colours, text sizes, distances and parts they use, with their numbers. Every screen drawn later keeps to it."),
         look => {
             let _ = write!(s, "\n\n# The look every screen keeps to\n\n{look}");
         }
@@ -172,7 +172,7 @@ If this feature has no screen of its own, answer with one line: {NO_SCREENS}"
         let _ = write!(s, "\n\n# What the person says about it\n\nThis comes before everything else here:\n{n}");
     }
     if !matches!(way.opens, Opens::Nothing) {
-        let _ = write!(s, "\n\nRead {} first, then docs/overview.md and docs/architecture.md beside it.", study::from_project(ws, &f.path));
+        let _ = write!(s, "\n\nRead {} first, then .docs/overview.md and .docs/architecture.md beside it.", study::from_project(ws, &f.path));
     }
     s
 }
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn an_answer_gives_the_drawings_the_look_and_the_ways_out() {
-        let answer = "Here they are.\n=== FILE: docs/design/cart/Empty cart.svg\n```svg\n<svg width=\"9\"><g id=\"Back\"/></svg>\n```\n=== END\n=== FILE: docs/design/style.md\n# Look\n=== END\n=== FILE: docs/design/cart/A: b?.svg\n<svg/>\n=== END\n=== FLOW\n- Empty cart: Back -> Menu / Teas\n- Empty cart: Pay -> A b\n- Gone: x -> A b\n=== END";
+        let answer = "Here they are.\n=== FILE: .docs/design/cart/Empty cart.svg\n```svg\n<svg width=\"9\"><g id=\"Back\"/></svg>\n```\n=== END\n=== FILE: .docs/design/style.md\n# Look\n=== END\n=== FILE: .docs/design/cart/A: b?.svg\n<svg/>\n=== END\n=== FLOW\n- Empty cart: Back -> Menu / Teas\n- Empty cart: Pay -> A b\n- Gone: x -> A b\n=== END";
         let d = Drawn::read(answer, "Cart");
         assert_eq!(d.look.as_deref(), Some("# Look\n"));
         assert_eq!(d.screens.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Empty cart", "A b"]);
@@ -329,17 +329,17 @@ mod tests {
             features::set_status(&features::add(&app, title, None).unwrap(), FeatureStatus::NeedsApproval, false).unwrap();
         }
         // A picture the person keeps there isn't the export's to take away.
-        let mine = app.join("docs/design/cart/logo.png");
+        let mine = app.join(".docs/design/cart/logo.png");
         std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
         std::fs::write(&mine, "mine").unwrap();
         let basket = |word: &str| format!("<svg width=\"390\" height=\"844\"><g id=\"Pay button\"><text>{word}</text></g></svg>");
-        let first = files(&[("docs/design/cart/Basket.svg", &basket("TOO WIDE")), ("docs/design/style.md", "# Look\nTea green")]);
+        let first = files(&[(".docs/design/cart/Basket.svg", &basket("TOO WIDE")), (".docs/design/style.md", "# Look\nTea green")]);
         let artist = agent(
             d.path(),
             "Artist",
             &[
                 says(&format!("{first}=== FLOW\n- Basket: Pay button -> Basket\n=== END"), &[]),
-                says(&files(&[("docs/design/cart/Basket.svg", &basket("Pay"))]), &[]),
+                says(&files(&[(".docs/design/cart/Basket.svg", &basket("Pay"))]), &[]),
                 says(NO_SCREENS, &[]),
             ],
         );
@@ -351,9 +351,9 @@ mod tests {
         assert!(prompts[1].contains("\"TOO WIDE\" is") && prompts[1].contains("TOO WIDE</text>"), "it gets its own drawing back: {}", prompts[1]);
         assert!(prompts[2].contains("Tea green") && prompts[2].contains("Basket: Pay button -> Basket"), "the next one keeps to the look: {}", prompts[2]);
         let cart = features::find(&app, "cart").unwrap();
-        let picture = cart.images.iter().find(|i| i.path == "docs/design/cart/").unwrap();
+        let picture = cart.images.iter().find(|i| i.path == ".docs/design/cart/").unwrap();
         assert!(picture.exists && picture.kind == features::RefKind::Layout, "{picture:?}");
-        assert!(std::fs::read_to_string(app.join("docs/design/cart/layout.md")).unwrap().contains("Pay button: 24, 700, 140 × 40"));
+        assert!(std::fs::read_to_string(app.join(".docs/design/cart/layout.md")).unwrap().contains("Pay button: 24, 700, 140 × 40"));
         assert_eq!(design::undrawn(&app), Vec::new(), "neither is offered again");
         assert!(mine.is_file());
         assert_eq!(ws.manifest.status, Status::NeedsYou);

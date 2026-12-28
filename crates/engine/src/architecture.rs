@@ -1,4 +1,4 @@
-//! A project's architecture: `docs/architecture.md` in the app's folder. The person approves it
+//! A project's architecture: `.docs/architecture.md` in the app's folder. The person approves it
 //! before any feature is built, and every build is then held to it, whichever AI does the work.
 //!
 //! It is free text, with two lists a program can check the code against:
@@ -20,7 +20,7 @@
 //!
 //! What the person approved is kept in the project file ([`ArchitectureApproval`]) by the text's
 //! digest, so a later change, whoever makes it, has to be approved again. A build that needs
-//! something outside it writes what to add, and why, to `docs/architecture-changes/<feature>.md` and
+//! something outside it writes what to add, and why, to `.docs/architecture-changes/<feature>.md` and
 //! stops there. The person's answer goes into the architecture, or back to the build.
 
 use crate::features::{self, Feature, FeatureStatus};
@@ -38,9 +38,9 @@ use std::path::{Path, PathBuf};
 pub mod code;
 
 /// Where the architecture is, under the app's folder.
-pub const FILE: &str = "docs/architecture.md";
+pub const FILE: &str = ".docs/architecture.md";
 /// Where builds ask for changes to it, one file per feature, under the app's folder.
-pub const CHANGES_DIR: &str = "docs/architecture-changes";
+pub const CHANGES_DIR: &str = ".docs/architecture-changes";
 /// The approved text, kept in the project's inbox (which a build can't change), so what changed
 /// since can be shown and the approved one put back.
 const APPROVED_COPY: &str = "architecture-approved.md";
@@ -52,7 +52,7 @@ const MAX_KNOWN: usize = 2_000;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ArchitectureStatus {
-    /// There is no `docs/architecture.md` yet.
+    /// There is no `.docs/architecture.md` yet.
     #[default]
     Missing,
     /// It waits for the person's approval.
@@ -502,7 +502,7 @@ pub fn approved_spec(ws: &Workspace, p: &Path) -> Option<Feature> {
 /// build is held to them, so it can't write them.
 pub fn compared_with(ws: &Workspace, p: &Path) -> Option<Feature> {
     let app = ws.app_dir();
-    let shows = |i: &features::RefImage| is_file(&path_in(&app, i.path.trim_end_matches('/')), p);
+    let shows = |i: &features::RefImage| is_file(&features::doc_path(&app, &i.path), p);
     features::list(&app).into_iter().find(|f| f.status.agreed() && f.images.iter().any(shows))
 }
 
@@ -512,7 +512,7 @@ fn is_file(file: &Path, p: &Path) -> bool {
 }
 
 /// How the architecture is written; every AI that writes one is told it.
-pub const HOW_TO_WRITE: &str = "docs/architecture.md says how the project is put together. The person approves it, and every AI that builds here then has to stay inside it. Write it so that someone who doesn't code understands why it is this way. A program holds the code to two lists in it, so write these two exactly like this, their headings in English:
+pub const HOW_TO_WRITE: &str = ".docs/architecture.md says how the project is put together. The person approves it, and every AI that builds here then has to stay inside it. Write it so that someone who doesn't code understands why it is this way. A program holds the code to two lists in it, so write these two exactly like this, their headings in English:
 
 ## Parts
 - src/ui/: screens and components. Uses: src/domain/
@@ -592,10 +592,10 @@ pub fn must_be_approved(ws: &Workspace) -> Result<(), ToolError> {
         ),
         ArchitectureStatus::NeedsApproval => (
             "The project's architecture waits for the person's approval.",
-            "Read docs/architecture.md (project_architecture_show), then approve it with project_architecture_approve. Only the person approves it.",
+            "Read .docs/architecture.md (project_architecture_show), then approve it with project_architecture_approve. Only the person approves it.",
         ),
         ArchitectureStatus::Changed => (
-            "docs/architecture.md isn't the one the person approved.",
+            ".docs/architecture.md isn't the one the person approved.",
             "See what changed with project_architecture_show, then approve it again, or put the approved one back with project_architecture_restore.",
         ),
     };
@@ -1036,9 +1036,9 @@ mod tests {
         assert!(may_build(&ws, &draft).is_err(), "its spec isn't approved");
         let cart = features::set_status(&draft, FeatureStatus::Approved, false).unwrap();
         may_build(&ws, &cart).unwrap();
-        write(&ws, "docs/architecture-changes/cart.md", "# Store\n\n## Libraries\n- zustand: state\n");
+        write(&ws, ".docs/architecture-changes/cart.md", "# Store\n\n## Libraries\n- zustand: state\n");
         assert!(may_build(&ws, &cart).is_err(), "it asked for a change nobody answered");
-        std::fs::remove_file(path_in(&app, "docs/architecture-changes/cart.md")).unwrap();
+        std::fs::remove_file(path_in(&app, ".docs/architecture-changes/cart.md")).unwrap();
         write(&ws, FILE, &TEXT.replace("the rules", "some rules"));
         assert!(may_build(&ws, &cart).is_err(), "the architecture changed since");
         // A copy is held to the same text, also when the file in it isn't that text.
@@ -1145,7 +1145,7 @@ mod tests {
         let before = waiting(&app);
         write(
             &ws,
-            "docs/architecture-changes/offline.md",
+            ".docs/architecture-changes/offline.md",
             "# Keep the cart offline\n\nThe cart must survive a restart\nwithout a network.\n\n## Parts\n- src/cache/: keeps answers. Uses: nothing\n- src/data/: calls the API. Uses: src/domain/, src/cache/\n\n## Libraries\n- idb-keyval: a store in the browser\n",
         );
         let asked = asked_since(&app, &before);
@@ -1174,7 +1174,7 @@ mod tests {
         }
         features::set_status(&features::find(&app, "cart").unwrap(), FeatureStatus::Building, false).unwrap();
         let change = "## Libraries\n- moment: dates\n";
-        write(&ws, "docs/architecture-changes/cart.md", change);
+        write(&ws, ".docs/architecture-changes/cart.md", change);
         let asked = waiting(&app);
         block(&app, &asked).unwrap();
         assert!(answer(&mut ws, "search", false, None).is_err(), "that one asked for nothing");
@@ -1183,7 +1183,7 @@ mod tests {
         assert_eq!(proposals(&app)[0].refused.as_deref(), Some("Use Intl, no library"));
         assert!(waiting(&app).is_empty() && status(&ws) == ArchitectureStatus::Approved);
         let before = waiting(&app);
-        write(&ws, "docs/architecture-changes/cart.md", change);
+        write(&ws, ".docs/architecture-changes/cart.md", change);
         assert_eq!(asked_since(&app, &before).len(), 1, "the same words asked again still ask");
     }
 
@@ -1193,7 +1193,7 @@ mod tests {
         write(&ws, FILE, TEXT);
         approve(&mut ws, None).unwrap();
         for change in ["# Only words\n\nPlease.\n", "## Parts\n- src/cache/: keeps answers. Uses: src/gone/\n", "## Parts\n- src/cache/: keeps answers\n"] {
-            write(&ws, "docs/architecture-changes/cart.md", change);
+            write(&ws, ".docs/architecture-changes/cart.md", change);
             assert!(answer(&mut ws, "cart", true, None).is_err(), "{change}");
         }
         assert_eq!((status(&ws), text(&ws.app_dir()).unwrap().as_str()), (ArchitectureStatus::Approved, TEXT));

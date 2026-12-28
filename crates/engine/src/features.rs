@@ -1,4 +1,4 @@
-//! A project's features: one spec each, `docs/specs/<slug>.md` in the app's folder. Its front
+//! A project's features: one spec each, `.docs/specs/<slug>.md` in the app's folder. Its front
 //! matter keeps the feature's title and where its study stands, so the state travels with the
 //! project's own files (git) rather than with this computer's records:
 //!
@@ -10,10 +10,10 @@
 //! area: frontend            # what kind of work it is: who builds it (optional)
 //! builder: Codex            # the AI that builds it, chosen for this feature (optional)
 //! last_build: 2026-12-21 · a1b2c3d · ready: 5 of 5 checks passed   # written by its builds
-//! last_review: 2026-12-21 · passed: read by Claude Opus, docs/reviews/web-chat-build-1.md   # written by its builds
-//! last_test: 2026-12-21 · a1b2c3d · passed 7 of 7 · docs/tests/runs/…   # written by its tests
+//! last_review: 2026-12-21 · passed: read by Claude Opus, .docs/reviews/web-chat-build-1.md   # written by its builds
+//! last_test: 2026-12-21 · a1b2c3d · passed 7 of 7 · .docs/tests/runs/…   # written by its tests
 //! release: 2026-12-22-090000   # the release its last build is in ([`crate::releases`])
-//! last_release_test: 2026-12-22 · passed on Pixel 8 · docs/tests/runs/…   # written by its test on a real device
+//! last_release_test: 2026-12-22 · passed on Pixel 8 · .docs/tests/runs/…   # written by its test on a real device
 //! ---
 //! # Web chat
 //! …the spec…
@@ -29,18 +29,18 @@
 //!
 //! ```text
 //! ## Reference images
-//! - docs/references/web-chat/home.png (original): home, empty chat
-//! - docs/design/web-chat-home.png (layout): home, empty chat
-//! - docs/references/battle/ (original): every battle screen, one picture each
+//! - .docs/references/web-chat/home.png (original): home, empty chat
+//! - .docs/design/web-chat-home.png (layout): home, empty chat
+//! - .docs/references/battle/ (original): every battle screen, one picture each
 //! ```
 //!
 //! A line can name a folder: its pictures are all references of that kind, each screen named by
 //! its file name, so a game's hundreds of screens are one line and a picture added to the folder
 //! needs no spec change (nor a new approval).
 //!
-//! `docs/PLAN.md` lists the features, one row each: the ones in work, then the done ones. It is
+//! `.docs/feature-status.md` lists the features, one row each: the ones in work, then the done ones. It is
 //! written from the specs after every change here and when the project is read, so it never
-//! drifts and a merge conflict in it mends itself; a `PLAN.md` the person wrote is left alone.
+//! drifts and a merge conflict in it mends itself; one the person wrote is left alone.
 
 use product_craft_evidence::{ErrorCode, ToolError};
 use product_craft_platform::write_atomic;
@@ -49,7 +49,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// Where specs live, under the app's folder.
-pub const SPECS_DIR: &str = "docs/specs";
+pub const SPECS_DIR: &str = ".docs/specs";
 
 /// Where a feature stands: its study, then its build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -318,7 +318,7 @@ pub fn read(path: &Path) -> Result<Feature, ToolError> {
     })
 }
 
-/// The `Reference images` lines of a spec's body. `spec` is its file, in `<app>/docs/specs`.
+/// The `Reference images` lines of a spec's body. `spec` is its file, in `<app>/.docs/specs`.
 fn ref_images(body: &str, spec: &Path) -> Vec<RefImage> {
     let app = spec.parent().and_then(Path::parent).and_then(Path::parent).unwrap_or(Path::new(""));
     let mut inside = false;
@@ -339,6 +339,7 @@ fn ref_images(body: &str, spec: &Path) -> Vec<RefImage> {
             _ => continue,
         };
         let path = path.trim().trim_matches('`').replace('\\', "/");
+        let path = moved_doc(app, &path).unwrap_or(path);
         let full = doc_path(app, &path);
         let files = if path.contains("..") {
             0
@@ -352,10 +353,18 @@ fn ref_images(body: &str, spec: &Path) -> Vec<RefImage> {
     out
 }
 
+/// The path now of a file a doc names by its place in `docs/`, where the docs were before.
+fn moved_doc(app: &Path, path: &str) -> Option<String> {
+    let now = format!(".{path}");
+    (path.starts_with("docs/") && !app.join(path).exists() && app.join(&now).exists()).then_some(now)
+}
+
 /// Where a file a doc names is: in the app's folder, or, when that is the project's `app/`, from
 /// the project folder for what's named from there: `app/…`, and `capture/…` and `reference/…`, what
 /// was seen of the original and the pictures the person gave of it.
 pub fn doc_path(app: &Path, path: &str) -> PathBuf {
+    let now = moved_doc(app, path);
+    let path = now.as_deref().unwrap_or(path);
     let from = |dir: &Path| path.split('/').filter(|p| !p.is_empty()).fold(dir.to_path_buf(), |p, part| p.join(part));
     let own = from(app);
     let beside = ["app/", "capture/", "reference/"].iter().any(|dir| path.starts_with(dir));
@@ -382,7 +391,7 @@ fn pictures_in(dir: &Path) -> usize {
         .sum()
 }
 
-/// `docs/specs` in `app`, with this system's separators.
+/// `.docs/specs` in `app`, with this system's separators.
 fn specs_dir(app: &Path) -> PathBuf {
     SPECS_DIR.split('/').fold(app.to_path_buf(), |p, part| p.join(part))
 }
@@ -469,7 +478,8 @@ pub fn set_reference(feature: &Feature, path: &str, kind: RefKind, screen: &str)
     match heading {
         Some(h) => {
             let end = lines.iter().skip(h + 1).position(|l| l.trim_start().starts_with('#')).map_or(lines.len(), |i| h + 1 + i);
-            let same = (h + 1..end).find(|&i| lines[i].trim().strip_prefix("- ").is_some_and(|r| r.trim_start_matches('`').starts_with(path)));
+            let same = (h + 1..end)
+                .find(|&i| lines[i].trim().strip_prefix("- ").is_some_and(|r| r.trim_start_matches(['`', '.']).starts_with(path.trim_start_matches('.'))));
             match same {
                 Some(i) => lines[i] = line,
                 None => {
@@ -548,9 +558,53 @@ pub fn unqueue(app: &Path) -> Result<Vec<Feature>, ToolError> {
 }
 
 /// The first line of a plan this writes: a file without it is the person's and stays.
-const PLAN_MARK: &str = "<!-- Written by Product Craft from docs/specs; edit the specs, not this file. -->";
+const PLAN_MARK: &str = "<!-- Written by Product Craft from .docs/specs; edit the specs, not this file. -->";
+/// How that line starts, whichever version wrote it.
+const PLAN_BY: &str = "<!-- Written by Product Craft";
+/// Where the features stand, in the app's folder. Not `PLAN.md`: projects keep their tasks under that name.
+const STATUS_FILE: &str = ".docs/feature-status.md";
 
-/// The plan files for the app that `spec` (`<app>/docs/specs/x.md`) belongs to.
+/// What Product Craft writes in a project's docs folder.
+const OUR_DOCS: [&str; 11] =
+    ["overview.md", "architecture.md", "architecture-changes", "specs", "art", "design", "references", "reviews", "tests", "releases", "differences.json"];
+
+fn is_our_plan(path: &Path) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|t| t.starts_with(PLAN_BY))
+}
+
+/// Bring the docs an earlier version kept in `docs/` to `.docs/`. Only when they are surely ours:
+/// our plan is among them, or the person `approved` the architecture there. Other files in
+/// `docs/` stay, and nothing is written over.
+pub(crate) fn move_old_docs(app: &Path, approved: bool) {
+    let (old, new) = (app.join("docs"), app.join(".docs"));
+    let plan = old.join("PLAN.md");
+    let planned = is_our_plan(&plan);
+    if !planned && !(approved && old.join("architecture.md").is_file()) {
+        return;
+    }
+    let mut all_moved = true;
+    for (from, to) in OUR_DOCS.iter().map(|name| (old.join(name), new.join(name))).filter(|(from, _)| from.exists()) {
+        let moved = if to.exists() {
+            Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
+        } else {
+            std::fs::create_dir_all(&new).and_then(|()| std::fs::rename(&from, &to))
+        };
+        if let Err(e) = moved {
+            log::warn!("{} not moved to {}: {e}", from.display(), to.display());
+            all_moved = false;
+        }
+    }
+    if all_moved {
+        if planned {
+            let _ = std::fs::remove_file(&plan);
+        }
+        // Fails while the person's own files are in it, which stay.
+        let _ = std::fs::remove_dir(&old);
+        write_plan(app);
+    }
+}
+
+/// The plan files for the app that `spec` (`<app>/.docs/specs/x.md`) belongs to.
 fn plan_beside(spec: &Path) {
     if let Some(app) = spec.parent().and_then(Path::parent).and_then(Path::parent) {
         write_plan(app);
@@ -704,7 +758,7 @@ fn cases_heading(heading: &str) -> bool {
     heading.starts_with("acceptance") || heading.contains("nghiệm thu")
 }
 
-/// A feature's case files, `docs/specs/<slug>/*.md` in the folder beside its spec, by name.
+/// A feature's case files, `.docs/specs/<slug>/*.md` in the folder beside its spec, by name.
 pub fn case_files(feature: &Feature) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(feature.path.with_extension("")) else { return Vec::new() };
     let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md") && p.is_file()).collect();
@@ -712,7 +766,7 @@ pub fn case_files(feature: &Feature) -> Vec<PathBuf> {
     files
 }
 
-/// A feature's art and motion list, `docs/art/<slug>.md`: apart from its spec, so it's read and
+/// A feature's art and motion list, `.docs/art/<slug>.md`: apart from its spec, so it's read and
 /// changed only for work on what is seen or heard.
 pub fn art_file(feature: &Feature) -> Option<PathBuf> {
     let docs = feature.path.parent()?.parent()?;
@@ -724,7 +778,7 @@ pub fn spec_paths(feature: &Feature) -> String {
     let slug = &feature.slug;
     let cases = if case_files(feature).is_empty() { String::new() } else { format!(" and its cases in {SPECS_DIR}/{slug}/") };
     let art = if art_file(feature).is_some() {
-        format!(" (its art and motion are in docs/art/{slug}.md: read it for what is seen or heard, and change only the lines of what you make or use)")
+        format!(" (its art and motion are in .docs/art/{slug}.md: read it for what is seen or heard, and change only the lines of what you make or use)")
     } else {
         String::new()
     };
@@ -838,15 +892,15 @@ pub(crate) fn head_commit(app: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|c| !c.is_empty())
 }
 
-/// Write `docs/PLAN.md` from the specs: the features in work (being built and failing first), then
+/// Write [`STATUS_FILE`] from the specs: the features in work (being built and failing first), then
 /// the done ones. A project with no features gets none; a plan that can't be written is logged, as
 /// the spec change stands. Written only when it changed, so reading a project doesn't touch it.
 pub fn write_plan(app: &Path) {
     let all = list(app);
-    let docs = app.join("docs");
-    let path = docs.join("PLAN.md");
+    let docs = app.join(".docs");
+    let path = app.join(STATUS_FILE);
     let existing = std::fs::read_to_string(&path).ok();
-    if existing.as_deref().is_some_and(|t| !t.starts_with(PLAN_MARK)) {
+    if existing.as_deref().is_some_and(|t| !t.starts_with(PLAN_BY)) {
         log::warn!("{} was written by hand: left as it is", path.display());
         return;
     }
@@ -891,16 +945,15 @@ pub fn write_plan(app: &Path) {
         }
         s
     };
-    let text = format!("{PLAN_MARK}\n# Plan\n\n## In work\n\n{}\n## Done\n\n{}", table(&open), table(&done));
+    let text = format!("{PLAN_MARK}\n# Feature status\n\n## In work\n\n{}\n## Done\n\n{}", table(&open), table(&done));
     if existing.as_deref() != Some(text.as_str())
         && let Err(e) = write_atomic(&path, text.as_bytes())
     {
         log::warn!("{} not written: {e}", path.display());
     }
-    // The archive an earlier version kept beside it is in this plan now.
-    let archive = docs.join("PLAN_ARCHIVE.md");
-    if std::fs::read_to_string(&archive).is_ok_and(|t| t.starts_with(PLAN_MARK)) {
-        let _ = std::fs::remove_file(&archive);
+    // The names earlier versions wrote it under.
+    for old in ["PLAN.md", "PLAN_ARCHIVE.md"].map(|name| docs.join(name)).iter().filter(|p| is_our_plan(p)) {
+        let _ = std::fs::remove_file(old);
     }
 }
 
@@ -973,7 +1026,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let chat = add(d.path(), "Web chat", None).unwrap();
         let deploy = add(d.path(), "Deploy", None).unwrap();
-        let plan = || std::fs::read_to_string(d.path().join("docs/PLAN.md")).unwrap();
+        let plan = || std::fs::read_to_string(d.path().join(STATUS_FILE)).unwrap();
         let section = |name: &str| plan().split(name).nth(1).unwrap_or_default().split("## ").next().unwrap_or_default().to_string();
         assert!(section("## In work").contains("| Web chat | draft"), "{}", plan());
         set_status(&chat, FeatureStatus::Building, false).unwrap();
@@ -989,9 +1042,35 @@ mod tests {
         record_test(&unsure, TestVerdict::Passed, "passed 3 of 3").unwrap();
         assert!(section("## Done").contains("| Web chat | done") && !section("## In work").contains("Web chat"), "{}", plan());
         assert!(set_status(&deploy, FeatureStatus::Draft, false).unwrap().last_build.is_none(), "only the feature being built gets the result");
-        std::fs::write(d.path().join("docs/PLAN.md"), "# My own plan\n").unwrap();
+        std::fs::write(d.path().join(STATUS_FILE), "# My own plan\n").unwrap();
         add(d.path(), "Export", None).unwrap();
         assert_eq!(plan(), "# My own plan\n", "a plan the person wrote is never written over");
+    }
+
+    #[test]
+    fn docs_an_earlier_version_kept_in_docs_are_brought_along_and_the_persons_stay() {
+        let d = tempfile::tempdir().unwrap();
+        let app = d.path();
+        let put = |rel: &str, text: &str| write_atomic(&app.join(rel), text.as_bytes()).unwrap();
+        put("docs/specs/cart.md", "# Cart\n\n## Reference images\n- docs/design/cart/ (layout): cart\n");
+        put("docs/design/cart/Cart.png", "png");
+        put("docs/guide.md", "the person's");
+        move_old_docs(app, false);
+        assert!(app.join("docs/specs").exists(), "without our plan the folder may be the person's");
+
+        put("docs/PLAN.md", &format!("{PLAN_BY} from docs/specs -->\n# Plan\n"));
+        put(".docs/PLAN.md", "# My own plan\n");
+        move_old_docs(app, false);
+        let cart = find(app, "Cart").unwrap();
+        assert_eq!((cart.images[0].path.as_str(), cart.images[0].exists), (".docs/design/cart/", true), "a picture is found where it is now");
+        let cart = set_reference(&cart, ".docs/design/cart/", RefKind::Art, "cart").unwrap();
+        assert_eq!(cart.images.len(), 1, "its line from before is replaced");
+        assert!(std::fs::read_to_string(app.join(STATUS_FILE)).unwrap().contains("| Cart |"));
+        assert!(app.join("docs/guide.md").exists() && !app.join("docs/PLAN.md").exists());
+        assert!(app.join(".docs/PLAN.md").exists(), "a plan the person wrote stays");
+        put(".docs/PLAN.md", PLAN_BY);
+        write_plan(app);
+        assert!(!app.join(".docs/PLAN.md").exists(), "ours has one name");
     }
 
     #[test]
@@ -1000,10 +1079,10 @@ mod tests {
         let f = add(d.path(), "Web chat", None).unwrap();
         let f = set_status(&f, FeatureStatus::Built, false).unwrap();
         for open in [Review::NotRead, Review::ToFix] {
-            let f = record_review(&f, open, "Claude, docs/reviews/web-chat-build-1.md").unwrap();
+            let f = record_review(&f, open, "Claude, .docs/reviews/web-chat-build-1.md").unwrap();
             assert_eq!(record_test(&f, TestVerdict::Passed, "3 of 3").unwrap().status, FeatureStatus::Built, "{open:?}");
         }
-        let read = record_review(&f, Review::Passed, "Claude, docs/reviews/web-chat-build-2.md").unwrap();
+        let read = record_review(&f, Review::Passed, "Claude, .docs/reviews/web-chat-build-2.md").unwrap();
         assert_eq!(record_test(&read, TestVerdict::Passed, "3 of 3").unwrap().status, FeatureStatus::Done);
     }
 
@@ -1011,30 +1090,30 @@ mod tests {
     fn a_spec_lists_its_reference_images_and_says_which_are_missing() {
         let d = tempfile::tempdir().unwrap();
         let f = add(d.path(), "Home", None).unwrap();
-        std::fs::create_dir_all(d.path().join("docs/references")).unwrap();
-        std::fs::write(d.path().join("docs/references/home.png"), b"png").unwrap();
-        std::fs::create_dir_all(d.path().join("docs/references/battle/win")).unwrap();
+        std::fs::create_dir_all(d.path().join(".docs/references")).unwrap();
+        std::fs::write(d.path().join(".docs/references/home.png"), b"png").unwrap();
+        std::fs::create_dir_all(d.path().join(".docs/references/battle/win")).unwrap();
         for p in ["battle/a.png", "battle/win/b.JPG", "battle/notes.txt"] {
-            std::fs::write(d.path().join("docs/references").join(p), b"x").unwrap();
+            std::fs::write(d.path().join(".docs/references").join(p), b"x").unwrap();
         }
-        let body = "\n## Reference images\n- docs/references/home.png (original): home, empty\n- `docs/design/home.png` (Layout) home\n- docs/references/battle/ (original): battles\n- docs/x.png (sketch): not a kind\n\n## Acceptance cases\n- a (original): not a picture\n";
+        let body = "\n## Reference images\n- .docs/references/home.png (original): home, empty\n- `.docs/design/home.png` (Layout) home\n- .docs/references/battle/ (original): battles\n- docs/x.png (sketch): not a kind\n\n## Acceptance cases\n- a (original): not a picture\n";
         std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
         let f = read(&f.path).unwrap();
         let got: Vec<(&str, RefKind, bool)> = f.images.iter().map(|i| (i.path.as_str(), i.kind, i.exists)).collect();
         assert_eq!(
             got,
             [
-                ("docs/references/home.png", RefKind::Original, true),
-                ("docs/design/home.png", RefKind::Layout, false),
-                ("docs/references/battle/", RefKind::Original, true)
+                (".docs/references/home.png", RefKind::Original, true),
+                (".docs/design/home.png", RefKind::Layout, false),
+                (".docs/references/battle/", RefKind::Original, true)
             ]
         );
         assert_eq!(pictures(&f), "3 (1 missing)", "a folder counts the pictures in it and under it");
-        let f = set_reference(&f, "docs/design/home.png", RefKind::Art, "home").unwrap();
-        let f = set_reference(&f, "docs/design/new/", RefKind::Layout, "new screens").unwrap();
+        let f = set_reference(&f, ".docs/design/home.png", RefKind::Art, "home").unwrap();
+        let f = set_reference(&f, ".docs/design/new/", RefKind::Layout, "new screens").unwrap();
         let kinds: Vec<(&str, RefKind)> = f.images.iter().map(|i| (i.path.as_str(), i.kind)).collect();
-        assert_eq!(kinds[1], ("docs/design/home.png", RefKind::Art), "its line is replaced, not repeated");
-        assert_eq!((kinds.len(), kinds[3]), (4, ("docs/design/new/", RefKind::Layout)), "a new one goes at the end of the list");
+        assert_eq!(kinds[1], (".docs/design/home.png", RefKind::Art), "its line is replaced, not repeated");
+        assert_eq!((kinds.len(), kinds[3]), (4, (".docs/design/new/", RefKind::Layout)), "a new one goes at the end of the list");
         let text = std::fs::read_to_string(&f.path).unwrap();
         assert!(text.contains("## Acceptance cases\n- a (original): not a picture"), "the rest is kept: {text}");
     }

@@ -319,7 +319,7 @@ pub struct StudyAsked {
     /// Only this feature's spec.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature: Option<String>,
-    /// Only docs/architecture.md.
+    /// Only .docs/architecture.md.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub architecture: bool,
 }
@@ -729,7 +729,7 @@ pub struct Manifest {
     /// saves, which costs at most one more reminder, so the format version stays.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub decompiled: bool,
-    /// The architecture the person approved (`docs/architecture.md` in the app's folder), which
+    /// The architecture the person approved (`.docs/architecture.md` in the app's folder), which
     /// every build is held to. The person's, like the budget. An older build drops it when it
     /// saves; the person is then asked to approve it again before anything more is built, so
     /// nothing is lost unseen and the format version stays.
@@ -1711,7 +1711,11 @@ impl Workspace {
         let bytes = std::fs::read(&path).map_err(|e| ToolError::io(path.display(), e))?;
         let manifest = read_manifest(&bytes)
             .map_err(|e| if e.code == ErrorCode::NotSupported { e } else { ToolError::invalid(format!("{} is unreadable: {}", path.display(), e.message)) })?;
-        Ok(Workspace { root: root.to_path_buf(), manifest })
+        let ws = Workspace { root: root.to_path_buf(), manifest };
+        if !ws.is_read_only() {
+            crate::features::move_old_docs(&ws.app_dir(), ws.manifest.architecture.is_some());
+        }
+        Ok(ws)
     }
 
     /// Made by a newer Product Craft: it can be looked at but not changed (saving is refused, so

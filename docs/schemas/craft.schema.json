@@ -57,7 +57,7 @@
       }
     },
     "architecture": {
-      "description": "The architecture the person approved (`docs/architecture.md` in the app's folder), which\nevery build is held to. The person's, like the budget. An older build drops it when it\nsaves; the person is then asked to approve it again before anything more is built, so\nnothing is lost unseen and the format version stays.",
+      "description": "The architecture the person approved (`.docs/architecture.md` in the app's folder), which\nevery build is held to. The person's, like the budget. An older build drops it when it\nsaves; the person is then asked to approve it again before anything more is built, so\nnothing is lost unseen and the format version stays.",
       "anyOf": [
         {
           "$ref": "#/$defs/ArchitectureApproval"
@@ -557,7 +557,7 @@
       "type": "object",
       "properties": {
         "architecture": {
-          "description": "Only docs/architecture.md.",
+          "description": "Only .docs/architecture.md.",
           "type": "boolean"
         },
         "feature": {

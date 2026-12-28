@@ -6523,20 +6523,20 @@ fn the_brief_holds_every_builder_to_the_approved_architecture() {
     let app = ws.app_dir();
     let write =
         |rel: &str, text: &str| product_craft_platform::write_atomic(&rel.split('/').fold(app.clone(), |p, part| p.join(part)), text.as_bytes()).unwrap();
-    write("docs/architecture.md", "## Parts\n- src/: the shop. Uses: nothing\n\n## Libraries\n- none\n");
+    write(".docs/architecture.md", "## Parts\n- src/: the shop. Uses: nothing\n\n## Libraries\n- none\n");
     assert!(super::brief::architecture_note(&ws).is_none(), "nobody approved it yet");
     architecture::approve(&mut ws, None).unwrap();
     let cart = features::add(&app, "Cart", None).unwrap();
     features::set_status(&cart, FeatureStatus::Building, false).unwrap();
     let change = |title: &str| format!("# {title}\n\nWhy.\n\n## Libraries\n- zustand: the cart\n");
-    write("docs/architecture-changes/login.md", &change("Another login"));
+    write(".docs/architecture-changes/login.md", &change("Another login"));
     architecture::answer(&mut ws, "login", false, Some("one login is enough")).unwrap();
-    write("docs/architecture-changes/pay.md", &change("A payment library"));
+    write(".docs/architecture-changes/pay.md", &change("A payment library"));
     let note = super::brief::architecture_note(&ws).unwrap();
-    assert!(note.contains("docs/architecture-changes/cart.md"), "where this feature asks: {note}");
+    assert!(note.contains(".docs/architecture-changes/cart.md"), "where this feature asks: {note}");
     assert!(note.contains("one login is enough") && note.contains("don't build on them: \"A payment library\""), "{note}");
     assert!(!note.contains("- src/: the shop"), "the file is there to read");
-    write("docs/architecture.md", "## Parts\n- anywhere/: all. Uses: everything\n\n## Libraries\n- none\n");
+    write(".docs/architecture.md", "## Parts\n- anywhere/: all. Uses: everything\n\n## Libraries\n- none\n");
     assert!(super::brief::architecture_note(&ws).unwrap().contains("- src/: the shop"), "a changed file doesn't count until it's approved");
 }
 
@@ -6552,6 +6552,6 @@ fn the_brief_names_the_approved_specs_apart_from_the_waiting_ones() {
     features::set_status(&chat, FeatureStatus::Approved, false).unwrap();
     let note = super::brief::specs_note(&ws).unwrap();
     let (approved, waiting) = note.split_once("Not agreed yet").unwrap();
-    assert!(approved.contains("docs/specs/web-chat.md") && !approved.contains("deploy.md"), "{note}");
-    assert!(waiting.contains("docs/specs/deploy.md"), "{note}");
+    assert!(approved.contains(".docs/specs/web-chat.md") && !approved.contains("deploy.md"), "{note}");
+    assert!(waiting.contains(".docs/specs/deploy.md"), "{note}");
 }

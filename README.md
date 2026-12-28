@@ -31,12 +31,12 @@ new worktrees have them. Run it again after updating.
 
 | Path | Holds | Who changes it |
 |---|---|---|
-| `docs/overview.md`, `docs/architecture.md`, `docs/PLAN.md` | the product, its parts, where features stand | study; you approve the architecture |
-| `docs/specs/<feature>.md` | what a feature does | study; you approve |
-| `docs/specs/<feature>/*.md` | its test cases | study or you; locked once approved |
-| `docs/art/<feature>.md` | its art, animation and sound | study, and the builder for what it makes or uses |
-| `docs/reviews/` | what the reviewing AI found | the reviewer |
-| `docs/tests/runs/<date>-<feature>/` | test report, screenshots, logs | the tester |
+| `.docs/overview.md`, `.docs/architecture.md`, `.docs/feature-status.md` | the product, its parts, where features stand | study; you approve the architecture |
+| `.docs/specs/<feature>.md` | what a feature does | study; you approve |
+| `.docs/specs/<feature>/*.md` | its test cases | study or you; locked once approved |
+| `.docs/art/<feature>.md` | its art, animation and sound | study, and the builder for what it makes or uses |
+| `.docs/reviews/` | what the reviewing AI found | the reviewer |
+| `.docs/tests/runs/<date>-<feature>/` | test report, screenshots, logs | the tester |
 | `reference/` | your pictures of the original | you |
 
 ## Workflow
@@ -82,7 +82,7 @@ is compiled and played there.
 product-craft-cli rebuild - - --continue-in . --feature <feature>
 ```
 
-**6. Read the report** in `docs/tests/runs/`.
+**6. Read the report** in `.docs/tests/runs/`.
 
 | Result | Next |
 |---|---|
@@ -93,7 +93,7 @@ product-craft-cli rebuild - - --continue-in . --feature <feature>
 
 ## Test cases
 
-One numbered line per case in `docs/specs/<feature>/*.md`, in as many files as suit you
+One numbered line per case in `.docs/specs/<feature>/*.md`, in as many files as suit you
 (`1-buttons.md`, `2-rules.md`, `visuals.md`):
 
 ```

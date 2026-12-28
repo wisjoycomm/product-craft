@@ -15,17 +15,17 @@ Everything about the product lives in the project folder, so it moves with git a
 
 | Path | Holds |
 |---|---|
-| `docs/specs/<feature>.md` | One feature per file: what it does, where it came from, how faithful it must be |
-| `docs/specs/<feature>/*.md` | Its acceptance cases, one numbered line each, a file a group (buttons, rules, errors) |
-| `docs/art/<feature>.md` | Its art, animation and sound, apart from the spec: read and changed only for work on what is seen or heard |
-| `docs/architecture.md` | How the project is put together: its parts, which part may use which, and its libraries. The user approves it before any feature is built |
-| `docs/architecture-changes/<feature>.md` | A change to it that a feature's build asked for |
-| `docs/PLAN.md` | Where each feature stands (draft, needs_approval, approved, queued, building, blocked, built, failing, done, released), its last build, review and tests. Written from the specs' front matter: read it, change the specs, never edit it by hand. A failing feature is built again until it passes |
-| `docs/reviews/` | What another AI found in the docs, and in what each build changed |
-| `docs/references/<name>.md` | What was studied: name and version, where it came from, what was taken |
-| `docs/design/` | `.figcraft` files and the PNGs rendered from them |
-| `docs/tests/` | Test cases written from the specs, and the report of each run |
-| `docs/releases/<name>.md` | The record of a release: its commit, its features, and each file's size and SHA-256 |
+| `.docs/specs/<feature>.md` | One feature per file: what it does, where it came from, how faithful it must be |
+| `.docs/specs/<feature>/*.md` | Its acceptance cases, one numbered line each, a file a group (buttons, rules, errors) |
+| `.docs/art/<feature>.md` | Its art, animation and sound, apart from the spec: read and changed only for work on what is seen or heard |
+| `.docs/architecture.md` | How the project is put together: its parts, which part may use which, and its libraries. The user approves it before any feature is built |
+| `.docs/architecture-changes/<feature>.md` | A change to it that a feature's build asked for |
+| `.docs/feature-status.md` | Where each feature stands (draft, needs_approval, approved, queued, building, blocked, built, failing, done, released), its last build, review and tests. Written from the specs' front matter: read it, change the specs, never edit it by hand. A failing feature is built again until it passes |
+| `.docs/reviews/` | What another AI found in the docs, and in what each build changed |
+| `.docs/references/<name>.md` | What was studied: name and version, where it came from, what was taken |
+| `.docs/design/` | `.figcraft` files and the PNGs rendered from them |
+| `.docs/tests/` | Test cases written from the specs, and the report of each run |
+| `.docs/releases/<name>.md` | The record of a release: its commit, its features, and each file's size and SHA-256 |
 | `releases/<name>/` | The release itself, as people get it. Git leaves it out |
 | `investigation.cany/` | The evidence, findings and handoff from studying a reference |
 
@@ -45,8 +45,8 @@ the chat.
    original, side by side.
 5. A feature with screens lists its pictures under `## Reference images`, one per line:
    `- <path> (<kind>): <screen>`. Kind `original`: the original's screen, matched exactly (put the
-   screenshots in `docs/references/<feature>/`). Kind `layout`: our own layout, matched in places and
-   sizes (a FigCraft render in `docs/design/`). Kind `art`: our final art, which replaces the layout
+   screenshots in `.docs/references/<feature>/`). Kind `layout`: our own layout, matched in places and
+   sizes (a FigCraft render in `.docs/design/`). Kind `art`: our final art, which replaces the layout
    of the same screen. When the layout or the art changes, replace the picture at the same path or
    add the `art` line; the spec and its acceptance cases keep comparing against it. A screen with no
    picture is an open point for the user, never skipped. Many screens (a game) take one line naming
@@ -55,7 +55,7 @@ the chat.
 
 ## Keeping to the architecture
 
-- No feature is built until the user approved `docs/architecture.md` (`project_architecture_show` says
+- No feature is built until the user approved `.docs/architecture.md` (`project_architecture_show` says
   where it stands). Only the user approves it, puts the approved one back or answers a change: an
   agent is refused (`no_permission`), so ask them with `core_person_ask`.
 - Every build is held to it, whichever AI does the work: each code file belongs to one of its parts, a
@@ -63,7 +63,7 @@ the chat.
   program checks this after each build. What it can't read it names, and the review looks at that.
 - Look in the parts for what is there already before writing something new.
 - When a feature can't be done inside it, don't work around it and don't edit the file. Write
-  `docs/architecture-changes/<feature>.md`: a title, why it's needed, and under `## Parts` and
+  `.docs/architecture-changes/<feature>.md`: a title, why it's needed, and under `## Parts` and
   `## Libraries` only the lines to add or replace. Leave the app working and stop there. The user
   answers; the other features go on meanwhile.
 
@@ -79,13 +79,13 @@ the chat.
 ## Designing with FigCraft
 
 - `project_design_draw` has an AI draw the screens the specs name into
-  `docs/design/screens.figcraft`: a page per feature, a component per screen, and a **Flow** page with
+  `.docs/design/screens.figcraft`: a page per feature, a component per screen, and a **Flow** page with
   an arrow from what is pressed to the screen it leads to. Do it before the user approves the specs, so
   they see what they agree to. With `feature` it draws that one again and keeps its earlier page as
   "<title> (before)".
-- Each screen's picture goes to `docs/design/<feature>/`, which its spec then lists as a layout, with
-  the places, sizes, colours and words of everything on it in `layout.md`. `docs/design/style.md` is the
-  look all screens share, and `docs/design/flow.md` says what each thing that is pressed leads to.
+- Each screen's picture goes to `.docs/design/<feature>/`, which its spec then lists as a layout, with
+  the places, sizes, colours and words of everything on it in `layout.md`. `.docs/design/style.md` is the
+  look all screens share, and `.docs/design/flow.md` says what each thing that is pressed leads to.
   Build from these.
 - The user changes the design in FigCraft; `project_design_export` then takes a feature's pictures
   again. A build never changes the pictures it is compared with.
@@ -96,17 +96,17 @@ the chat.
 ## Review: another AI reads each build
 
 Once a feature's build works, an AI other than its builder reads what it changed, against the spec
-and the architecture, and writes `docs/reviews/<feature>-build-<n>.md`. What has to be fixed goes
+and the architecture, and writes `.docs/reviews/<feature>-build-<n>.md`. What has to be fixed goes
 back to the builder, and only then is the feature `built`. `project_feature_review` does it again:
 when nobody could read it, or after a fix by hand. Only the user can say that a change is fine as it
 is.
 
 ## Testing: report and evidence
 
-`project_feature_test` tests one feature and writes `docs/tests/runs/<date-time>-<feature>/` with
+`project_feature_test` tests one feature and writes `.docs/tests/runs/<date-time>-<feature>/` with
 `report.md`, `shots/` and `logs/`; a build that ends ready runs it by itself. It checks the project's
 own tests, and each reference picture against ours of the same screen, which the build saves to
-`docs/tests/shots/<feature>/<the picture's name>`. Each acceptance case is run by an AI tester from
+`.docs/tests/shots/<feature>/<the picture's name>`. Each acceptance case is run by an AI tester from
 outside (only the tools that start, look at and click through the app); a pass needs evidence that's
 there, else the case is not checked. A build that ends ready makes a feature `built`; only a test that
 checked and passed every case makes it `done`, once its review passed too; a failed case makes it
@@ -150,7 +150,7 @@ Everything above is a tool, so it works with no window, as a command (`product-c
    single commands `rebuild-start`, `project-feature-build` and `project-features-build-all` are
    refused there; over `mcp`, which stays open, they work.
 4. `project-feature-test` tests a feature again, `project-feature-review` reads its build again.
-   Then read `docs/tests/runs/…/report.md` and `docs/reviews/`.
+   Then read `.docs/tests/runs/…/report.md` and `.docs/reviews/`.
 
 A Unity project the user has open is compiled, played and tested in that editor, through the MCP
 server its `.mcp.json` names. Never start a second Unity on it, and don't build a player to test.

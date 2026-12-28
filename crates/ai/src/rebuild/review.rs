@@ -1,6 +1,6 @@
 //! Another AI reads what a feature's build changed ([`changes`]), against the feature's spec and the
 //! architecture the person approved, before the feature counts as done. It only reads. Its report
-//! goes to `docs/reviews/`; what has to be fixed goes back to the builder. The person doesn't read
+//! goes to `.docs/reviews/`; what has to be fixed goes back to the builder. The person doesn't read
 //! code, and an AI misses its own mistakes, so the one that built it reads it only when no other can.
 
 use super::question::{Opens, Reader, only_reads, way};
@@ -217,9 +217,9 @@ fn material(ws: &Workspace, feature: &Feature, changes: &changes::Changes, earli
     let mut spec = std::fs::read_to_string(&feature.path).map_err(|e| ToolError::io(feature.path.display(), e))?;
     for file in features::case_files(feature) {
         let cases = std::fs::read_to_string(&file).map_err(|e| ToolError::io(file.display(), e))?;
-        spec.push_str(&format!("\n\n## docs/specs/{}/{}\n\n{}", feature.slug, file.file_name().unwrap_or_default().to_string_lossy(), cases.trim()));
+        spec.push_str(&format!("\n\n## .docs/specs/{}/{}\n\n{}", feature.slug, file.file_name().unwrap_or_default().to_string_lossy(), cases.trim()));
     }
-    let mut s = format!("# The spec, docs/specs/{}.md\n\n{}\n\n# How the project is put together\n\n", feature.slug, spec.trim());
+    let mut s = format!("# The spec, .docs/specs/{}.md\n\n{}\n\n# How the project is put together\n\n", feature.slug, spec.trim());
     match architecture::approved_text(ws) {
         Some(text) => s.push_str(text.trim()),
         None => s.push_str("The person approved none: hold the change to how the project already does things."),
@@ -252,7 +252,7 @@ pub(super) fn readings(report: &str) -> u32 {
     report.strip_suffix(".md").and_then(|r| r.rsplit('-').next()).and_then(|n| n.parse().ok()).unwrap_or(1)
 }
 
-/// Keep the report under `docs/reviews/`, numbered on from the feature's earlier ones.
+/// Keep the report under `.docs/reviews/`, numbered on from the feature's earlier ones.
 fn keep(ws: &Workspace, feature: &Feature, by: &str, files: &[String], text: &str) -> Result<String, ToolError> {
     let app = ws.app_dir();
     let dir = docs_study::REVIEWS_DIR;
@@ -262,7 +262,7 @@ fn keep(ws: &Workspace, feature: &Feature, by: &str, files: &[String], text: &st
     let (_, date, time) = product_craft_engine::journal::now_utc();
     let list: String = files.iter().map(|f| format!("\n- {f}")).collect();
     let report = format!(
-        "# {}: what its build changed\n\nRead by {by}, {date} {time} UTC, against docs/specs/{}.md.\n\n{}\n\n## Files that changed\n{list}\n",
+        "# {}: what its build changed\n\nRead by {by}, {date} {time} UTC, against .docs/specs/{}.md.\n\n{}\n\n## Files that changed\n{list}\n",
         feature.title,
         feature.slug,
         text.trim()
@@ -334,7 +334,7 @@ pub(super) fn still_to_fix(ws: &Workspace, building: &[String]) -> String {
     for f in features::list(&app).into_iter().filter(|f| building.contains(&f.slug)) {
         // The report's path ends the line a review leaves in the spec.
         let Some((_, report)) = f.last_review.as_deref().filter(|r| r.contains("· to fix:")).and_then(|r| r.rsplit_once(" · ")) else { continue };
-        let path = report.trim().split('/').fold(app.clone(), |p, part| p.join(part));
+        let path = features::doc_path(&app, report.trim());
         if let Ok(text) = std::fs::read_to_string(&path) {
             out.push_str(&format!(
                 "\n\nThe last review of \"{}\" found this. Check each blocking point in the code: fix it where it's right, and where it isn't, say why in your reply, with the file and line.\n\n{}",
@@ -410,7 +410,7 @@ pub(super) mod tests {
         changes::start(&ws, "cart", "Builder").unwrap();
         std::fs::write(ws.app_dir().join("cart.ts"), "export const total = 0;\n").unwrap();
         let first = read(None).unwrap();
-        assert_eq!((first.blocking, first.report.as_str()), (1, "docs/reviews/cart-build-1.md"));
+        assert_eq!((first.blocking, first.report.as_str()), (1, ".docs/reviews/cart-build-1.md"));
         assert_eq!(readings(&first.report), 1);
         assert!(first.feature.review_open() && fix(&first).contains("adds nothing up"));
         let asked = says.1.lock().unwrap()[0].clone();
@@ -445,7 +445,7 @@ pub(super) mod tests {
         let passed = read(&ws, &found).unwrap().feature;
         assert!(passed.status == FeatureStatus::Failing && !passed.review_open(), "{passed:?}");
         // What only a review holds back is built once the person says so.
-        let held = features::record_review(&passed, Ending::ToFix, "1, found by Reader · docs/reviews/cart-build-1.md").unwrap();
+        let held = features::record_review(&passed, Ending::ToFix, "1, found by Reader · .docs/reviews/cart-build-1.md").unwrap();
         ws.manifest.checks = vec![CheckResult::new("web", 2, true, "It runs.")];
         let settled = accept(&ws, &held).unwrap();
         assert!(settled.status == FeatureStatus::Built && !settled.review_open(), "{settled:?}");

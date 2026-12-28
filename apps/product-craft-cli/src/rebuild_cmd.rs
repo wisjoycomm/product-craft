@@ -39,7 +39,7 @@ pub struct RebuildArgs {
     /// the computer stopped); the request is ignored.
     #[arg(long, requires = "continue_in")]
     pub resume: bool,
-    /// With --continue-in: build this one feature (its title or file name in docs/specs) from its
+    /// With --continue-in: build this one feature (its title or file name in .docs/specs) from its
     /// approved spec, by the AI that suits it, then have it read and tested, as Build does in the
     /// app. The request, unless it's `-` or empty, is added as your note to the builder.
     #[arg(long, requires = "continue_in", conflicts_with = "resume")]

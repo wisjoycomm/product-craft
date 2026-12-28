@@ -41,7 +41,7 @@ static TOPICS: &[Topic] = &[
         "Study and approve",
         "Every project starts with its docs.",
         &[
-            "Start runs the study by itself; \"Study the project\" runs it again. It writes files under docs/ and changes no code.",
+            "Start runs the study by itself; \"Study the project\" runs it again. It writes files under .docs/ and changes no code.",
             "To have a project you're working on take after a website, an app or a game, press \"What should it be like?\" beside it. The next study plans what it does and yours doesn't.",
             "Open the Docs tab to read them, and the Features tab to see one row per feature.",
             "Press Approve on a feature, or \"Approve all\".",
@@ -52,7 +52,7 @@ static TOPICS: &[Topic] = &[
         "Architecture",
         "How the project is put together, decided once, by you.",
         &[
-            "The study writes docs/architecture.md: the project's parts, what each may use, and its libraries. Read it in the Docs tab and press Approve. No feature is built before that.",
+            "The study writes .docs/architecture.md: the project's parts, what each may use, and its libraries. Read it in the Docs tab and press Approve. No feature is built before that.",
             "Every build is then held to it, whichever AI does the work: a program checks the code after each build.",
             "When a feature needs something outside it, only that build stops and asks you. Accept or refuse it on the card that appears; the other features go on.",
             "If it changes after you approved it, you approve it again or put the approved one back.",
@@ -85,7 +85,7 @@ static TOPICS: &[Topic] = &[
             "A build that ends ready runs the feature's test by itself; Test runs it again.",
             "\"Tested in development\" means every acceptance case and picture was checked and passed.",
             "Tried it yourself? Press \"I tried it\" and say how it went. What went wrong is told to whoever builds it again.",
-            "The report and its evidence are saved in docs/tests/runs/.",
+            "The report and its evidence are saved in .docs/tests/runs/.",
         ],
     ),
     (
@@ -93,7 +93,7 @@ static TOPICS: &[Topic] = &[
         "What people get, made from the features that passed their test.",
         &[
             "Press \"Make a release\". It's there once nothing built still has to pass its test: people would get that too.",
-            "The files go in the project's releases folder, and docs/releases lists them. Nothing is uploaded or published.",
+            "The files go in the project's releases folder, and .docs/releases lists them. Nothing is uploaded or published.",
             "\"Test the release\" has an AI open it as people get it. On a phone, try it yourself and press \"I tried it\".",
             "\"Tested on a real device\" means the feature passed there. Built again, it has to pass again.",
         ],
@@ -125,7 +125,7 @@ static TOPICS: &[Topic] = &[
             "\"Open the design\" shows them in FigCraft: a page for each feature, and a Flow page with arrows that show which screen leads where. That page is made anew each time an AI draws. The best time to look is before you approve.",
             "Change what you like there and save it. Then press \"Export design\" on the feature, so its build is compared with your version.",
             "To have one drawn again, open its spec in the Docs tab and press \"Draw its screens\". Its earlier page is kept. Close the design in FigCraft first, or saving it there undoes the new drawing.",
-            "A design of your own works too: save it in the project's docs/design folder, with one page per feature, named after it, and one frame per screen.",
+            "A design of your own works too: save it in the project's .docs/design folder, with one page per feature, named after it, and one frame per screen.",
         ],
     ),
     (

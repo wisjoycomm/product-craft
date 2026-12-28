@@ -6420,7 +6420,7 @@ fn project_with_features(dir: &std::path::Path, features: &[&str]) -> product_cr
     let ws = Workspace::create(dir, "Shop", "A shop", TargetRef::None).unwrap();
     let app = ws.app_dir();
     for (path, text) in [
-        ("docs/architecture.md", "# Shop\n\n## Parts\n- src/ui/: screens. Uses: nothing\n\n## Libraries\n- react: the interface\n"),
+        (".docs/architecture.md", "# Shop\n\n## Parts\n- src/ui/: screens. Uses: nothing\n\n## Libraries\n- react: the interface\n"),
         ("src/ui/cart.ts", "export {};\n"),
         ("src/old/prices.ts", "export {};\n"),
     ] {
@@ -6472,7 +6472,7 @@ fn features_are_built_only_once_the_architecture_is_approved() {
     assert!(wait(&mut h, |_| !runs.started().is_empty()));
     assert_eq!((status_of(&ws, "cart"), status_of(&ws, "orders")), (FeatureStatus::Building, FeatureStatus::Queued));
     // Changed behind the person's back: the next feature waits for them again.
-    let file = ws.app_dir().join("docs").join("architecture.md");
+    let file = ws.app_dir().join(".docs").join("architecture.md");
     std::fs::write(&file, std::fs::read_to_string(&file).unwrap() + "- lodash: helpers\n").unwrap();
     assert!(runs.finish(&ws.root));
     h.run_steps(2);
@@ -6578,7 +6578,7 @@ fn answering_a_change_to_the_architecture_goes_on_with_the_feature_that_asked() 
         architecture::approve(&mut ws, None).unwrap();
         let app = ws.app_dir();
         features::set_status(&features::find(&app, "cart").unwrap(), FeatureStatus::Blocked, false).unwrap();
-        let asked = app.join("docs").join("architecture-changes").join("cart.md");
+        let asked = app.join(".docs").join("architecture-changes").join("cart.md");
         std::fs::create_dir_all(asked.parent().unwrap()).unwrap();
         std::fs::write(&asked, "# Keep the cart between visits\n\nThe cart is lost on reload.\n\n## Libraries\n- zustand: the cart's state\n").unwrap();
         let runs = StandIns::new();

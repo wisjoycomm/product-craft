@@ -57,7 +57,7 @@ A refused tool says how the user turns Deep mode on; only they can."
     format!(
         "Product Craft makes products, new or after one that exists, and shows how software works, with evidence. \
 Only the Essentials toolset is listed at first: call list_toolsets and enable_toolset to add the others. Tools that run code or change a device need the user's approval. \
-To make or remake a product, enable projects: project_create, then project_study writes its specs and docs/architecture.md, the user approves them, and project_feature_build builds one feature, holds it to them, has another AI review it and tests it. \
+To make or remake a product, enable projects: project_create, then project_study writes its specs and .docs/architecture.md, the user approves them, and project_feature_build builds one feature, holds it to them, has another AI review it and tests it. \
 Only the user approves; ask them with core_person_ask. \
 To look into software, start with core_investigation_show and core_session_show. {looking} \
 Keep the investigation memory current (core_brief_write, core_plan_update, core_hypothesis_record, core_finding_record with evidence ids, core_handoff_write at the end of each turn). \

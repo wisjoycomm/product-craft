@@ -324,11 +324,11 @@ pub(super) fn likeness_note(ws: &Workspace, deep: bool) -> Option<String> {
     match m.likeness.filter(|_| m.has_originals()) {
         None => {}
         Some(Likeness::OwnArt) if m.own_project() => notes.push(
-            "The person chose art of its own: what it takes over is what the original does, by the same rules, numbers and timings, in this project's own layout and look. Take nothing out of the original for it, whatever the mode: no text, picture, model, animation, sound, music, font, logo, character or brand name, and don't trace or redraw them. Use first what is in docs/design, then what the project has, then what you make yourself or free art whose licence allows it (list each in CREDITS.md beside its README, with its author, licence and address)."
+            "The person chose art of its own: what it takes over is what the original does, by the same rules, numbers and timings, in this project's own layout and look. Take nothing out of the original for it, whatever the mode: no text, picture, model, animation, sound, music, font, logo, character or brand name, and don't trace or redraw them. Use first what is in .docs/design, then what the project has, then what you make yourself or free art whose licence allows it (list each in CREDITS.md beside its README, with its author, licence and address)."
                 .to_string(),
         ),
         Some(Likeness::OwnArt) => notes.push(
-            "The person chose art of its own, and that comes before anything here about matching the original's look or using its files: it does what the original does, by the same rules, numbers and timings, with everything in the same place and size, but all that is seen and heard is this product's own. Take nothing out of the original for it, whatever the mode: no picture, model, animation, sound, music, font, logo, character or brand name, and don't trace or redraw them. Use first what is in docs/design, then what you make yourself or free art whose licence allows it (list each in app/CREDITS.md with its author, licence and address), then simple shapes; keep one consistent style throughout."
+            "The person chose art of its own, and that comes before anything here about matching the original's look or using its files: it does what the original does, by the same rules, numbers and timings, with everything in the same place and size, but all that is seen and heard is this product's own. Take nothing out of the original for it, whatever the mode: no picture, model, animation, sound, music, font, logo, character or brand name, and don't trace or redraw them. Use first what is in .docs/design, then what you make yourself or free art whose licence allows it (list each in app/CREDITS.md with its author, licence and address), then simple shapes; keep one consistent style throughout."
                 .to_string(),
         ),
         Some(Likeness::Same) if files && deep => notes.push(format!(
@@ -373,7 +373,7 @@ pub(super) fn architecture_note(ws: &Workspace) -> Option<String> {
     Some(s)
 }
 
-/// The project's feature specs (`docs/specs`): the approved ones are what to build, each checked by
+/// The project's feature specs (`.docs/specs`): the approved ones are what to build, each checked by
 /// its acceptance cases; the others aren't agreed yet. Nothing when it has none.
 pub(super) fn specs_note(ws: &Workspace) -> Option<String> {
     let all = features::list(&ws.app_dir());
@@ -397,10 +397,10 @@ pub(super) fn specs_note(ws: &Workspace) -> Option<String> {
         ));
     }
     if all.iter().any(|f| !f.images.is_empty()) {
-        s.push_str(" A spec's Reference images are what its screens must match: an original's screen exactly, a layout in places and sizes, final art in its look (art replaces the layout of the same screen). Compare your screens with them before you say a feature is done, and save your picture of each screen to docs/tests/shots/<the feature's slug>/<the reference picture's name> (a folder's pictures by their path inside it): the tester compares those.");
+        s.push_str(" A spec's Reference images are what its screens must match: an original's screen exactly, a layout in places and sizes, final art in its look (art replaces the layout of the same screen). Compare your screens with them before you say a feature is done, and save your picture of each screen to .docs/tests/shots/<the feature's slug>/<the reference picture's name> (a folder's pictures by their path inside it): the tester compares those.");
     }
-    if ws.app_dir().join("docs").join("design").join("flow.md").is_file() {
-        s.push_str(" The screens are drawn: the folder of a feature's pictures in docs/design has a layout.md with the place, size, colour and words of everything on them, docs/design/style.md says the look all screens share, and docs/design/flow.md where each thing that is pressed leads.");
+    if ws.app_dir().join(".docs").join("design").join("flow.md").is_file() {
+        s.push_str(" The screens are drawn: the folder of a feature's pictures in .docs/design has a layout.md with the place, size, colour and words of everything on them, .docs/design/style.md says the look all screens share, and .docs/design/flow.md where each thing that is pressed leads.");
     }
     Some(s)
 }
