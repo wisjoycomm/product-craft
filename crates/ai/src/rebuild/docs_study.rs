@@ -4,7 +4,7 @@
 //! by what the person asked for: whichever of these there is.
 //!
 //! Both AIs only read: they answer with text, and this module writes what they return, only
-//! under `docs/`, so a study never changes the project's code. A spec or an architecture the person
+//! under `.docs/`, so a study never changes the project's code. A spec or an architecture the person
 //! approved is never written over; studying that one alone opens it again.
 //!
 //! ```text
@@ -26,7 +26,7 @@ use std::fmt::Write as _;
 /// Longest one writer or reviewer turn may take: it reads the whole project.
 const TURN: Duration = Duration::from_secs(20 * 60);
 /// Where each review round is kept, under the app folder.
-pub const REVIEWS_DIR: &str = "docs/reviews";
+pub const REVIEWS_DIR: &str = ".docs/reviews";
 /// Most characters of one file an AI that opens no file is given, and of the docs together.
 const INLINE: usize = 60_000;
 const DOCS_INLINE: usize = 150_000;
@@ -36,7 +36,7 @@ const PARTS: usize = 12;
 /// How a returned file looks, and the front matter of a spec.
 const FILES: &str = "Don't create, change or delete any file and don't run anything: return the files you write as text, each exactly like this:
 
-=== FILE: docs/overview.md
+=== FILE: .docs/overview.md
 <the whole file>
 === END";
 const FRONT_MATTER: &str = "---
@@ -48,11 +48,11 @@ priority: <1 core: the product doesn't work without it; 2 important; 3 can come 
 ---";
 /// A coding agent cuts an answer that gets too long, so a big product's docs come in parts.
 const IN_PARTS: &str = "Keep one answer under about 8,000 words. Where that doesn't hold all of it, write the overview, which names every feature, the architecture and the core features' specs first, whole, and leave the rest: you're asked for it next. To drop a spec you wrote earlier, return it with nothing between its two lines. End with one line, exactly: LEFT: <the titles of the features whose spec is still to write, separated by ;>, or LEFT: none";
-const REFERENCE_IMAGES: &str = "A feature with screens has a section headed exactly \"## Reference images\": one line per picture its screens are compared with, as `- <path from the project folder> (<kind>): <screen or state>`. The kind is original (a screen of the original it copies: ours must look the same), layout (our own layout, such as a FigCraft render in docs/design: ours must match its places and sizes) or art (our final art: it replaces the layout of the same screen). Where a feature has many screens (a game's), give the folder that holds their pictures on one line instead, each picture named by its screen. Look for them in docs/references, docs/design, capture and reference. List only files and folders that are there; a screen with no picture goes under open points, asking the person for one (a screenshot of the original, or a layout). Each screen's acceptance cases compare ours with its picture.";
+const REFERENCE_IMAGES: &str = "A feature with screens has a section headed exactly \"## Reference images\": one line per picture its screens are compared with, as `- <path from the project folder> (<kind>): <screen or state>`. The kind is original (a screen of the original it copies: ours must look the same), layout (our own layout, such as a FigCraft render in .docs/design: ours must match its places and sizes) or art (our final art: it replaces the layout of the same screen). Where a feature has many screens (a game's), give the folder that holds their pictures on one line instead, each picture named by its screen. Look for them in .docs/references, .docs/design, capture and reference. List only files and folders that are there; a screen with no picture goes under open points, asking the person for one (a screenshot of the original, or a layout). Each screen's acceptance cases compare ours with its picture.";
 /// What a spec says of the server side and of what is kept.
-const ART_AND_MOTION: &str = "A feature with screens also has an art file of its own, docs/art/<slug>.md, never a section of the spec, and looked at as closely as its rules. It lists each picture, icon, model, effect, font and sound it needs (where it shows, its size and its states, and whether the project has it or it has to be made), and each animation and transition (what starts it, what moves, changes or fades, in what order, for how long and how it eases; a time judged from pictures is marked as estimated). What couldn't be seen, as movement from still pictures often can't, goes under open points in that file with what to record. Change that file only when something it lists changes. Its cases go in a case file of their own (visuals.md), one for each thing that can be seen.";
+const ART_AND_MOTION: &str = "A feature with screens also has an art file of its own, .docs/art/<slug>.md, never a section of the spec, and looked at as closely as its rules. It lists each picture, icon, model, effect, font and sound it needs (where it shows, its size and its states, and whether the project has it or it has to be made), and each animation and transition (what starts it, what moves, changes or fades, in what order, for how long and how it eases; a time judged from pictures is marked as estimated). What couldn't be seen, as movement from still pictures often can't, goes under open points in that file with what to record. Change that file only when something it lists changes. Its cases go in a case file of their own (visuals.md), one for each thing that can be seen.";
 
-const SERVER: &str = "A feature that needs a server has a section headed exactly \"## API\": one bullet per operation as `- GET /api/orders/{id}: what it does` (GET, POST, PUT, PATCH or DELETE), and indented under it who may call it, what is sent and what comes back (each field with its type, and which may be missing), the rules the server itself enforces, and each error with its status and when it happens. A feature that keeps anything has a section headed exactly \"## Data\": each table or store, whether it is on the server or on the device, its fields with their types, keys, links to others and limits, and what happens to it when the person comes back, signs out or is offline. The server is ours and is really built: nothing in it is a recorded or made-up answer, and whatever could be cheated with (prices, balances, results, who may see what) is decided there. docs/architecture.md has a place for the server and its database when a spec has an API section. Where nothing needs a server, say so in the overview instead.";
+const SERVER: &str = "A feature that needs a server has a section headed exactly \"## API\": one bullet per operation as `- GET /api/orders/{id}: what it does` (GET, POST, PUT, PATCH or DELETE), and indented under it who may call it, what is sent and what comes back (each field with its type, and which may be missing), the rules the server itself enforces, and each error with its status and when it happens. A feature that keeps anything has a section headed exactly \"## Data\": each table or store, whether it is on the server or on the device, its fields with their types, keys, links to others and limits, and what happens to it when the person comes back, signs out or is offline. The server is ours and is really built: nothing in it is a recorded or made-up answer, and whatever could be cheated with (prices, balances, results, who may see what) is decided there. .docs/architecture.md has a place for the server and its database when a spec has an API section. Where nothing needs a server, say so in the overview instead.";
 /// The same, for what was learned of an original's server.
 const SERVER_SEEN: &str = " Where api.json or data/ is listed below, it is what the original's server and storage were seen to have: base both sections on it and cite the file. For each operation in its \"operations\" list, name it as it's written there in the spec that covers it, beside ours when ours differs, or in the overview when the product leaves it out. What was never seen (what only happens on their server) is our own design, and marked as that.";
 /// For art of our own: what a picture of the original is for.
@@ -132,9 +132,9 @@ impl Source<'_> {
             _ if code => format!(" Read its code with your tools ({}).", way.tools),
             _ => format!(" Read what there is to go by with your tools ({}).", way.tools),
         });
-        let _ = write!(s, " {FILES}\n\nWrite:\n- docs/overview.md: what the product does, for whom, ");
+        let _ = write!(s, " {FILES}\n\nWrite:\n- .docs/overview.md: what the product does, for whom, ");
         s.push_str(if code { "how and where it runs, and its parts." } else { "how and where it is to run, its screens and how a person moves between them." });
-        s.push_str("\n- docs/architecture.md: ");
+        s.push_str("\n- .docs/architecture.md: ");
         s.push_str(if code {
             "how the project is put together, as described at the end."
         } else {
@@ -143,7 +143,7 @@ impl Source<'_> {
         if originals {
             s.push_str(" It's our own: say nothing about how the original is built inside.");
         }
-        s.push_str("\n- docs/specs/<slug>.md, one per feature ");
+        s.push_str("\n- .docs/specs/<slug>.md, one per feature ");
         s.push_str(match (code, originals) {
             (true, false) => "the code already has or the person asked for.",
             (true, true) => "the code already has, what it takes after was seen to do, or the person asked for, the core ones first.",
@@ -167,7 +167,7 @@ impl Source<'_> {
         });
         let _ = write!(
             s,
-            "), reference images, and open points.\n\nIts acceptance cases (steps, expected result, how it's checked) go apart from the spec, in docs/specs/<slug>/cases.md, or in several files of that folder by group when there are many (buttons.md, rules.md, errors.md). One numbered line a case, in whatever language the spec is written; every list line in those files is taken as a case, so write nothing else as a list there, and a feature with no case file is never tested. Write them in detail, each one thing to do and one result to see: every button and control (what pressing it does, and when it can't be pressed), every rule and number (at its limit and just past it), every way it is refused or goes wrong, an empty and a full list, and pressing twice in a row. Each case stands on its own (never \"as above\"): a tester may be given only a few of them. Every case file and heading is tested, so change the case files a feature already has rather than writing new ones beside them, and take cases a spec still has under its own heading out of it.\n\n{REFERENCE_IMAGES}\n\n{ART_AND_MOTION}\n\n{SERVER}{}",
+            "), reference images, and open points.\n\nIts acceptance cases (steps, expected result, how it's checked) go apart from the spec, in .docs/specs/<slug>/cases.md, or in several files of that folder by group when there are many (buttons.md, rules.md, errors.md). One numbered line a case, in whatever language the spec is written; every list line in those files is taken as a case, so write nothing else as a list there, and a feature with no case file is never tested. Write them in detail, each one thing to do and one result to see: every button and control (what pressing it does, and when it can't be pressed), every rule and number (at its limit and just past it), every way it is refused or goes wrong, an empty and a full list, and pressing twice in a row. Each case stands on its own (never \"as above\"): a tester may be given only a few of them. Every case file and heading is tested, so change the case files a feature already has rather than writing new ones beside them, and take cases a spec still has under its own heading out of it.\n\n{REFERENCE_IMAGES}\n\n{ART_AND_MOTION}\n\n{SERVER}{}",
             if originals { SERVER_SEEN } else { "" }
         );
         if m.own_art() {
@@ -202,9 +202,9 @@ impl Source<'_> {
         s.push_str(if m.app_in_root {
             "the project folder"
         } else {
-            "the product's own folder, app/ in the project folder (docs/overview.md is app/docs/overview.md there),"
+            "the product's own folder, app/ in the project folder (.docs/overview.md is app/.docs/overview.md there),"
         });
-        let _ = write!(s, " and stay under docs/. {IN_PARTS}");
+        let _ = write!(s, " and stay under .docs/. {IN_PARTS}");
         s
     }
 
@@ -239,7 +239,7 @@ impl Source<'_> {
         if !code && !originals {
             s.push_str(", something the person asked for that no spec has");
         }
-        s.push_str("), Should fix, and Needs the person (a decision only they can make, or a picture only they can give: a screen with no reference image). Judge docs/architecture.md as the person's own architect would: each part has one job, the uses go one way, nothing is there that no feature needs");
+        s.push_str("), Should fix, and Needs the person (a decision only they can make, or a picture only they can give: a screen with no reference image). Judge .docs/architecture.md as the person's own architect would: each part has one job, the uses go one way, nothing is there that no feature needs");
         if code {
             s.push_str(", and what the code does against it is named as something to put right");
         }
@@ -348,7 +348,7 @@ impl Source<'_> {
     /// How an architecture is written, what the project is built with, and what its code is now.
     fn architecture(&self) -> String {
         let ws = self.ws;
-        let mut s = format!("# How docs/architecture.md is written\n\n{}", architecture::HOW_TO_WRITE);
+        let mut s = format!("# How .docs/architecture.md is written\n\n{}", architecture::HOW_TO_WRITE);
         let stack = Some(ws.manifest.stack.clone()).filter(|s| !s.is_empty());
         let stack = stack.or_else(|| project::first_stack(&KindRegistry::built_in(), ws, self.deep).map(str::to_string));
         if let Some(stack) = stack {
@@ -378,7 +378,7 @@ impl StudyOutcome {
 
 /// The docs the person approved, which a study leaves alone unless it is asked for that one.
 fn approved_docs(ws: &Workspace, plan: &StudyPlan<'_>) -> Vec<String> {
-    let specs = features::list(&ws.app_dir()).into_iter().filter(|f| f.status.agreed()).map(|f| format!("docs/specs/{}.md", f.slug));
+    let specs = features::list(&ws.app_dir()).into_iter().filter(|f| f.status.agreed()).map(|f| format!(".docs/specs/{}.md", f.slug));
     let architecture = (ws.manifest.architecture.is_some() && !plan.architecture).then(|| architecture::FILE.to_string());
     architecture.into_iter().chain(specs).collect()
 }
@@ -399,12 +399,12 @@ fn cut(text: &str, most: usize) -> String {
 /// The overview, the architecture and the specs, for an AI that opens no file.
 fn docs_inline(app: &Path) -> String {
     let specs = features::list(app).into_iter().flat_map(|f| {
-        let cases = features::case_files(&f).into_iter().filter_map(|c| Some(format!("docs/specs/{}/{}", f.slug, c.file_name()?.to_str()?)));
-        let art = features::art_file(&f).map(|_| format!("docs/art/{}.md", f.slug));
-        std::iter::once(format!("docs/specs/{}.md", f.slug)).chain(cases.collect::<Vec<_>>()).chain(art)
+        let cases = features::case_files(&f).into_iter().filter_map(|c| Some(format!(".docs/specs/{}/{}", f.slug, c.file_name()?.to_str()?)));
+        let art = features::art_file(&f).map(|_| format!(".docs/art/{}.md", f.slug));
+        std::iter::once(format!(".docs/specs/{}.md", f.slug)).chain(cases.collect::<Vec<_>>()).chain(art)
     });
     let mut out = String::new();
-    for rel in ["docs/overview.md", architecture::FILE].map(String::from).into_iter().chain(specs) {
+    for rel in [".docs/overview.md", architecture::FILE].map(String::from).into_iter().chain(specs) {
         if let Ok(text) = std::fs::read_to_string(rel_path(app, &rel)) {
             let _ = write!(out, "\n\n## {rel}\n\n{}", text.trim());
         }
@@ -481,17 +481,17 @@ pub fn project_map(app: &Path) -> String {
     for f in &all {
         let _ = writeln!(s, "- {} (`{}`): {:?}", f.title, f.slug, f.status);
     }
-    let designs = std::fs::read_dir(app.join("docs").join("design"))
+    let designs = std::fs::read_dir(app.join(".docs").join("design"))
         .map(|d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "figcraft")).count())
         .unwrap_or(0);
-    let _ = writeln!(s, "\n## Design\n\n- {designs} FigCraft file(s) in docs/design/.");
+    let _ = writeln!(s, "\n## Design\n\n- {designs} FigCraft file(s) in .docs/design/.");
     s
 }
 
-/// Markdown files under `docs/` (two levels), relative to `app`, sorted.
+/// Markdown files under `.docs/` (two levels), relative to `app`, sorted.
 fn docs_in(app: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let mut dirs = vec![app.join("docs")];
+    let mut dirs = vec![app.join(".docs")];
     for _ in 0..3 {
         let mut next = Vec::new();
         for dir in std::mem::take(&mut dirs) {
@@ -513,7 +513,7 @@ fn docs_in(app: &Path) -> Vec<PathBuf> {
 }
 
 /// The files a writer returned, as (path under the app folder, text), whether it named them from
-/// there or from the project folder. Anything outside `docs/`, not Markdown, climbing out with
+/// there or from the project folder. Anything outside `.docs/`, not Markdown, climbing out with
 /// `..`, or under the reviews folder is dropped.
 pub fn returned_files(answer: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -526,7 +526,7 @@ pub fn returned_files(answer: &str) -> Vec<(String, String)> {
         let text = text.strip_prefix('\n').unwrap_or(text);
         let path = path.trim().trim_matches('`').replace('\\', "/");
         let path = path.strip_prefix("app/").unwrap_or(&path).to_string();
-        let safe = path.starts_with("docs/")
+        let safe = path.starts_with(".docs/")
             && path.ends_with(".md")
             && !path.split('/').any(|p| p == ".." || p.is_empty())
             && !path.starts_with(&format!("{REVIEWS_DIR}/"));
@@ -661,7 +661,7 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
         None => None,
     };
     let only_path = match &only {
-        Some(f) => Some(format!("docs/specs/{}.md", f.slug)),
+        Some(f) => Some(format!(".docs/specs/{}.md", f.slug)),
         None => only_architecture.then(|| architecture::FILE.to_string()),
     };
     let scope = match (&only, &only_path) {
@@ -834,14 +834,14 @@ fn study_once(hub: &AiHub, plan: &StudyPlan<'_>, ws: &mut Workspace, cancel: &Ca
     Ok(out)
 }
 
-/// The spec a doc is part of: a case file `docs/specs/<slug>/x.md` and the art file
-/// `docs/art/<slug>.md` go with `docs/specs/<slug>.md`.
+/// The spec a doc is part of: a case file `.docs/specs/<slug>/x.md` and the art file
+/// `.docs/art/<slug>.md` go with `.docs/specs/<slug>.md`.
 fn spec_of(rel: &str) -> String {
-    if let Some(art) = rel.strip_prefix("docs/art/") {
-        return format!("docs/specs/{art}");
+    if let Some(art) = rel.strip_prefix(".docs/art/") {
+        return format!(".docs/specs/{art}");
     }
-    match rel.strip_prefix("docs/specs/").and_then(|r| r.split_once('/')) {
-        Some((slug, _)) => format!("docs/specs/{slug}.md"),
+    match rel.strip_prefix(".docs/specs/").and_then(|r| r.split_once('/')) {
+        Some((slug, _)) => format!(".docs/specs/{slug}.md"),
         None => rel.to_string(),
     }
 }
@@ -857,7 +857,7 @@ fn take_docs(ws: &Workspace, answer: &str, approved: &[String], only: Option<&st
             continue;
         }
         let path = rel_path(&app, &rel);
-        let spec = rel.starts_with("docs/specs/");
+        let spec = rel.starts_with(".docs/specs/");
         // Returned empty: dropped, when it is this study's own draft.
         if text.trim().is_empty() {
             if spec && let Some(at) = out.written.iter().position(|w| w == Path::new(&rel)) {
@@ -905,7 +905,7 @@ fn checked(ws: &Workspace, written: &[PathBuf], deep: bool) -> Vec<String> {
                 _ => {}
             }
         }
-        if rel.starts_with("docs/specs/")
+        if rel.starts_with(".docs/specs/")
             && let Ok(f) = features::read(&rel_path(&app, &rel))
         {
             broken.extend(f.images.iter().filter(|i| !i.exists).map(|i| format!("{rel} lists the picture {}, which isn't there", i.path)));
@@ -949,7 +949,7 @@ fn cited(ws: &Workspace, file: &str, deep: bool) -> Option<String> {
 fn left_out(ws: &Workspace) -> Vec<String> {
     let app = ws.app_dir();
     let specs = features::list(&app).into_iter().map(|f| f.path);
-    let docs: String = specs.chain([rel_path(&app, "docs/overview.md")]).filter_map(|p| std::fs::read_to_string(p).ok()).collect();
+    let docs: String = specs.chain([rel_path(&app, ".docs/overview.md")]).filter_map(|p| std::fs::read_to_string(p).ok()).collect();
     // `/about` isn't named by `/about-us`.
     let named = |what: &str| docs.split(what).skip(1).any(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_'));
     let mut out: Vec<String> = kinds::website::routes(ws)
@@ -1002,12 +1002,12 @@ mod tests {
         std::fs::write(d.path().join("web/server/chat.ts"), "a\nb\nc\n").unwrap();
         let ws = Workspace::create_at(d.path(), "Chat", "A chat", TargetRef::None, Some(product_craft_engine::workspace::ExistingFiles::Edit)).unwrap();
         let f = features::add(d.path(), "Chat", None).unwrap();
-        let body = "\nSee `web/server/chat.ts:2`, (web/server/chat.ts:1-3), web/server/chat.ts:9 and gone.ts:1.\nhttps://example.com:443 and 10:30 aren't citations.\n\n## Reference images\n- docs/design/chat/ (layout): chat\n";
+        let body = "\nSee `web/server/chat.ts:2`, (web/server/chat.ts:1-3), web/server/chat.ts:9 and gone.ts:1.\nhttps://example.com:443 and 10:30 aren't citations.\n\n## Reference images\n- .docs/design/chat/ (layout): chat\n";
         std::fs::write(&f.path, std::fs::read_to_string(&f.path).unwrap() + body).unwrap();
-        let broken = checked(&ws, &[PathBuf::from("docs/specs/chat.md")], false);
+        let broken = checked(&ws, &[PathBuf::from(".docs/specs/chat.md")], false);
         assert_eq!(broken.len(), 3, "{broken:?}");
         assert!(broken[0].contains("chat.ts:9, past its last line (3)") && broken[1].contains("gone.ts:1, a file that isn't there"), "{broken:?}");
-        assert!(broken[2].contains("docs/design/chat/"), "{broken:?}");
+        assert!(broken[2].contains(".docs/design/chat/"), "{broken:?}");
     }
 
     /// Where a stand-in agent run as a child of a test keeps its messages and answers.
@@ -1121,14 +1121,14 @@ mod tests {
             m.likeness = Some(Likeness::OwnArt);
         })
         .unwrap();
-        let first = files(&[("docs/overview.md", OVERVIEW), ("app/docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]);
+        let first = files(&[(".docs/overview.md", OVERVIEW), ("app/.docs/architecture.md", PLANNED), (".docs/specs/cart.md", CART)]);
         let writer = agent(
             d.path(),
             "Writer",
             &[
                 says(&format!("{first}LEFT: Orders"), &[]),
-                says(&format!("{}LEFT: none", files(&[("docs/specs/orders.md", ORDERS)])), &[]),
-                says(&files(&[("docs/specs/cart.md", &format!("{CART}\nIt adds up."))]), &[]),
+                says(&format!("{}LEFT: none", files(&[(".docs/specs/orders.md", ORDERS)])), &[]),
+                says(&files(&[(".docs/specs/cart.md", &format!("{CART}\nIt adds up."))]), &[]),
             ],
         );
         let reviewer = agent(d.path(), "Reviewer", &[says("## Blocking\n- cart.md says nothing.\n\nBLOCKING: 1", &[]), says("BLOCKING: 0", &[])]);
@@ -1140,7 +1140,7 @@ mod tests {
         assert_eq!(out.architecture, ArchitectureStatus::NeedsApproval);
         assert_eq!((ws.manifest.status, ws.manifest.capture_deep), (Status::NeedsYou, Some(false)));
         assert!(ws.manifest.note.contains("docs are ready") && ws.manifest.note.contains("Deep mode"), "it says nothing inside was read: {}", ws.manifest.note);
-        assert!(std::fs::read_to_string(ws.app_dir().join("docs/specs/cart.md")).unwrap().contains("It adds up."));
+        assert!(std::fs::read_to_string(ws.app_dir().join(".docs/specs/cart.md")).unwrap().contains("It adds up."));
 
         let (wrote, reviewed) = (asked(&writer), asked(&reviewer));
         assert_eq!((wrote.len(), reviewed.len()), (3, 2));
@@ -1169,11 +1169,11 @@ mod tests {
         let app = d.path().join("Tea Shop.exe");
         std::fs::write(&app, "closed").unwrap();
         let mut ws = Workspace::create(d.path(), "Tea", "A tea shop", TargetRef::Local { path: app.clone() }).unwrap();
-        let stolen = says(&files(&[("docs/specs/stolen.md", CART)]), &[&app]);
+        let stolen = says(&files(&[(".docs/specs/stolen.md", CART)]), &[&app]);
         let writer = agent(d.path(), "Writer", &[stolen.clone(), stolen]);
         let own = ws.capture_dir().join("README.md");
-        let first = files(&[("docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]);
-        let rest = files(&[("docs/specs/orders.md", ORDERS)]);
+        let first = files(&[(".docs/architecture.md", PLANNED), (".docs/specs/cart.md", CART)]);
+        let rest = files(&[(".docs/specs/orders.md", ORDERS)]);
         let standby = agent(d.path(), "Standby", &[says(&format!("{first}LEFT: Orders"), &[&own]), says(&rest, &[])]);
         let reviewer = agent(d.path(), "Reviewer", &[says("BLOCKING: 0", &[])]);
         let said = Mutex::new(Vec::new());
@@ -1191,9 +1191,9 @@ mod tests {
     fn a_session_that_cant_be_gone_on_with_is_started_over() {
         let d = tempfile::tempdir().unwrap();
         let mut ws = Workspace::create(d.path(), "Tea", "A tea shop", TargetRef::None).unwrap();
-        let first = files(&[("docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]);
+        let first = files(&[(".docs/architecture.md", PLANNED), (".docs/specs/cart.md", CART)]);
         let full = json!({"type": "result", "subtype": "success", "is_error": true, "num_turns": 1, "session_id": "s", "result": "Prompt is too long"});
-        let rest = says(&files(&[("docs/specs/orders.md", ORDERS)]), &[]);
+        let rest = says(&files(&[(".docs/specs/orders.md", ORDERS)]), &[]);
         let writer = agent(d.path(), "Writer", &[says(&format!("{first}LEFT: Orders"), &[]), format!("{full}\n"), rest]);
         let reviewer = agent(d.path(), "Reviewer", &[says("BLOCKING: 0", &[]), says("Fine.", &[])]);
         let hub = hub(d.path(), false);
@@ -1213,7 +1213,7 @@ mod tests {
     fn a_study_starts_from_what_the_last_review_left() {
         let d = tempfile::tempdir().unwrap();
         let mut ws = Workspace::create(d.path(), "Tea", "A tea shop", TargetRef::None).unwrap();
-        let docs = says(&files(&[("docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]), &[]);
+        let docs = says(&files(&[(".docs/architecture.md", PLANNED), (".docs/specs/cart.md", CART)]), &[]);
         let writer = agent(d.path(), "Writer", &[docs.clone(), docs.clone(), docs]);
         let reviewer = agent(d.path(), "Reviewer", &[says("cart.md says nothing.\n\nBLOCKING: 1", &[]), says("BLOCKING: 0", &[]), says("BLOCKING: 0", &[])]);
         let (hub, plan) = (hub(d.path(), false), StudyPlan { rounds: 1, ..plan(&writer, &reviewer) });
@@ -1240,7 +1240,7 @@ mod tests {
             std::fs::write(&file, "src/main.rs:1: fn main").unwrap();
             file
         };
-        let docs = files(&[("docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]);
+        let docs = files(&[(".docs/architecture.md", PLANNED), (".docs/specs/cart.md", CART)]);
         for (session, allowed) in [("own", true), ("another", false)] {
             let mut ws = Workspace::create(d.path(), session, "A tea shop", TargetRef::Local { path: app.clone() }).unwrap();
             let named = json!({"type": "system", "subtype": "init", "session_id": "own"});
@@ -1259,7 +1259,7 @@ mod tests {
         let used = json!({"choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 1000}});
         let reads = json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": "build_file_read", "arguments": "{\"path\": \"capture/README.md\"}"}}]}, "finish_reason": "tool_calls"}]});
         let says = |text: &str| json!({"choices": [{"delta": {"content": text}, "finish_reason": "stop"}]});
-        let docs = files(&[("docs/architecture.md", PLANNED), ("docs/specs/cart.md", CART)]);
+        let docs = files(&[(".docs/architecture.md", PLANNED), (".docs/specs/cart.md", CART)]);
         let answers = [reads, says(&docs), says("BLOCKING: 0")].map(|a| (200, "text/event-stream", crate::tests::chat_sse(&[a, used.clone()])));
         let (url, seen) = crate::tests::mock(answers.to_vec());
 
@@ -1353,9 +1353,9 @@ mod tests {
         assert!(write.contains("https://tea.test") && write.contains("what it takes after was seen to do"), "{write}");
         let shot = "capture/others/1-tea-test/screenshot-1440.png";
         let spec = format!("{CART}\n\n## Reference images\n- {shot} (layout): the cart");
-        product_craft_platform::write_atomic(&rel_path(&folder, "docs/specs/cart.md"), spec.as_bytes()).unwrap();
+        product_craft_platform::write_atomic(&rel_path(&folder, ".docs/specs/cart.md"), spec.as_bytes()).unwrap();
         product_craft_platform::write_atomic(&rel_path(&folder, shot), b"png").unwrap();
-        let broken = checked(&mine, &[PathBuf::from("docs/specs/cart.md")], false);
+        let broken = checked(&mine, &[PathBuf::from(".docs/specs/cart.md")], false);
         assert!(broken.len() == 1 && broken[0].contains("its own layout and look"), "{broken:?}");
 
         let app = d.path().join("Tea Shop");
@@ -1375,8 +1375,8 @@ mod tests {
         let ws = Workspace::create(d.path(), "Caves", "Like this", TargetRef::Local { path: game.clone() }).unwrap();
         let (own, full) = ("Config/Player Speed.ini", game.join("Config").join("Player Speed.ini"));
         let spec = format!("{CART}\nWalks at 4 (`{own}:1`, `{}:1`), past the end `{own}:9`.", full.display());
-        product_craft_platform::write_atomic(&rel_path(&ws.app_dir(), "docs/specs/cart.md"), spec.as_bytes()).unwrap();
-        let written = [PathBuf::from("docs/specs/cart.md")];
+        product_craft_platform::write_atomic(&rel_path(&ws.app_dir(), ".docs/specs/cart.md"), spec.as_bytes()).unwrap();
+        let written = [PathBuf::from(".docs/specs/cart.md")];
         let deep = checked(&ws, &written, true);
         assert!(deep.len() == 1 && deep[0].contains("past its last line (1)"), "{deep:?}");
         assert_eq!(checked(&ws, &written, false).len(), 3);
@@ -1384,7 +1384,7 @@ mod tests {
         std::fs::create_dir_all(ws.capture_dir()).unwrap();
         let routes = json!([{"path": "/about", "slug": "about", "url": "u"}, {"path": "/tea/green", "slug": "tea-green", "url": "u"}]);
         std::fs::write(ws.capture_dir().join(kinds::website::ROUTES_FILE), routes.to_string()).unwrap();
-        let overview = rel_path(&ws.app_dir(), "docs/overview.md");
+        let overview = rel_path(&ws.app_dir(), ".docs/overview.md");
         std::fs::write(&overview, "Pages: /about-us, and capture/routes/tea-green/.").unwrap();
         let left = left_out(&ws);
         assert!(left.len() == 1 && left[0].contains("page /about "), "{left:?}");
@@ -1412,18 +1412,18 @@ mod tests {
         let ws = Workspace::create(d.path(), "Shop", "A shop", TargetRef::None).unwrap();
         features::add(&ws.app_dir(), "Mine", None).unwrap();
         let mut out = StudyOutcome::new(&ws, None);
-        assert!(take_docs(&ws, &files(&[("docs/specs/cart.md", CART), ("docs/specs/orders.md", ORDERS)]), &[], None, &mut out).unwrap());
-        let answer = "=== FILE: docs/specs/cart.md\n=== END\n=== FILE: docs/specs/mine.md\n=== END\n=== FILE: docs/overview.md\n# Shop\nLEFT: none";
+        assert!(take_docs(&ws, &files(&[(".docs/specs/cart.md", CART), (".docs/specs/orders.md", ORDERS)]), &[], None, &mut out).unwrap());
+        let answer = "=== FILE: .docs/specs/cart.md\n=== END\n=== FILE: .docs/specs/mine.md\n=== END\n=== FILE: .docs/overview.md\n# Shop\nLEFT: none";
         assert!(take_docs(&ws, answer, &[], None, &mut out).unwrap());
         assert_eq!(features::list(&ws.app_dir()).iter().map(|f| f.slug.clone()).collect::<Vec<_>>(), ["mine", "orders"]);
-        assert_eq!(std::fs::read_to_string(rel_path(&ws.app_dir(), "docs/overview.md")).unwrap(), "# Shop\n");
+        assert_eq!(std::fs::read_to_string(rel_path(&ws.app_dir(), ".docs/overview.md")).unwrap(), "# Shop\n");
         // A case file goes with its spec: written with it, left alone when the person approved it.
-        let cases = files(&[("docs/specs/orders/cases.md", "1. It lists them.")]);
-        assert!(!take_docs(&ws, &cases, &["docs/specs/orders.md".into()], None, &mut out).unwrap());
-        assert!(take_docs(&ws, &cases, &[], Some("docs/specs/orders.md"), &mut out).unwrap());
-        assert_eq!(std::fs::read_to_string(rel_path(&ws.app_dir(), "docs/specs/orders/cases.md")).unwrap(), "1. It lists them.\n");
-        assert!(take_docs(&ws, &files(&[("docs/art/orders.md", "- a row icon")]), &[], Some("docs/specs/orders.md"), &mut out).unwrap());
-        assert!(!take_docs(&ws, &files(&[("docs/art/cart.md", "- x")]), &[], Some("docs/specs/orders.md"), &mut out).unwrap());
+        let cases = files(&[(".docs/specs/orders/cases.md", "1. It lists them.")]);
+        assert!(!take_docs(&ws, &cases, &[".docs/specs/orders.md".into()], None, &mut out).unwrap());
+        assert!(take_docs(&ws, &cases, &[], Some(".docs/specs/orders.md"), &mut out).unwrap());
+        assert_eq!(std::fs::read_to_string(rel_path(&ws.app_dir(), ".docs/specs/orders/cases.md")).unwrap(), "1. It lists them.\n");
+        assert!(take_docs(&ws, &files(&[(".docs/art/orders.md", "- a row icon")]), &[], Some(".docs/specs/orders.md"), &mut out).unwrap());
+        assert!(!take_docs(&ws, &files(&[(".docs/art/cart.md", "- x")]), &[], Some(".docs/specs/orders.md"), &mut out).unwrap());
     }
 
     /// An approved architecture is left alone, and what it leaves out of the code is found by a
@@ -1465,10 +1465,10 @@ mod tests {
 
     #[test]
     fn only_markdown_under_docs_is_taken_from_a_writers_answer() {
-        let answer = "Here they are.\n=== FILE: docs/overview.md\n# Tổng quan\nText\n=== END\n=== FILE: web/server/app.ts\nhack\n=== END\n=== FILE: docs/../AGENTS.md\nx\n=== END\n=== FILE: docs/reviews/round-1.md\nfake\n=== END\r\n=== FILE: `docs/specs/chat.md`\r\n---\r\nfeature: Chat\r\n---\r\n=== END\n";
+        let answer = "Here they are.\n=== FILE: .docs/overview.md\n# Tổng quan\nText\n=== END\n=== FILE: web/server/app.ts\nhack\n=== END\n=== FILE: .docs/../AGENTS.md\nx\n=== END\n=== FILE: .docs/reviews/round-1.md\nfake\n=== END\r\n=== FILE: `.docs/specs/chat.md`\r\n---\r\nfeature: Chat\r\n---\r\n=== END\n";
         let files = returned_files(answer);
         let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
-        assert_eq!(paths, ["docs/overview.md", "docs/specs/chat.md"]);
+        assert_eq!(paths, [".docs/overview.md", ".docs/specs/chat.md"]);
         assert_eq!(files[0].1, "# Tổng quan\nText\n");
     }
 
@@ -1495,6 +1495,6 @@ mod tests {
         std::fs::write(d.path().join("web").join("package.json"), "{}").unwrap();
         features::add(d.path(), "Chat", None).unwrap();
         let map = project_map(d.path());
-        assert!(map.contains("`web/`: Node.js") && map.contains("docs/specs/chat.md") && map.contains("Chat (`chat`)"), "{map}");
+        assert!(map.contains("`web/`: Node.js") && map.contains(".docs/specs/chat.md") && map.contains("Chat (`chat`)"), "{map}");
     }
 }

@@ -2,7 +2,7 @@
 //! development, then tested on a real device. What only works where it's built isn't a product yet.
 //!
 //! A release is a folder, `releases/<name>/` in the app's folder, which its builder fills and git
-//! leaves out, and a record that goes with the project, `docs/releases/<name>.md`:
+//! leaves out, and a record that goes with the project, `.docs/releases/<name>.md`:
 //!
 //! ```text
 //! ---
@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Where the records are, under the app's folder.
-pub const RECORDS_DIR: &str = "docs/releases";
+pub const RECORDS_DIR: &str = ".docs/releases";
 /// Where the files are, under the app's folder.
 pub const FILES_DIR: &str = "releases";
 

@@ -1,6 +1,6 @@
 //! A project's features in its Features tab: one row each with where it stands, the one thing to do
 //! next (approve, study, build), who builds it, its last build and its review. The same rows as
-//! `docs/PLAN.md`, read from the specs.
+//! `.docs/feature-status.md`, read from the specs.
 
 use crate::docs_view::{DocRow, status_word};
 use crate::i18n::{tr, trf};

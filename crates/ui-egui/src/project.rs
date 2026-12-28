@@ -1180,7 +1180,7 @@ pub struct Facts {
     pub docs: Vec<crate::docs_view::DocRow>,
     /// Its features, from their specs.
     pub features: Vec<features::Feature>,
-    /// Its design in docs/design, which FigCraft opens; the folder when it holds more than one.
+    /// Its design in .docs/design, which FigCraft opens; the folder when it holds more than one.
     pub design: Option<PathBuf>,
     /// How many features' screens are still to be drawn.
     pub undrawn: usize,
@@ -1220,7 +1220,7 @@ impl Facts {
             },
             architecture: product_craft_engine::architecture::standing(ws),
             release: crate::release_view::Newest::read(&dir),
-            design: design::file(&dir, None).unwrap_or_else(|_| Some(dir.join("docs").join("design"))),
+            design: design::file(&dir, None).unwrap_or_else(|_| Some(dir.join(".docs").join("design"))),
             undrawn: design::undrawn(&dir).len(),
             parts: if ws.manifest.target == TargetRef::None { product_craft_engine::outputs::runnable_parts(&dir) } else { Vec::new() },
             docs_pending: docs_first && !features.iter().any(|f| f.status.agreed()),

@@ -4,7 +4,7 @@
 //! missing, and a new site ready once it built.
 //!
 //! Where the person asked for something to differ from the original, the builder says so in
-//! `docs/differences.json` beside the app's other docs, quoting them. The quote has to be in what they wrote, so a builder can't
+//! `.docs/differences.json` beside the app's other docs, quoting them. The quote has to be in what they wrote, so a builder can't
 //! excuse its own mistake.
 
 use super::website::{Route, design_values, missing_colours, open_and_capture, read_json, words};
@@ -291,7 +291,7 @@ pub(super) struct Asked {
 }
 
 /// The builder's record of what the person asked to differ, in the app folder.
-pub const DIFFERENCES_FILE: &str = "docs/differences.json";
+pub const DIFFERENCES_FILE: &str = ".docs/differences.json";
 const MAX_DIFFERENCES_BYTES: u64 = 64 * 1024;
 
 /// Everything the person wrote in this project: the request, their messages and their answers.
@@ -688,7 +688,7 @@ mod tests {
     fn a_difference_counts_only_when_the_person_wrote_it() {
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Tea", "Clone this site but  make the buttons blue", TargetRef::None).unwrap();
-        std::fs::create_dir_all(ws.app_dir().join("docs")).unwrap();
+        std::fs::create_dir_all(ws.app_dir().join(".docs")).unwrap();
         let record = |asked: &str| std::fs::write(ws.app_dir().join(DIFFERENCES_FILE), json!([{"what": "colors", "asked": asked}]).to_string()).unwrap();
         record("Make the buttons blue");
         let asked = Asked::read(&ws);

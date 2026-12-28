@@ -1,10 +1,10 @@
 //! A feature's test: what the tester checks after a build, and the report and evidence it leaves
-//! in `docs/tests/runs/<when>-<feature>/` (`report.md`, `logs/`, `shots/`).
+//! in `.docs/tests/runs/<when>-<feature>/` (`report.md`, `logs/`, `shots/`).
 //!
 //! It checks, case by case:
 //! - the project's own tests (each part's, as the build check runs them);
 //! - each reference picture against our picture of the same screen, saved by the build at
-//!   `docs/tests/shots/<feature>/<the picture's name>`: an original's screen must look the same,
+//!   `.docs/tests/shots/<feature>/<the picture's name>`: an original's screen must look the same,
 //!   our art nearly so, our layout in where things are;
 //! - each acceptance case, run by an AI tester from outside, as a person would: it starts and
 //!   opens what was built, clicks through it and takes pictures, with only the tools that do that
@@ -55,8 +55,8 @@ pub struct Tried {
 }
 
 /// Where the build saves our pictures of a feature's screens, under the app's folder.
-pub const SHOTS_DIR: &str = "docs/tests/shots";
-const RUNS_DIR: &str = "docs/tests/runs";
+pub const SHOTS_DIR: &str = ".docs/tests/shots";
+const RUNS_DIR: &str = ".docs/tests/runs";
 /// Both pictures are brought to this size before they're compared.
 const COMPARE: (u32, u32) = (640, 360);
 
@@ -434,7 +434,7 @@ fn report(app: &Path, feature: &Feature, place: Place<'_>, on: &str, cases: &[Ca
         Place::Release(r) => format!("release {}", r.name),
     };
     let mut s = format!(
-        "# Test: {}\n\n- Spec: docs/specs/{}.md\n- When: {date} {time} UTC\n- Last build: {}\n- Tested: {what}\n- On: {}\n- Result: **{}**: {summary}\n\n",
+        "# Test: {}\n\n- Spec: .docs/specs/{}.md\n- When: {date} {time} UTC\n- Last build: {}\n- Tested: {what}\n- On: {}\n- Result: **{}**: {summary}\n\n",
         feature.title,
         feature.slug,
         feature.last_build.as_deref().unwrap_or("-"),
@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn a_picture_like_its_reference_passes_one_unlike_fails_and_a_missing_one_is_not_checked() {
         let d = tempfile::tempdir().unwrap();
-        let refs = d.path().join("docs/references/chat");
+        let refs = d.path().join(".docs/references/chat");
         png(&refs.join("home.png"), [30, 40, 60], Some([240, 240, 240]));
         png(&refs.join("settings.png"), [30, 40, 60], None);
         png(&refs.join("about.png"), [10, 10, 10], None);
@@ -751,7 +751,7 @@ mod tests {
         png(&shots.join("home.png"), [30, 40, 60], Some([240, 240, 240]));
         png(&shots.join("settings.png"), [250, 250, 250], None);
         let kinds = |name: &str| {
-            let image = RefImage { path: "docs/references/chat/".into(), kind: RefKind::Original, screen: String::new(), exists: true, files: 3 };
+            let image = RefImage { path: ".docs/references/chat/".into(), kind: RefKind::Original, screen: String::new(), exists: true, files: 3 };
             let (theirs, n) = pictures_of(d.path(), &image).into_iter().find(|(_, n)| n == name).unwrap();
             (likeness(&shots.join(&n), &theirs, RefKind::Original), theirs)
         };
@@ -832,13 +832,13 @@ mod tests {
     fn the_testers_pass_counts_only_with_evidence_that_is_there() {
         let d = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        png(&d.path().join("docs/tests/runs/r/shots/A1-1.png"), [1, 2, 3], None);
+        png(&d.path().join(".docs/tests/runs/r/shots/A1-1.png"), [1, 2, 3], None);
         png(&outside.path().join("x.png"), [1, 2, 3], None);
-        let shot = d.path().join("docs/tests/runs/r/shots/A1-1.png").display().to_string().replace('\\', "/");
+        let shot = d.path().join(".docs/tests/runs/r/shots/A1-1.png").display().to_string().replace('\\', "/");
         let away = outside.path().join("x.png").display().to_string().replace('\\', "/");
         let text = format!(
             "I ran them.\n=== RESULTS\n[{{\"id\":\"A1\",\"status\":\"passed\",\"steps\":[\"open\"],\"actual\":\"it shows\",\"evidence\":[\"{shot}\"]}},\
-             {{\"id\":\"A2\",\"status\":\"passed\",\"actual\":\"fine\",\"evidence\":[\"docs/none.png\",\"{away}\",\"ev_0000000000000000\"]}},\
+             {{\"id\":\"A2\",\"status\":\"passed\",\"actual\":\"fine\",\"evidence\":[\".docs/none.png\",\"{away}\",\"ev_0000000000000000\"]}},\
              {{\"id\":\"a3\",\"status\":\"failed\",\"actual\":\"no button\"}}]\n=== END\nbye"
         );
         let found = results(&text).expect("results are read");
@@ -858,7 +858,7 @@ mod tests {
         };
         let (a1, a2, a3) = (judge("A1"), judge("A2"), judge("A3"));
         assert_eq!(a1.status, CaseStatus::Passed);
-        assert_eq!(a1.evidence, ["docs/tests/runs/r/shots/A1-1.png"]);
+        assert_eq!(a1.evidence, [".docs/tests/runs/r/shots/A1-1.png"]);
         assert_eq!(a2.status, CaseStatus::Unmeasured, "a missing file, one outside the project and an unknown record are no evidence");
         assert!(a2.evidence.is_empty());
         assert_eq!(a3.status, CaseStatus::Failed);

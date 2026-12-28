@@ -1225,7 +1225,7 @@ mod tests {
         assert!(!folder_is_empty(&ws.app_dir()));
         // A studied project has its docs, and what is kept out of git, before any code.
         let studied = d.path().join("studied");
-        std::fs::create_dir_all(studied.join("docs").join("specs")).unwrap();
+        std::fs::create_dir_all(studied.join(".docs").join("specs")).unwrap();
         std::fs::write(studied.join(".gitignore"), "/Original/\n").unwrap();
         assert!(folder_is_empty(&studied));
         assert!(!missing_site_note("app/", false).contains("has no files"));

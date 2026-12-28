@@ -78,8 +78,8 @@ impl Shop {
         let mut ws = Workspace::create(dir.path(), "Shop", "A shop", TargetRef::None).unwrap();
         ws.manifest.stack = "Scripted stack".into();
         ws.save().unwrap();
-        std::fs::create_dir_all(ws.app_dir().join("docs")).unwrap();
-        std::fs::write(ws.app_dir().join("docs").join("architecture.md"), ARCHITECTURE).unwrap();
+        std::fs::create_dir_all(ws.app_dir().join(".docs")).unwrap();
+        std::fs::write(ws.app_dir().join(".docs").join("architecture.md"), ARCHITECTURE).unwrap();
         architecture::approve(&mut ws, None).unwrap();
         let cart = features::add(&ws.app_dir(), "Cart", None).unwrap();
         features::set_status(&cart, FeatureStatus::Building, false).unwrap();
@@ -127,7 +127,7 @@ fn says(answers: &[&'static str]) -> Box<dyn Reads> {
 fn a_build_that_needs_another_architecture_stops_until_the_person_answers() {
     let mut shop = Shop::new();
     let change = "# Keep the cart in a store\n\nEvery page shows it.\n\n## Libraries\n- zustand: the cart\n";
-    let (stopped, _) = shop.run(Some("Build the cart"), &[("docs/architecture-changes/cart.md", change)], says(&[]));
+    let (stopped, _) = shop.run(Some("Build the cart"), &[(".docs/architecture-changes/cart.md", change)], says(&[]));
     assert!(stopped.unwrap().contains("Keep the cart in a store"), "not a failure: what is queued behind it goes on");
     assert_eq!((shop.cart().status, shop.ws.manifest.status), (FeatureStatus::Blocked, Status::NeedsYou));
     assert!(shop.ws.manifest.checks.is_empty(), "there's nothing to check yet");
@@ -176,7 +176,7 @@ fn no_run_starts_before_the_docs_that_come_first_are_approved() {
 fn an_architecture_its_builder_rewrote_is_left_to_the_person() {
     let mut shop = Shop::new();
     let rewritten = ARCHITECTURE.replace("Uses: nothing", "Uses: everything");
-    let (stopped, asked) = shop.run(Some("Build the cart"), &[("docs/architecture.md", rewritten.leak())], says(&["BLOCKING: 0"]));
+    let (stopped, asked) = shop.run(Some("Build the cart"), &[(".docs/architecture.md", rewritten.leak())], says(&["BLOCKING: 0"]));
     assert_eq!(asked.len(), 1, "no builder can put it right: {asked:?}");
     let next = stopped.unwrap_err().remediation.unwrap();
     assert!(next.contains("approve it as it is now"), "{next}");

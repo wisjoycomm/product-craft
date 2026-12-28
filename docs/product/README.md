@@ -56,7 +56,7 @@ already stays as it is.
   in its spec: `- <path> (original|layout|art): <screen>`. A copy is compared with the original's
   screenshots; a product of our own with its layout (a FigCraft render) and, once there, its final
   art, which replaces the layout. Updating the layout or art means replacing the picture at the same
-  path, so the spec keeps comparing against the current one. The Features tab and `docs/PLAN.md`
+  path, so the spec keeps comparing against the current one. The Features tab and `.docs/feature-status.md`
   show how many pictures each feature has and which are missing.
 
 ## FigCraft
@@ -66,7 +66,7 @@ When it is installed, its command line is enough to draw a project's screens and
 pictures:
 
 - **Draw the screens** (`project_design_draw`): an AI that can only read returns each screen its spec
-  names as an SVG, and FigCraft puts them in the project's `docs/design/screens.figcraft`, a page per
+  names as an SVG, and FigCraft puts them in the project's `.docs/design/screens.figcraft`, a page per
   feature. The **Flow** page has a live copy of every screen and an arrow from what is pressed to the
   screen it leads to, so the whole product can be clicked through before anything is built. A program
   checks that the words fit where they stand, and sends what doesn't back to the AI once.
@@ -96,7 +96,7 @@ reference picture for a test, run `figcraft-cli render <file>.figcraft -o <file>
 
 ## The architecture is approved too
 
-`docs/architecture.md` in the project says how it is put together: its parts, which part may use
+`.docs/architecture.md` in the project says how it is put together: its parts, which part may use
 which, and the libraries it ships with. The study writes it; the person reads it in the Docs tab and
 approves it, and no feature is built before that. Then every build is held to it, whichever AI does
 the work:
@@ -104,7 +104,7 @@ the work:
 - After each build a program checks that every code file is in one of its parts, that no part uses one
   it may not, and that no library was added. What it can't read (for now: what C#, Go, Java, Kotlin
   or Dart files use) it says, and the review reads that instead.
-- A builder that needs something outside it writes `docs/architecture-changes/<feature>.md` and stops.
+- A builder that needs something outside it writes `.docs/architecture-changes/<feature>.md` and stops.
   The person accepts or refuses it on a card, and that feature goes on with the answer; the others
   don't wait.
 - What the code already does against it when it is approved is shown first and accepted with it. Only
@@ -113,7 +113,7 @@ the work:
   new one or puts the approved one back.
 
 Once a build works, an AI other than its builder (the **reviewer** work below, else any other) reads
-what it changed and writes `docs/reviews/<feature>-build-<n>.md`. What has to be fixed goes back to
+what it changed and writes `.docs/reviews/<feature>-build-<n>.md`. What has to be fixed goes back to
 the builder twice at most; after that the feature is `failing` and says why. With no other AI at hand
 the builder reads its own work in a fresh session, and the report says so. When nobody can read it, the
 feature stays `built` and can't be `done` until someone has: press **Review**, or **It's fine**
@@ -193,13 +193,13 @@ names the computer, OS, git commit and app version.
 - Reports are committed with the project, so another computer or a reviewer sees the same run.
 
 `project_feature_test` (the **Test** button on a built feature) writes this run to
-`docs/tests/runs/<date-time>-<feature>/` for one feature, and a build that ends ready runs it by
+`.docs/tests/runs/<date-time>-<feature>/` for one feature, and a build that ends ready runs it by
 itself. It checks the project's own tests and each reference picture against ours of the same
-screen (saved by the build in `docs/tests/shots/<feature>/`), with a bar by kind: original 90%, art
+screen (saved by the build in `.docs/tests/shots/<feature>/`), with a bar by kind: original 90%, art
 85%, layout 70%. A built feature is `done` only when every case was checked and passed, and its review
 passed.
 
-A feature's acceptance cases are in its own folder beside its spec, `docs/specs/<feature>/*.md`,
+A feature's acceptance cases are in its own folder beside its spec, `.docs/specs/<feature>/*.md`,
 one numbered line each, in as many files as suit it (a spec's own `Acceptance cases` heading is still
 read). A tester is given twelve at a time, and only those.
 
@@ -216,7 +216,7 @@ A feature that is `done` works in development. What people get is a release, and
 
 - **Make a release** (`project_release_make`) has the AI that builds and deploys make what people are
   given from the features that passed: a program, a phone app or a website's pages. It goes in
-  `releases/<name>/` in the app's folder, which git leaves out. `docs/releases/<name>.md` records its
+  `releases/<name>/` in the app's folder, which git leaves out. `.docs/releases/<name>.md` records its
   commit, its features, and each file's size and SHA-256.
 - It is refused while something built hasn't passed its test, since people would get that too.
 - It isn't ready with a key, a `.env` file or one of the original's own files in it. A program checks

@@ -392,13 +392,13 @@ fn approved_by_the_person(ws: &Workspace, p: &Path) -> Option<String> {
     }
     if let Some(f) = crate::architecture::compared_with(ws, p) {
         return Some(format!(
-            "The screens of docs/specs/{}.md are compared with these pictures, so a build doesn't change them. Save your own pictures in docs/tests/shots/{}/.",
+            "The screens of .docs/specs/{}.md are compared with these pictures, so a build doesn't change them. Save your own pictures in .docs/tests/shots/{}/.",
             f.slug, f.slug
         ));
     }
     let f = crate::architecture::approved_spec(ws, p)?;
     Some(format!(
-        "The person approved docs/specs/{}.md, and the feature is tested against it, so a build doesn't change it. When it's wrong, say what and why in your reply: the person sends it back to study.",
+        "The person approved .docs/specs/{}.md, and the feature is tested against it, so a build doesn't change it. When it's wrong, say what and why in your reply: the person sends it back to study.",
         f.slug
     ))
 }

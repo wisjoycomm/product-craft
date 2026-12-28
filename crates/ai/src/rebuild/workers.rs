@@ -242,9 +242,9 @@ mod tests {
     fn a_feature_built_again_is_told_what_was_wrong_with_it() {
         let d = tempfile::tempdir().unwrap();
         let mut f = features::add(d.path(), "Export", None).unwrap();
-        f.last_test = Some("2026-12-23 · passed: 3 passed · docs/tests/runs/dev/report.md".into());
+        f.last_test = Some("2026-12-23 · passed: 3 passed · .docs/tests/runs/dev/report.md".into());
         assert!(!build_request(&f).contains("report.md"), "nothing was wrong");
-        f.last_release_test = Some("2026-12-23 · failed on a phone: 0 passed, 1 failed · docs/tests/runs/phone/report.md".into());
+        f.last_release_test = Some("2026-12-23 · failed on a phone: 0 passed, 1 failed · .docs/tests/runs/phone/report.md".into());
         let asked = build_request(&f);
         assert!(asked.contains("runs/phone/report.md") && !asked.contains("runs/dev/report.md"), "{asked}");
     }

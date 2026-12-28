@@ -1,4 +1,4 @@
-//! A project's design: a FigCraft file in `docs/design` with one page per feature, each screen a
+//! A project's design: a FigCraft file in `.docs/design` with one page per feature, each screen a
 //! component on it, and a "Flow" page with a live copy of every screen and an arrow from what is
 //! pressed to the screen it leads to. An AI draws the screens as SVG (`crates/ai`), FigCraft's
 //! command line puts them in the file, and the person changes what they like in FigCraft. Its
@@ -15,9 +15,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const DIR: &str = "docs/design";
+pub const DIR: &str = ".docs/design";
 /// Which screen leads where, one line each: the Flow page is drawn from it.
-pub const FLOW: &str = "docs/design/flow.md";
+pub const FLOW: &str = ".docs/design/flow.md";
 /// What [`FLOW`] says of a feature that works without one.
 const NO_SCREEN: &str = "It has no screen of its own.";
 /// Files FigCraft opens as a design.
@@ -91,11 +91,11 @@ pub fn needs_figcraft(settings: &Settings) -> Result<PathBuf, ToolError> {
     })
 }
 
-/// The project's design: `named` (a path from the app's folder), else the one in `docs/design`.
+/// The project's design: `named` (a path from the app's folder), else the one in `.docs/design`.
 pub fn file(app: &Path, named: Option<&str>) -> Result<Option<PathBuf>, ToolError> {
     if let Some(f) = named.map(str::trim).filter(|f| !f.is_empty()) {
         if f.contains("..") || Path::new(f).is_absolute() {
-            return Err(ToolError::invalid("file is a path inside the project folder, like docs/design/app.figcraft."));
+            return Err(ToolError::invalid("file is a path inside the project folder, like .docs/design/app.figcraft."));
         }
         let file = app.join(f);
         return if file.is_file() { Ok(Some(file)) } else { Err(ToolError::new(ErrorCode::NotFound, format!("{} isn't there.", file.display()))) };
@@ -104,15 +104,15 @@ pub fn file(app: &Path, named: Option<&str>) -> Result<Option<PathBuf>, ToolErro
     let mut found: Vec<PathBuf> = std::fs::read_dir(dir(app)).into_iter().flatten().flatten().map(|e| e.path()).filter(is_design).collect();
     match found.len() {
         0 | 1 => Ok(found.pop()),
-        _ => Err(ToolError::invalid("docs/design holds more than one design: say which with file.")),
+        _ => Err(ToolError::invalid(".docs/design holds more than one design: say which with file.")),
     }
 }
 
 fn dir(app: &Path) -> PathBuf {
-    app.join("docs").join("design")
+    app.join(".docs").join("design")
 }
 
-/// One FigCraft command, which may touch only `docs/design`.
+/// One FigCraft command, which may touch only `.docs/design`.
 fn command(cli: &Path, app: &Path, args: &[&std::ffi::OsStr]) -> Result<product_craft_platform::process::Output, ToolError> {
     let dir = dir(app);
     std::fs::create_dir_all(&dir).map_err(|e| ToolError::io(dir.display(), e))?;
@@ -353,7 +353,7 @@ pub fn draw(cli: &Path, app: &Path, feature: &Feature, screens: &[Screen], leads
     let old = file(app, None)?;
     if let Some(f) = old.as_ref().filter(|f| f.extension().is_none_or(|x| !x.eq_ignore_ascii_case("figcraft"))) {
         return Err(ToolError::invalid(format!("The design is {}, which can't hold everything that is drawn.", f.display()))
-            .with_remediation("Open it in FigCraft, save it as a .figcraft file in docs/design, and take the other one away."));
+            .with_remediation("Open it in FigCraft, save it as a .figcraft file in .docs/design, and take the other one away."));
     }
     let to = old.clone().unwrap_or_else(|| dir(app).join(NEW_FILE));
     let pages = match &old {
@@ -521,7 +521,7 @@ fn size(svg: &str, attribute: &str, in_box: usize) -> f64 {
     own.or_else(|| value("viewBox")?.split([' ', ',']).filter(|n| !n.is_empty()).nth(in_box)?.parse().ok()).unwrap_or(400.0)
 }
 
-/// Export each screen on `page` of the design as a picture into `docs/design/<feature>/`, with its
+/// Export each screen on `page` of the design as a picture into `.docs/design/<feature>/`, with its
 /// places, sizes and words in `layout.md` beside them, and list that folder under the spec's
 /// Reference images. Pictures an earlier export made of screens since renamed or removed go; any
 /// other file the person keeps there stays, and an export that fails changes nothing.

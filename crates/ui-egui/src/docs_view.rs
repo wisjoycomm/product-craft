@@ -29,7 +29,7 @@ pub struct DocView {
 
 /// The docs in `app_dir`, in reading order: overview, architecture, the plan, other docs, specs, reviews.
 pub fn rows(app_dir: &Path) -> Vec<DocRow> {
-    let docs = app_dir.join("docs");
+    let docs = app_dir.join(".docs");
     let plain = |p: PathBuf| {
         let title = p.file_stem().map(|s| s.to_string_lossy().replace('-', " ")).unwrap_or_default();
         DocRow { path: p, title, feature: None }
@@ -45,7 +45,7 @@ pub fn rows(app_dir: &Path) -> Vec<DocRow> {
     top.sort_by_key(|p| match p.file_stem().and_then(|s| s.to_str()) {
         Some("overview") => 0,
         Some("architecture") => 1,
-        Some("PLAN") => 2,
+        Some("feature-status") => 2,
         _ => 3,
     });
     let mut out: Vec<DocRow> = top.into_iter().map(plain).collect();
@@ -76,7 +76,7 @@ pub(crate) fn status_word(s: FeatureStatus) -> String {
     }
 }
 
-/// The tree of docs, folder by folder (`docs`, `docs/specs`, `docs/reviews`), and the open
+/// The tree of docs, folder by folder (`.docs`, `.docs/specs`, `.docs/reviews`), and the open
 /// doc beside it: the project's Docs tab.
 pub fn tab(app: &mut CraftApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
@@ -357,13 +357,13 @@ mod tests {
     #[test]
     fn docs_read_overview_first_then_specs_then_the_newest_review() {
         let d = tempfile::tempdir().unwrap();
-        let docs = d.path().join("docs");
+        let docs = d.path().join(".docs");
         std::fs::create_dir_all(docs.join("reviews")).unwrap();
         for f in ["zeta.md", "architecture.md", "overview.md", "reviews/round-1.md", "reviews/round-2.md"] {
             std::fs::write(docs.join(f), "# x\n").unwrap();
         }
         features::add(d.path(), "Web chat", None).unwrap();
         let names: Vec<String> = rows(d.path()).iter().map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["overview.md", "architecture.md", "PLAN.md", "zeta.md", "web-chat.md", "round-2.md", "round-1.md"]);
+        assert_eq!(names, ["overview.md", "architecture.md", "feature-status.md", "zeta.md", "web-chat.md", "round-2.md", "round-1.md"]);
     }
 }

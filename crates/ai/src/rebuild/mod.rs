@@ -1640,7 +1640,7 @@ impl Worker {
             let shown = broken.iter().take(3).copied().collect::<Vec<_>>().join("; ");
             // No builder can put this one right.
             let next = if broken == [kinds::architecture::AS_APPROVED] {
-                "docs/architecture.md changed after you approved it. Open it in Docs: approve it as it is now, or put the approved one back. Then press Try again."
+                ".docs/architecture.md changed after you approved it. Open it in Docs: approve it as it is now, or put the approved one back. Then press Try again."
             } else {
                 "The last check says why. Press Try again to have it fixed, ask for a change in the box below, or call it done as it is."
             };
@@ -2809,7 +2809,7 @@ fn app_is_empty(ws: &Workspace) -> bool {
 
 /// What is in an app's folder before a builder writes anything: the docs a study wrote, and the
 /// original's own files with the line that keeps them out of git.
-const BEFORE_ANY_CODE: &[&str] = &["docs", ".gitignore", ORIGINALS_DIR];
+const BEFORE_ANY_CODE: &[&str] = &[".docs", ".gitignore", ORIGINALS_DIR];
 
 /// Whether a folder holds nothing a builder wrote, or isn't there at all.
 fn folder_is_empty(dir: &Path) -> bool {

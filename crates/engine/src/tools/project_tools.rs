@@ -95,7 +95,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_open_folder",
             title: "Open a project's folder",
-            summary: "Open the project's folder (or its app/ folder) in the file manager, one of its pinned builds' folders, or one of its docs (`doc`, a .md file under docs/) in the app that opens Markdown.",
+            summary: "Open the project's folder (or its app/ folder) in the file manager, one of its pinned builds' folders, or one of its docs (`doc`, a .md file under .docs/) in the app that opens Markdown.",
             beginner: "Opens the project's files.",
             toolset: Toolset::Projects,
             effects: Effects::LAUNCHES_PROCESS,
@@ -106,7 +106,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_features_list",
             title: "List a project's features",
-            summary: "The project's features: one spec each in docs/specs/ of its app folder, with its title, how many review rounds it had and where it stands: draft, needs_approval, approved, queued, building, blocked, built, failing, done (it passed its test in development) or released (it passed on a real device too, in the newest release). The project's `releases` are listed too, the newest first. The state is in each spec's front matter, so it travels with the project's files.",
+            summary: "The project's features: one spec each in .docs/specs/ of its app folder, with its title, how many review rounds it had and where it stands: draft, needs_approval, approved, queued, building, blocked, built, failing, done (it passed its test in development) or released (it passed on a real device too, in the newest release). The project's `releases` are listed too, the newest first. The state is in each spec's front matter, so it travels with the project's files.",
             beginner: "Shows the parts of what you're making.",
             toolset: Toolset::Projects,
             effects: Effects::READ_ONLY,
@@ -117,7 +117,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_feature_add",
             title: "Add a feature",
-            summary: "Start a feature: a draft spec in docs/specs/<slug>.md with its title and, when given, what the person asked for. Its study then writes, reviews and revises the spec until the person approves it. A feature with the same file name is refused.",
+            summary: "Start a feature: a draft spec in .docs/specs/<slug>.md with its title and, when given, what the person asked for. Its study then writes, reviews and revises the spec until the person approves it. A feature with the same file name is refused.",
             beginner: "Adds a new part to what you're making.",
             toolset: Toolset::Projects,
             effects: Effects::WRITES_FILESYSTEM,
@@ -172,7 +172,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_architecture_show",
             title: "Show a project's architecture",
-            summary: "How the project is put together (docs/architecture.md in its app folder): its parts and which part may use which, its libraries, and where it stands (missing, needs_approval, approved, changed since). With what can't be checked as it's written, what the code does that it doesn't allow (file and line), the lines changed since the person approved it, the changes builds asked for (docs/architecture-changes/<feature>.md), and the digest that names this text when approving it. No feature is built until the person approved it, and every build is held to it.",
+            summary: "How the project is put together (.docs/architecture.md in its app folder): its parts and which part may use which, its libraries, and where it stands (missing, needs_approval, approved, changed since). With what can't be checked as it's written, what the code does that it doesn't allow (file and line), the lines changed since the person approved it, the changes builds asked for (.docs/architecture-changes/<feature>.md), and the digest that names this text when approving it. No feature is built until the person approved it, and every build is held to it.",
             beginner: "Shows how what you're making is put together.",
             toolset: Toolset::Projects,
             effects: Effects::READ_ONLY,
@@ -183,7 +183,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_architecture_approve",
             title: "Approve a project's architecture",
-            summary: "The person approves docs/architecture.md as it is now, so features can be built and every build is held to it. `digest` (from project_architecture_show) names the text they read: one that changed since is refused. What the code already does outside it is accepted with it. Only the person approves: an agent asks with core_person_ask instead.",
+            summary: "The person approves .docs/architecture.md as it is now, so features can be built and every build is held to it. `digest` (from project_architecture_show) names the text they read: one that changed since is refused. What the code already does outside it is accepted with it. Only the person approves: an agent asks with core_person_ask instead.",
             beginner: "Says the way it's put together is right.",
             toolset: Toolset::Projects,
             effects: Effects::WRITES_FILESYSTEM.union(Effects::MUTATES_PROJECT),
@@ -194,7 +194,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_architecture_restore",
             title: "Put the approved architecture back",
-            summary: "Put docs/architecture.md back as the person approved it, in place of one that changed since. Only the person does this.",
+            summary: "Put .docs/architecture.md back as the person approved it, in place of one that changed since. Only the person does this.",
             beginner: "Undoes changes to how it's put together.",
             toolset: Toolset::Projects,
             effects: Effects::WRITES_FILESYSTEM,
@@ -205,7 +205,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_architecture_answer",
             title: "Answer a change to the architecture",
-            summary: "The person answers a change to the architecture that a feature's build asked for (docs/architecture-changes/<feature>.md; project_architecture_show lists them). Accepted, its parts and libraries go into docs/architecture.md with the reason; refused, the next build reads why. The feature that waited can then be built again (project_feature_build). Only the person answers.",
+            summary: "The person answers a change to the architecture that a feature's build asked for (.docs/architecture-changes/<feature>.md; project_architecture_show lists them). Accepted, its parts and libraries go into .docs/architecture.md with the reason; refused, the next build reads why. The feature that waited can then be built again (project_feature_build). Only the person answers.",
             beginner: "Says yes or no when a build wants to put it together differently.",
             toolset: Toolset::Projects,
             effects: Effects::WRITES_FILESYSTEM.union(Effects::MUTATES_PROJECT),
@@ -216,7 +216,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_design_export",
             title: "Export a feature's design",
-            summary: "Export each frame of a feature's page in the project's FigCraft design (docs/design/*.figcraft, or a .fig, .penpot, .sketch or .xd FigCraft opens) as a picture, layout and assets drawn together, into docs/design/<feature>/, and list that folder under the spec's Reference images: as layout, or art once the design's art is final. Exporting again replaces the pictures; the spec needs no new approval.",
+            summary: "Export each frame of a feature's page in the project's FigCraft design (.docs/design/*.figcraft, or a .fig, .penpot, .sketch or .xd FigCraft opens) as a picture, layout and assets drawn together, into .docs/design/<feature>/, and list that folder under the spec's Reference images: as layout, or art once the design's art is final. Exporting again replaces the pictures; the spec needs no new approval.",
             beginner: "Turns the screens you drew into the pictures the build is checked against.",
             toolset: Toolset::Projects,
             effects: Effects::WRITES_FILESYSTEM.union(Effects::LAUNCHES_PROCESS),
@@ -713,7 +713,7 @@ pub struct DesignExportParams {
     pub project: PathBuf,
     /// The feature's slug (its spec's file name) or title.
     pub feature: String,
-    /// The design file, from the project folder (default: the one design file in docs/design).
+    /// The design file, from the project folder (default: the one design file in .docs/design).
     #[serde(default)]
     pub file: Option<String>,
     /// The page holding the feature's screens, one frame each (default: the feature's title).
@@ -731,7 +731,7 @@ fn project_design_export(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
     let app = ws.app_dir();
     let feature = crate::features::find(&app, &p.feature)?;
     let file = design::file(&app, p.file.as_deref())?.ok_or_else(|| {
-        ToolError::new(ErrorCode::NotFound, "No design in docs/design.").with_remediation(
+        ToolError::new(ErrorCode::NotFound, "No design in .docs/design.").with_remediation(
             "Have an AI draw the screens (project_design_draw), or save a design there as a .figcraft file (or a .fig FigCraft opens), one page per feature and one frame per screen.",
         )
     })?;
@@ -911,8 +911,8 @@ pub struct FolderParams {
     #[serde(default)]
     pub release: bool,
     /// Open one of the project's docs in the app that opens Markdown: a `.md` file under
-    /// `docs/`, relative to the app folder (`docs/specs/web-chat.md`); or its design in FigCraft
-    /// (`docs/design/screens.figcraft`).
+    /// `.docs/`, relative to the app folder (`.docs/specs/web-chat.md`); or its design in FigCraft
+    /// (`.docs/design/screens.figcraft`).
     #[serde(default)]
     pub doc: Option<String>,
 }
@@ -1331,14 +1331,14 @@ fn local_url(output: &str) -> Option<String> {
         .map(|w| w.replace("0.0.0.0", "127.0.0.1"))
 }
 
-/// A doc `project_open_folder` opens: only Markdown under `docs/`, the design and its folder, so the
+/// A doc `project_open_folder` opens: only Markdown under `.docs/`, the design and its folder, so the
 /// call never starts a program.
 fn doc_to_open(app: &std::path::Path, doc: &str) -> Result<PathBuf, ToolError> {
     let doc = doc.replace('\\', "/");
     let parts: Vec<&str> = doc.split('/').collect();
     let design = doc == crate::design::DIR || doc.rsplit_once('.').is_some_and(|(_, x)| crate::design::FILES.contains(&x));
-    if parts.first() != Some(&"docs") || !(doc.ends_with(".md") || design) || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
-        return Err(ToolError::invalid(format!("{doc:?} isn't a doc: give a .md file or a design under docs/.")));
+    if parts.first() != Some(&".docs") || !(doc.ends_with(".md") || design) || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+        return Err(ToolError::invalid(format!("{doc:?} isn't a doc: give a .md file or a design under .docs/.")));
     }
     let path = parts.iter().fold(app.to_path_buf(), |p, part| p.join(part));
     if !path.exists() {
@@ -1365,7 +1365,7 @@ mod tests {
     use crate::workspace::TargetRef;
     use crate::{CallOptions, Caller, Engine};
 
-    /// Only a Markdown file under docs/ is opened as a doc, so the call can't start a program.
+    /// Only a Markdown file under .docs/ is opened as a doc, so the call can't start a program.
     #[test]
     fn a_servers_first_local_address_is_found_in_its_output() {
         assert_eq!(local_url("Phòng marketing: http://127.0.0.1:4310\nGET /").as_deref(), Some("http://127.0.0.1:4310"));
@@ -1376,11 +1376,11 @@ mod tests {
     #[test]
     fn only_markdown_under_docs_opens_as_a_doc() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join("docs").join("specs")).unwrap();
-        std::fs::write(d.path().join("docs").join("specs").join("a.md"), "x").unwrap();
+        std::fs::create_dir_all(d.path().join(".docs").join("specs")).unwrap();
+        std::fs::write(d.path().join(".docs").join("specs").join("a.md"), "x").unwrap();
         std::fs::write(d.path().join("run.md"), "x").unwrap();
-        assert!(doc_to_open(d.path(), "docs\\specs\\a.md").is_ok());
-        for bad in ["run.md", "docs/../run.md", "docs/specs/a.exe", "docs//specs/a.md", "docs/missing.md"] {
+        assert!(doc_to_open(d.path(), ".docs\\specs\\a.md").is_ok());
+        for bad in ["run.md", ".docs/../run.md", ".docs/specs/a.exe", ".docs//specs/a.md", ".docs/missing.md"] {
             assert!(doc_to_open(d.path(), bad).is_err(), "{bad}");
         }
     }
@@ -1526,7 +1526,7 @@ mod tests {
         use crate::tools::interaction_tools::{Decision, decide};
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Shop", "A shop", TargetRef::None).unwrap();
-        let file = ws.app_dir().join("docs").join("architecture.md");
+        let file = ws.app_dir().join(".docs").join("architecture.md");
         product_craft_platform::write_atomic(&file, b"## Parts\n- src/: all. Uses: nothing\n\n## Libraries\n- none\n").unwrap();
         let e = Engine::new(crate::testing::session());
         let call = |id: &str, by: Caller, p: Value| e.call(id, p, CallOptions::new(by)).map(|o| o.to_json()["result"].clone());
@@ -1544,26 +1544,26 @@ mod tests {
         }
         assert_eq!(call("project_architecture_approve", Caller::Cli, approval).unwrap()["architecture"]["status"], "approved");
         let ws = Workspace::open(&ws.root).unwrap();
-        for path in [file.display().to_string(), "app/docs/architecture.md".into(), "docs/../docs/architecture.md".into()] {
+        for path in [file.display().to_string(), "app/.docs/architecture.md".into(), ".docs/../.docs/architecture.md".into()] {
             let asked = decide(Some(&ws), "Edit", &json!({"file_path": path}));
-            assert!(matches!(&asked, Decision::Deny(why) if why.contains("docs/architecture-changes/")), "{path}: {asked:?}");
+            assert!(matches!(&asked, Decision::Deny(why) if why.contains(".docs/architecture-changes/")), "{path}: {asked:?}");
         }
-        let change = ws.app_dir().join("docs/architecture-changes/cart.md").display().to_string();
+        let change = ws.app_dir().join(".docs/architecture-changes/cart.md").display().to_string();
         assert_eq!(decide(Some(&ws), "Write", &json!({"file_path": change})), Decision::Allow);
         // A spec is the builder's to write until the person approved it.
         let cart = crate::features::add(&ws.app_dir(), "Cart", None).unwrap();
         let edit = json!({"file_path": cart.path.display().to_string()});
         assert_eq!(decide(Some(&ws), "Edit", &edit), Decision::Allow);
         crate::features::set_status(&cart, crate::features::FeatureStatus::Building, false).unwrap();
-        assert!(matches!(decide(Some(&ws), "Edit", &edit), Decision::Deny(why) if why.contains("docs/specs/cart.md")));
+        assert!(matches!(decide(Some(&ws), "Edit", &edit), Decision::Deny(why) if why.contains(".docs/specs/cart.md")));
         // Its case files are part of what was approved.
-        let cases = json!({"file_path": ws.app_dir().join("docs/specs/cart/buttons.md").display().to_string()});
+        let cases = json!({"file_path": ws.app_dir().join(".docs/specs/cart/buttons.md").display().to_string()});
         assert!(matches!(decide(Some(&ws), "Write", &cases), Decision::Deny(_)));
         // Nor does it write the pictures its screens are compared with.
-        let picture = json!({"file_path": ws.app_dir().join("docs/design/cart/Basket.png").display().to_string()});
+        let picture = json!({"file_path": ws.app_dir().join(".docs/design/cart/Basket.png").display().to_string()});
         assert_eq!(decide(Some(&ws), "Write", &picture), Decision::Allow);
-        crate::features::set_reference(&cart, "docs/design/cart/", crate::features::RefKind::Layout, "Cart").unwrap();
-        assert!(matches!(decide(Some(&ws), "Write", &picture), Decision::Deny(why) if why.contains("docs/tests/shots/cart/")));
+        crate::features::set_reference(&cart, ".docs/design/cart/", crate::features::RefKind::Layout, "Cart").unwrap();
+        assert!(matches!(decide(Some(&ws), "Write", &picture), Decision::Deny(why) if why.contains(".docs/tests/shots/cart/")));
     }
 
     #[test]

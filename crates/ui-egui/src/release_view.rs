@@ -192,7 +192,7 @@ impl CraftApp {
         self.start_test(json!({"release": true}), tr("Test the release"));
     }
 
-    /// Test a feature: its report and evidence go to docs/tests/runs (`project_feature_test`).
+    /// Test a feature: its report and evidence go to .docs/tests/runs (`project_feature_test`).
     pub fn test_feature(&mut self, feature: String) {
         self.start_test(json!({"feature": feature}), tr("Test the feature"));
     }
